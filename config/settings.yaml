@@ -13,4 +13,75 @@ paths:
 
 filters:
   seniority: ["entry", "associate", "junior", "new grad"]
-  location_allow: ["remote", "Georgia", "Atlanta", "Milledgeville"]
+  location:
+    accept_remote_us: true
+    accept_bare_georgia: true
+    # Edit these lists directly to add/remove cities. Region labels are just
+    # for your own organization -- matching treats them as one combined list.
+    georgia_cities:
+      metro_atlanta:
+        - Atlanta
+        - Marietta
+        - Alpharetta
+        - Sandy Springs
+        - Roswell
+        - Johns Creek
+        - Milton
+        - Duluth
+        - Norcross
+        - Suwanee
+        - Lawrenceville
+        - Snellville
+        - Kennesaw
+        - Smyrna
+        - Peachtree Corners
+        - Dunwoody
+        - Brookhaven
+        - Decatur
+        - Tucker
+        - Stone Mountain
+        - Lithonia
+        - Conyers
+        - Covington
+        - McDonough
+        - Stockbridge
+        - Fayetteville
+        - Peachtree City
+        - Newnan
+        - College Park
+        - East Point
+        - Douglasville
+        - Austell
+        - Mableton
+        - Acworth
+        - Woodstock
+        - Canton
+        - Cartersville
+      gainesville_area:
+        - Gainesville
+        - Oakwood
+        - Flowery Branch
+        - Buford
+        - Cumming
+        - Braselton
+        - Hoschton
+        - Jefferson
+        - Commerce
+        - Winder
+        - Dawsonville
+        - Dahlonega
+        - Cornelia
+        - Demorest
+        - Clarkesville
+        - Lula
+      milledgeville_area:
+        - Milledgeville
+        - Eatonton
+        - Sandersville
+        - Gray
+        - Macon
+        - Gordon
+        - Sparta
+        - Monticello
+        - Irwinton
+        - Haddock

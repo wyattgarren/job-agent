@@ -1,8 +1,42 @@
 # Each entry is one company's public ATS job board.
 # board_token is the slug used in the ATS's public API URL, e.g.
 # https://boards-api.greenhouse.io/v1/boards/<board_token>/jobs
+#
+# Every board below was verified live (board_token resolves, returns real
+# jobs) and has a confirmed or plausible presence in the Atlanta / Gainesville
+# GA / Milledgeville GA areas as of Dec 2026.
+keywords: &it_keywords
+  - "IT support"
+  - "help desk"
+  - "helpdesk"
+  - "desktop support"
+  - "IT technician"
+  - "network administrator"
+  - "systems administrator"
+  - "technical support"
+
 sources:
-  - name: "GitLab"
+  - name: "New Relic"
     ats: greenhouse
-    board_token: "gitlab"
-    keywords: ["IT support", "help desk", "network", "systems administrator", "automation"]
+    board_token: "newrelic"
+    keywords: *it_keywords
+
+  - name: "Geotab"
+    ats: greenhouse
+    board_token: "geotab"
+    keywords: *it_keywords
+
+  - name: "Illumia"
+    ats: greenhouse
+    board_token: "illumiallc"
+    keywords: *it_keywords
+
+  - name: "Infomedia"
+    ats: greenhouse
+    board_token: "infomedia"
+    keywords: *it_keywords
+
+  - name: "Zinnia"
+    ats: greenhouse
+    board_token: "zinnia"
+    keywords: *it_keywords

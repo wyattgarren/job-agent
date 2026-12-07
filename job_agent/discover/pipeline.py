@@ -102,7 +102,7 @@ def run_discovery(session: Session, settings: Settings) -> list[Job]:
         filtered = filter_jobs(
             raw_jobs,
             keywords=source_cfg.get("keywords", []),
-            location_allow=settings.filters.location_allow,
+            location_filter=settings.filters.location,
         )
 
         new_jobs = [j for j in filtered if j.url not in _existing_urls(session)]

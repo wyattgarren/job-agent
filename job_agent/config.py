@@ -22,9 +22,17 @@ class PathSettings(BaseModel):
     output_dir: str = "output"
 
 
+class LocationFilterSettings(BaseModel):
+    accept_remote_us: bool = True
+    accept_bare_georgia: bool = True
+    # region label -> list of city names, purely organizational -- matching
+    # flattens all regions together. Edit this to add/remove cities.
+    georgia_cities: dict[str, list[str]] = {}
+
+
 class FilterSettings(BaseModel):
     seniority: list[str] = []
-    location_allow: list[str] = []
+    location: LocationFilterSettings = LocationFilterSettings()
 
 
 class Settings(BaseSettings):

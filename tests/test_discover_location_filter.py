@@ -1,0 +1,88 @@
+from __future__ import annotations
+
+from job_agent.config import LocationFilterSettings
+from job_agent.discover.base import RawJob
+from job_agent.discover.filters import matches_location
+from job_agent.models import ATSType
+
+GEORGIA_CITIES = {
+    "metro_atlanta": ["Atlanta", "Marietta", "Snellville"],
+    "gainesville_area": ["Gainesville", "Buford"],
+    "milledgeville_area": ["Milledgeville", "Macon"],
+}
+
+
+def _job(location: str, remote: bool = False) -> RawJob:
+    return RawJob(
+        external_id="1",
+        ats_type=ATSType.GREENHOUSE,
+        company="Acme",
+        title="IT Support Technician",
+        url="https://example.com/jobs/1",
+        location=location,
+        remote=remote,
+        description_raw="",
+    )
+
+
+def _filter(**overrides) -> LocationFilterSettings:
+    return LocationFilterSettings(georgia_cities=GEORGIA_CITIES, **overrides)
+
+
+def test_listed_ga_city_matches_with_state_abbreviation():
+    assert matches_location(_job("Atlanta, GA"), _filter())
+
+
+def test_listed_ga_city_matches_with_full_state_name():
+    assert matches_location(_job("Snellville, Georgia"), _filter())
+
+
+def test_hybrid_prefix_format_matches():
+    assert matches_location(_job("Hybrid - Atlanta, GA"), _filter())
+
+
+def test_gainesville_ga_matches():
+    assert matches_location(_job("Gainesville, GA"), _filter())
+
+
+def test_gainesville_florida_does_not_match():
+    # same city name, wrong state -- must not false-positive on substring city match
+    assert not matches_location(_job("Gainesville, FL"), _filter())
+
+
+def test_unlisted_georgia_city_does_not_match():
+    # Savannah is a real GA city but outside the configured commute areas
+    assert not matches_location(_job("Savannah, GA"), _filter())
+
+
+def test_bare_georgia_matches_when_enabled():
+    assert matches_location(_job("Georgia"), _filter())
+    assert matches_location(_job("Remote, GA"), _filter(), )
+
+
+def test_bare_georgia_does_not_match_when_disabled():
+    assert not matches_location(_job("Georgia"), _filter(accept_bare_georgia=False))
+
+
+def test_remote_us_matches_when_enabled():
+    assert matches_location(_job("Remote, United States", remote=True), _filter())
+    assert matches_location(_job("Remote", remote=True), _filter())
+
+
+def test_remote_non_us_does_not_match_on_remote_alone():
+    job = _job("Remote, Canada", remote=True)
+    assert not matches_location(job, _filter())
+
+
+def test_remote_us_does_not_match_when_disabled():
+    job = _job("Remote, United States", remote=True)
+    assert not matches_location(job, _filter(accept_remote_us=False))
+
+
+def test_non_georgia_city_does_not_match():
+    assert not matches_location(_job("Austin, TX"), _filter())
+
+
+def test_case_insensitive_matching():
+    assert matches_location(_job("ATLANTA, ga"), _filter())
+    assert matches_location(_job("milledgeville, georgia"), _filter())
