@@ -30,6 +30,7 @@ def _raw_job(suffix: str, title: str = "IT Support Technician") -> RawJob:
 
 
 def test_run_discovery_inserts_new_jobs_and_logs_transition(session, monkeypatch):
+    pipeline_module.reset_backoff()
     jobs = [_raw_job("1"), _raw_job("2", title="Senior Support Manager")]
     monkeypatch.setattr(pipeline_module, "FETCHERS", {ATSType.GREENHOUSE: lambda: FakeFetcher(jobs)})
     monkeypatch.setattr(
@@ -52,7 +53,62 @@ def test_run_discovery_inserts_new_jobs_and_logs_transition(session, monkeypatch
     assert transitions[0].from_state is None
 
 
+class FailingFetcher:
+    def fetch_jobs(self, source_cfg: dict):
+        raise RuntimeError("board is down")
+
+
+def test_run_discovery_one_bad_source_does_not_block_others(session, monkeypatch):
+    pipeline_module.reset_backoff()
+    good_jobs = [_raw_job("1")]
+    monkeypatch.setattr(
+        pipeline_module,
+        "FETCHERS",
+        {ATSType.GREENHOUSE: lambda: FailingFetcher()},
+    )
+    monkeypatch.setattr(
+        pipeline_module,
+        "load_sources",
+        lambda: {
+            "sources": [
+                {"ats": "greenhouse", "name": "BrokenCo", "keywords": []},
+            ]
+        },
+    )
+    settings = Settings(rate_limit_seconds=0)
+
+    # should not raise even though the only source's fetch fails
+    discovered = pipeline_module.run_discovery(session, settings)
+    assert discovered == []
+    assert pipeline_module._source_backoff["BrokenCo"]["failures"] == 1
+
+
+def test_run_discovery_skips_source_while_backed_off(session, monkeypatch):
+    pipeline_module.reset_backoff()
+    call_count = {"n": 0}
+
+    class CountingFetcher:
+        def fetch_jobs(self, source_cfg: dict):
+            call_count["n"] += 1
+            raise RuntimeError("still down")
+
+    monkeypatch.setattr(pipeline_module, "FETCHERS", {ATSType.GREENHOUSE: lambda: CountingFetcher()})
+    monkeypatch.setattr(
+        pipeline_module,
+        "load_sources",
+        lambda: {"sources": [{"ats": "greenhouse", "name": "BrokenCo", "keywords": []}]},
+    )
+    settings = Settings(rate_limit_seconds=0)
+
+    pipeline_module.run_discovery(session, settings)  # 1st failure -> backoff starts
+    pipeline_module.run_discovery(session, settings)  # should be skipped, still backed off
+
+    assert call_count["n"] == 1
+    pipeline_module.reset_backoff()
+
+
 def test_run_discovery_dedupes_on_second_run(session, monkeypatch):
+    pipeline_module.reset_backoff()
     jobs = [_raw_job("1")]
     monkeypatch.setattr(pipeline_module, "FETCHERS", {ATSType.GREENHOUSE: lambda: FakeFetcher(jobs)})
     monkeypatch.setattr(

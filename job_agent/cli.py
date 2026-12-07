@@ -8,6 +8,7 @@ from job_agent.db import get_session, init_db
 from job_agent.discover.pipeline import run_discovery
 from job_agent.logging_conf import configure_logging
 from job_agent.apply.runner import prefill_tailored_jobs, submit_approved_jobs
+from job_agent.runner.loop import run_for_duration
 from job_agent.score import score_pending_jobs
 from job_agent.tailor.pipeline import tailor_scored_jobs
 
@@ -60,6 +61,14 @@ def cmd_submit(args: argparse.Namespace) -> None:
     logger.info("Processed %d approved job(s)", len(submitted))
 
 
+def cmd_run(args: argparse.Namespace) -> None:
+    settings = get_settings()
+    init_db(settings.database_path)
+    with get_session(settings.database_path) as session:
+        run_log = run_for_duration(session, settings, hours=args.hours)
+    logger.info(run_log.summary_text)
+
+
 def cmd_dashboard(args: argparse.Namespace) -> None:
     import uvicorn
 
@@ -102,6 +111,12 @@ def build_parser() -> argparse.ArgumentParser:
         "submit", help="Submit all APPROVED jobs (headed browser, final click)."
     )
     submit_parser.set_defaults(func=cmd_submit)
+
+    run_parser = subparsers.add_parser(
+        "run", help="Run discover->score->tailor->prefill in a loop for N hours."
+    )
+    run_parser.add_argument("--hours", type=float, required=True)
+    run_parser.set_defaults(func=cmd_run)
 
     dashboard_parser = subparsers.add_parser("dashboard", help="Run the approval dashboard web server.")
     dashboard_parser.add_argument("--host", default="127.0.0.1")

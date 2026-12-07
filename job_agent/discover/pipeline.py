@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import time
+from datetime import datetime, timedelta, timezone
 
 from sqlmodel import Session, select
 
@@ -16,6 +17,36 @@ logger = logging.getLogger(__name__)
 FETCHERS = {
     ATSType.GREENHOUSE: GreenhouseFetcher,
 }
+
+_BASE_BACKOFF_SECONDS = 60
+_MAX_BACKOFF_SECONDS = 3600
+
+# Per-source failure/backoff state, process-lifetime only -- resetting it
+# on restart is fine, since a restart is itself a fresh chance to retry.
+_source_backoff: dict[str, dict] = {}
+
+
+def reset_backoff() -> None:
+    _source_backoff.clear()
+
+
+def _is_backed_off(source_name: str) -> bool:
+    state = _source_backoff.get(source_name)
+    return bool(state) and datetime.now(timezone.utc) < state["next_attempt"]
+
+
+def _record_failure(source_name: str) -> None:
+    state = _source_backoff.setdefault(source_name, {"failures": 0, "next_attempt": datetime.now(timezone.utc)})
+    state["failures"] += 1
+    delay = min(_MAX_BACKOFF_SECONDS, _BASE_BACKOFF_SECONDS * (2 ** (state["failures"] - 1)))
+    state["next_attempt"] = datetime.now(timezone.utc) + timedelta(seconds=delay)
+    logger.warning(
+        "Source %s failed (%d consecutive), backing off %ds", source_name, state["failures"], delay
+    )
+
+
+def _record_success(source_name: str) -> None:
+    _source_backoff.pop(source_name, None)
 
 
 def _existing_urls(session: Session) -> set[str]:
@@ -47,14 +78,26 @@ def run_discovery(session: Session, settings: Settings) -> list[Job]:
     discovered: list[Job] = []
 
     for source_cfg in sources_cfg.get("sources", []):
+        source_name = source_cfg.get("name") or source_cfg.get("board_token", "unknown")
+
         ats = ATSType(source_cfg["ats"])
         fetcher_cls = FETCHERS.get(ats)
         if fetcher_cls is None:
             logger.warning("No fetcher implemented for ATS type %s, skipping", ats)
             continue
 
-        logger.info("Fetching jobs from %s (%s)", source_cfg.get("name"), ats.value)
-        raw_jobs = fetcher_cls().fetch_jobs(source_cfg)
+        if _is_backed_off(source_name):
+            logger.info("Skipping %s: still in backoff after repeated failures", source_name)
+            continue
+
+        logger.info("Fetching jobs from %s (%s)", source_name, ats.value)
+        try:
+            raw_jobs = fetcher_cls().fetch_jobs(source_cfg)
+        except Exception as exc:  # noqa: BLE001 -- one bad source must not block the rest
+            logger.error("Fetch failed for %s: %s", source_name, exc)
+            _record_failure(source_name)
+            continue
+        _record_success(source_name)
 
         filtered = filter_jobs(
             raw_jobs,
@@ -69,7 +112,7 @@ def run_discovery(session: Session, settings: Settings) -> list[Job]:
 
         logger.info(
             "%s: %d fetched, %d matched filters, %d new",
-            source_cfg.get("name"),
+            source_name,
             len(raw_jobs),
             len(filtered),
             len(new_jobs),

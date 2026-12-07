@@ -1,0 +1,50 @@
+from __future__ import annotations
+
+from job_agent.models import ATSType, Job, JobState
+from job_agent.runner.summary import build_summary, compute_counts
+
+
+def _job(url: str, state: JobState) -> Job:
+    return Job(
+        ats_type=ATSType.GREENHOUSE,
+        company="GitLab",
+        title="IT Support Technician",
+        url=url,
+        description_raw="desc",
+        state=state,
+    )
+
+
+def test_compute_counts_tallies_by_state(session):
+    session.add(_job("u1", JobState.PENDING_APPROVAL))
+    session.add(_job("u2", JobState.PENDING_APPROVAL))
+    session.add(_job("u3", JobState.NEEDS_HUMAN))
+    session.add(_job("u4", JobState.FAILED))
+    session.add(_job("u5", JobState.APPLIED))
+    session.add(_job("u6", JobState.DISCOVERED))
+    session.commit()
+
+    counts = compute_counts(session)
+
+    assert counts["total"] == 6
+    assert counts["pending_approval"] == 2
+    assert counts["needs_human"] == 1
+    assert counts["failed"] == 1
+    assert counts["applied"] == 1
+
+
+def test_build_summary_matches_expected_phrasing(session):
+    session.add(_job("u1", JobState.PENDING_APPROVAL))
+    session.add(_job("u2", JobState.NEEDS_HUMAN))
+    session.add(_job("u3", JobState.NEEDS_HUMAN))
+    session.add(_job("u4", JobState.FAILED))
+    session.commit()
+
+    text, counts = build_summary(session)
+
+    assert text == "1 ready for approval, 2 need you, 1 failed."
+
+
+def test_build_summary_zero_counts(session):
+    text, counts = build_summary(session)
+    assert text == "0 ready for approval, 0 need you, 0 failed."
