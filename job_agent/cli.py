@@ -65,8 +65,12 @@ def cmd_run(args: argparse.Namespace) -> None:
     settings = get_settings()
     init_db(settings.database_path)
     with get_session(settings.database_path) as session:
-        run_log = run_for_duration(session, settings, hours=args.hours)
-    logger.info(run_log.summary_text)
+        # run_for_duration already logs the summary internally before
+        # returning; don't touch run_log's attributes here -- the session
+        # that loaded it is closed by this point, and SQLAlchemy expires
+        # attributes on commit, so any access would try (and fail) to
+        # lazily reload from a session that's no longer open.
+        run_for_duration(session, settings, hours=args.hours)
 
 
 def cmd_dashboard(args: argparse.Namespace) -> None:
