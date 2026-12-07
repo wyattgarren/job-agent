@@ -1,0 +1,36 @@
+# Secrets
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Virtual environments
+.venv/
+venv/
+
+# SQLite database
+*.db
+*.db-journal
+
+# Generated per-job artifacts
+output/
+
+# Playwright
+playwright-report/
+test-results/
+
+# Editor / OS
+.DS_Store
+.vscode/
+.idea/
+
+# Claude Code harness internals (not project content)
+.claude/
