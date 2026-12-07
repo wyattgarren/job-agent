@@ -1,0 +1,8 @@
+# Each entry is one company's public ATS job board.
+# board_token is the slug used in the ATS's public API URL, e.g.
+# https://boards-api.greenhouse.io/v1/boards/<board_token>/jobs
+sources:
+  - name: "GitLab"
+    ats: greenhouse
+    board_token: "gitlab"
+    keywords: ["IT support", "help desk", "network", "systems administrator", "automation"]

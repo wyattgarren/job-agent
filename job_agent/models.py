@@ -1,0 +1,88 @@
+from datetime import datetime, timezone
+from enum import Enum
+
+from sqlmodel import Field, Relationship, SQLModel
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class JobState(str, Enum):
+    DISCOVERED = "DISCOVERED"
+    SCORED = "SCORED"
+    TAILORED = "TAILORED"
+    PENDING_APPROVAL = "PENDING_APPROVAL"
+    APPROVED = "APPROVED"
+    APPLIED = "APPLIED"
+    REJECTED = "REJECTED"
+    NEEDS_HUMAN = "NEEDS_HUMAN"
+    FAILED = "FAILED"
+
+
+class ATSType(str, Enum):
+    GREENHOUSE = "greenhouse"
+    LEVER = "lever"
+    ASHBY = "ashby"
+
+
+class Job(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    external_id: str | None = None
+    ats_type: ATSType
+    company: str
+    title: str
+    url: str = Field(unique=True, index=True)
+    location: str | None = None
+    remote: bool = False
+    description_raw: str = ""
+    keywords_matched: str = "[]"
+    state: JobState = Field(default=JobState.DISCOVERED, index=True)
+    score: int | None = None
+    score_reason: str | None = None
+    discovered_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+    applications: list["Application"] = Relationship(back_populates="job")
+    transitions: list["StateTransition"] = Relationship(back_populates="job")
+
+
+class Application(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    job_id: int = Field(foreign_key="job.id", index=True)
+
+    resume_pdf_path: str | None = None
+    cover_letter_pdf_path: str | None = None
+    tailored_content_json: str | None = None
+    validator_passed: bool | None = None
+    validator_report: str | None = None
+    screening_answers_json: str | None = None
+    screenshots_dir: str | None = None
+    submitted_at: datetime | None = None
+    confirmation_screenshot_path: str | None = None
+    created_at: datetime = Field(default_factory=utcnow)
+
+    job: Job = Relationship(back_populates="applications")
+
+
+class StateTransition(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    job_id: int = Field(foreign_key="job.id", index=True)
+    from_state: JobState | None = None
+    to_state: JobState
+    reason: str | None = None
+    timestamp: datetime = Field(default_factory=utcnow)
+
+    job: Job = Relationship(back_populates="transitions")
+
+
+class RunLog(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    started_at: datetime = Field(default_factory=utcnow)
+    ended_at: datetime | None = None
+    hours_requested: float = 0.0
+    jobs_discovered: int = 0
+    jobs_ready_for_approval: int = 0
+    jobs_needs_human: int = 0
+    jobs_failed: int = 0
+    summary_text: str = ""

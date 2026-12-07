@@ -1,0 +1,65 @@
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+
+import yaml
+from pydantic import BaseModel
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_SETTINGS_PATH = PROJECT_ROOT / "config" / "settings.yaml"
+DEFAULT_SOURCES_PATH = PROJECT_ROOT / "config" / "sources.yaml"
+DEFAULT_MASTER_RESUME_PATH = PROJECT_ROOT / "data" / "master_resume.yaml"
+
+
+class LLMSettings(BaseModel):
+    model: str = "claude"
+
+
+class PathSettings(BaseModel):
+    database: str = "job_agent.db"
+    output_dir: str = "output"
+
+
+class FilterSettings(BaseModel):
+    seniority: list[str] = []
+    location_allow: list[str] = []
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    score_threshold: int = 65
+    rate_limit_seconds: float = 1.0
+    llm: LLMSettings = LLMSettings()
+    paths: PathSettings = PathSettings()
+    filters: FilterSettings = FilterSettings()
+
+    ntfy_topic: str | None = None
+
+    @property
+    def database_path(self) -> Path:
+        return PROJECT_ROOT / self.paths.database
+
+    @property
+    def output_dir(self) -> Path:
+        return PROJECT_ROOT / self.paths.output_dir
+
+
+def load_settings(path: Path = DEFAULT_SETTINGS_PATH) -> Settings:
+    raw: dict = {}
+    if path.exists():
+        raw = yaml.safe_load(path.read_text()) or {}
+    return Settings(**raw)
+
+
+def load_sources(path: Path = DEFAULT_SOURCES_PATH) -> dict:
+    if not path.exists():
+        return {"sources": []}
+    return yaml.safe_load(path.read_text()) or {"sources": []}
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return load_settings()

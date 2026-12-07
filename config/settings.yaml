@@ -1,0 +1,14 @@
+score_threshold: 65
+
+rate_limit_seconds: 1.0
+
+llm:
+  model: "claude"
+
+paths:
+  database: "job_agent.db"
+  output_dir: "output"
+
+filters:
+  seniority: ["entry", "associate", "junior", "new grad"]
+  location_allow: ["remote", "Georgia", "Atlanta", "Milledgeville"]
