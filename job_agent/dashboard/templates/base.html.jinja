@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>{% block title %}job-agent{% endblock %}</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: -apple-system, Helvetica, Arial, sans-serif; max-width: 960px; margin: 2rem auto; padding: 0 1rem; }
+  nav { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; }
+  nav a { text-decoration: none; font-weight: 600; }
+  .badge { background: #c0392b; color: white; border-radius: 1rem; padding: 0.1rem 0.6rem; font-size: 0.8rem; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 0.5rem; border-bottom: 1px solid #ccc; vertical-align: top; }
+  .score { font-weight: bold; }
+  .actions form { display: inline; }
+  button { cursor: pointer; padding: 0.3rem 0.7rem; border-radius: 0.3rem; border: 1px solid #888; background: #eee; }
+  button.approve { background: #2e7d32; color: white; border-color: #2e7d32; }
+  button.reject { background: #c0392b; color: white; border-color: #c0392b; }
+  section { margin-bottom: 1.5rem; }
+  .skill-excluded { color: #888; text-decoration: line-through; }
+  .bullet-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 0.5rem; }
+  .bullet-pair .label { font-size: 0.75rem; text-transform: uppercase; color: #888; }
+  textarea { width: 100%; font-family: inherit; }
+  .empty-state { color: #888; padding: 2rem 0; text-align: center; }
+</style>
+</head>
+<body>
+  <nav>
+    <a href="/queue">job-agent</a>
+    {% if needs_human_count %}
+    <span class="badge">{{ needs_human_count }} need{{ "s" if needs_human_count == 1 else "" }} you</span>
+    {% endif %}
+  </nav>
+  {% block content %}{% endblock %}
+</body>
+</html>

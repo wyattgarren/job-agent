@@ -43,6 +43,14 @@ def cmd_tailor(args: argparse.Namespace) -> None:
     logger.info("Tailored %d job(s)", len(tailored))
 
 
+def cmd_dashboard(args: argparse.Namespace) -> None:
+    import uvicorn
+
+    settings = get_settings()
+    init_db(settings.database_path)
+    uvicorn.run("job_agent.dashboard.app:app", host=args.host, port=args.port, reload=False)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m job_agent")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -64,6 +72,11 @@ def build_parser() -> argparse.ArgumentParser:
         "tailor", help="Tailor resume/cover letter PDFs for all SCORED jobs."
     )
     tailor_parser.set_defaults(func=cmd_tailor)
+
+    dashboard_parser = subparsers.add_parser("dashboard", help="Run the approval dashboard web server.")
+    dashboard_parser.add_argument("--host", default="127.0.0.1")
+    dashboard_parser.add_argument("--port", type=int, default=8000)
+    dashboard_parser.set_defaults(func=cmd_dashboard)
 
     return parser
 

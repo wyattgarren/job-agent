@@ -1,0 +1,114 @@
+{% extends "base.html.jinja" %}
+{% block title %}{{ job.title }} - job-agent{% endblock %}
+{% block content %}
+<p><a href="/queue">&larr; back to queue</a></p>
+<h1>{{ job.title }}</h1>
+<p>{{ job.company }} &middot; {{ job.location or ("Remote" if job.remote else "") }} &middot;
+  <a href="{{ job.url }}" target="_blank" rel="noopener">original posting</a>
+</p>
+<p class="score">Fit score: {{ job.score }}/100</p>
+<p>{{ job.score_reason }}</p>
+
+<div class="actions">
+  <form method="post" action="/jobs/{{ job.id }}/approve">
+    <button class="approve" type="submit">Approve</button>
+  </form>
+  <form method="post" action="/jobs/{{ job.id }}/reject">
+    <button class="reject" type="submit">Reject</button>
+  </form>
+</div>
+
+{% if validator_report and not validator_report.passed %}
+<section>
+  <h2>Validator flags</h2>
+  <ul>
+    {% for flag in validator_report.flags %}
+    <li>{{ flag.category }}: "{{ flag.token }}" in {{ flag.field }}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if application %}
+<section>
+  <h2>Documents</h2>
+  <p>
+    {% if application.resume_pdf_path %}<a href="/jobs/{{ job.id }}/resume.pdf">Resume PDF</a>{% endif %}
+    {% if application.cover_letter_pdf_path %} &middot; <a href="/jobs/{{ job.id }}/cover_letter.pdf">Cover letter PDF</a>{% endif %}
+  </p>
+</section>
+{% endif %}
+
+{% if diff %}
+<section>
+  <h2>Skills (tailored vs. master)</h2>
+  <p>
+    {% for skill in diff.skills_included %}{{ skill }}{{ ", " if not loop.last or diff.skills_excluded }}{% endfor %}
+    {% for skill in diff.skills_excluded %}<span class="skill-excluded">{{ skill }}</span>{{ ", " if not loop.last }}{% endfor %}
+  </p>
+
+  <h2>Experience bullets (master vs. tailored)</h2>
+  {% for exp in diff.experience %}
+  <h3>{{ exp.title }}, {{ exp.company }}</h3>
+  <div class="bullet-pair">
+    <div>
+      <div class="label">Master</div>
+      <ul>{% for b in exp.master_bullets %}<li>{{ b }}</li>{% endfor %}</ul>
+    </div>
+    <div>
+      <div class="label">Tailored</div>
+      <ul>{% for b in exp.tailored_bullets %}<li>{{ b }}</li>{% endfor %}</ul>
+    </div>
+  </div>
+  {% endfor %}
+
+  <h2>Cover letter</h2>
+  <p style="white-space: pre-wrap;">{{ diff.cover_letter }}</p>
+</section>
+
+<section>
+  <details>
+    <summary>Edit</summary>
+    <form id="edit-form" method="post" action="/jobs/{{ job.id }}/edit" onsubmit="return buildBulletsJson()">
+      <label>Summary</label>
+      <textarea name="summary" rows="3">{{ tailored_content.summary }}</textarea>
+
+      <label>Skills (comma-separated)</label>
+      <input type="text" name="skills" value="{{ tailored_content.skills | join(', ') }}" style="width: 100%;">
+
+      {% for exp in diff.experience %}
+      <label>Bullets - {{ exp.title }}, {{ exp.company }}</label>
+      <textarea class="bullet-editor" data-exp-key="{{ exp.company }}|{{ exp.title }}" rows="4">{{ exp.tailored_bullets | join('\n') }}</textarea>
+      {% endfor %}
+
+      <label>Cover letter</label>
+      <textarea name="cover_letter" rows="6">{{ tailored_content.cover_letter }}</textarea>
+
+      <input type="hidden" name="bullets_json" id="bullets_json">
+      <button type="submit">Save edits</button>
+    </form>
+  </details>
+</section>
+
+<script>
+  function buildBulletsJson() {
+    const data = {};
+    document.querySelectorAll(".bullet-editor").forEach((el) => {
+      data[el.dataset.expKey] = el.value.split("\n").map((s) => s.trim()).filter(Boolean);
+    });
+    document.getElementById("bullets_json").value = JSON.stringify(data);
+    return true;
+  }
+</script>
+{% endif %}
+
+<section>
+  <h2>Screening questions</h2>
+  <p class="empty-state">Not available until an application is prefilled (coming in M6).</p>
+</section>
+
+<section>
+  <h2>Screenshots</h2>
+  <p class="empty-state">Not available until an application is prefilled (coming in M6).</p>
+</section>
+{% endblock %}

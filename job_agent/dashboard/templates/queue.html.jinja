@@ -1,0 +1,17 @@
+{% extends "base.html.jinja" %}
+{% block title %}Approval queue - job-agent{% endblock %}
+{% block content %}
+<h1>Approval queue</h1>
+<div id="queue-rows">
+  {% include "_queue_rows.html.jinja" %}
+</div>
+<script>
+  // Simple polling refresh so the queue updates while you're away, without
+  // pulling in a JS framework/CDN dependency for one dashboard page.
+  setInterval(() => {
+    fetch("/queue/partial")
+      .then((r) => r.text())
+      .then((html) => { document.getElementById("queue-rows").innerHTML = html; });
+  }, 10000);
+</script>
+{% endblock %}

@@ -1,0 +1,106 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.templating import Jinja2Templates
+from sqlmodel import Session, select
+
+from job_agent.dashboard.deps import session_dependency
+from job_agent.dashboard.view_helpers import build_resume_diff
+from job_agent.models import Application, Job, JobState
+from job_agent.resume import load_master_resume
+
+router = APIRouter()
+templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+
+# Jobs show up for review once tailoring has produced a passing
+# Application. M6 will additionally gate this on PENDING_APPROVAL once
+# prefill exists; for now TAILORED is the review-ready state.
+QUEUE_STATE = JobState.TAILORED
+
+
+def _queue_jobs(session: Session) -> list[Job]:
+    return session.exec(
+        select(Job).where(Job.state == QUEUE_STATE).order_by(Job.score.desc())
+    ).all()
+
+
+@router.get("/", response_class=HTMLResponse)
+def index(request: Request, session: Session = Depends(session_dependency)):
+    return queue(request, session)
+
+
+@router.get("/queue", response_class=HTMLResponse)
+def queue(request: Request, session: Session = Depends(session_dependency)):
+    jobs = _queue_jobs(session)
+    return templates.TemplateResponse(
+        request, "queue.html.jinja", {"jobs": jobs, "needs_human_count": _needs_human_count(session)}
+    )
+
+
+@router.get("/queue/partial", response_class=HTMLResponse)
+def queue_partial(request: Request, session: Session = Depends(session_dependency)):
+    jobs = _queue_jobs(session)
+    return templates.TemplateResponse(request, "_queue_rows.html.jinja", {"jobs": jobs})
+
+
+def _needs_human_count(session: Session) -> int:
+    return len(session.exec(select(Job).where(Job.state == JobState.NEEDS_HUMAN)).all())
+
+
+def _latest_application(session: Session, job_id: int) -> Application | None:
+    apps = session.exec(
+        select(Application).where(Application.job_id == job_id).order_by(Application.created_at.desc())
+    ).all()
+    return apps[0] if apps else None
+
+
+@router.get("/jobs/{job_id}", response_class=HTMLResponse)
+def job_detail(request: Request, job_id: int, session: Session = Depends(session_dependency)):
+    job = session.get(Job, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    application = _latest_application(session, job_id)
+    diff = None
+    tailored_content = None
+    if application and application.tailored_content_json:
+        master_resume = load_master_resume()
+        tailored_content = json.loads(application.tailored_content_json)
+        diff = build_resume_diff(tailored_content, master_resume)
+
+    validator_report = (
+        json.loads(application.validator_report) if application and application.validator_report else None
+    )
+
+    return templates.TemplateResponse(
+        request,
+        "job_detail.html.jinja",
+        {
+            "job": job,
+            "application": application,
+            "diff": diff,
+            "tailored_content": tailored_content,
+            "validator_report": validator_report,
+            "needs_human_count": _needs_human_count(session),
+        },
+    )
+
+
+@router.get("/jobs/{job_id}/resume.pdf")
+def download_resume(job_id: int, session: Session = Depends(session_dependency)):
+    application = _latest_application(session, job_id)
+    if not application or not application.resume_pdf_path:
+        raise HTTPException(status_code=404, detail="No resume PDF for this job")
+    return FileResponse(application.resume_pdf_path, media_type="application/pdf")
+
+
+@router.get("/jobs/{job_id}/cover_letter.pdf")
+def download_cover_letter(job_id: int, session: Session = Depends(session_dependency)):
+    application = _latest_application(session, job_id)
+    if not application or not application.cover_letter_pdf_path:
+        raise HTTPException(status_code=404, detail="No cover letter PDF for this job")
+    return FileResponse(application.cover_letter_pdf_path, media_type="application/pdf")

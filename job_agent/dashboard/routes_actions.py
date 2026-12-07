@@ -1,0 +1,106 @@
+from __future__ import annotations
+
+import json
+import logging
+
+from fastapi import APIRouter, Depends, Form, HTTPException
+from fastapi.responses import RedirectResponse
+from sqlmodel import Session, select
+
+from job_agent.config import Settings
+from job_agent.dashboard.deps import session_dependency, settings_dependency
+from job_agent.models import Application, Job, JobState, StateTransition
+from job_agent.resume import load_master_resume
+from job_agent.tailor.render_pdf import render_cover_letter_pdf, render_resume_pdf
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter()
+
+
+def _transition(session: Session, job: Job, new_state: JobState, reason: str) -> None:
+    old_state = job.state
+    job.state = new_state
+    session.add(job)
+    session.add(
+        StateTransition(job_id=job.id, from_state=old_state, to_state=new_state, reason=reason)
+    )
+    session.commit()
+
+
+def _get_job_or_404(session: Session, job_id: int) -> Job:
+    job = session.get(Job, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return job
+
+
+def _latest_application(session: Session, job_id: int) -> Application | None:
+    apps = session.exec(
+        select(Application).where(Application.job_id == job_id).order_by(Application.created_at.desc())
+    ).all()
+    return apps[0] if apps else None
+
+
+@router.post("/jobs/{job_id}/approve")
+def approve_job(job_id: int, session: Session = Depends(session_dependency)):
+    job = _get_job_or_404(session, job_id)
+    _transition(session, job, JobState.APPROVED, "approved via dashboard")
+    return RedirectResponse(url="/queue", status_code=303)
+
+
+@router.post("/jobs/{job_id}/reject")
+def reject_job(
+    job_id: int, reason: str = Form(default=""), session: Session = Depends(session_dependency)
+):
+    job = _get_job_or_404(session, job_id)
+    _transition(session, job, JobState.REJECTED, reason or "rejected via dashboard")
+    return RedirectResponse(url="/queue", status_code=303)
+
+
+@router.post("/jobs/{job_id}/edit")
+def edit_job(
+    job_id: int,
+    summary: str = Form(...),
+    skills: str = Form(...),
+    cover_letter: str = Form(...),
+    bullets_json: str = Form(...),
+    session: Session = Depends(session_dependency),
+    settings: Settings = Depends(settings_dependency),
+):
+    job = _get_job_or_404(session, job_id)
+    application = _latest_application(session, job_id)
+    if application is None or not application.tailored_content_json:
+        raise HTTPException(status_code=400, detail="No tailored content to edit")
+
+    content = json.loads(application.tailored_content_json)
+    content["summary"] = summary
+    content["cover_letter"] = cover_letter
+    content["skills"] = [s.strip() for s in skills.split(",") if s.strip()]
+
+    bullets_by_key: dict[str, list[str]] = json.loads(bullets_json)
+    for exp in content.get("experience", []):
+        key = f"{exp.get('company')}|{exp.get('title')}"
+        if key in bullets_by_key:
+            exp["bullets"] = [b for b in bullets_by_key[key] if b.strip()]
+
+    application.tailored_content_json = json.dumps(content)
+
+    master_resume = load_master_resume()
+    output_dir = settings.output_dir / str(job.id)
+    resume_path = render_resume_pdf(content, master_resume, output_dir / "resume.pdf")
+    cover_letter_path = render_cover_letter_pdf(
+        content, master_resume, job.title, job.company, output_dir / "cover_letter.pdf"
+    )
+    application.resume_pdf_path = str(resume_path)
+    application.cover_letter_pdf_path = str(cover_letter_path)
+
+    session.add(application)
+    session.add(
+        StateTransition(
+            job_id=job.id, from_state=job.state, to_state=job.state, reason="edited via dashboard"
+        )
+    )
+    session.commit()
+
+    return RedirectResponse(url=f"/jobs/{job_id}", status_code=303)

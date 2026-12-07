@@ -1,0 +1,27 @@
+{% if jobs %}
+<table>
+  <thead>
+    <tr><th>Score</th><th>Title</th><th>Company</th><th>Location</th><th>Actions</th></tr>
+  </thead>
+  <tbody>
+    {% for job in jobs %}
+    <tr>
+      <td class="score">{{ job.score }}</td>
+      <td><a href="/jobs/{{ job.id }}">{{ job.title }}</a></td>
+      <td>{{ job.company }}</td>
+      <td>{{ job.location or ("Remote" if job.remote else "") }}</td>
+      <td class="actions">
+        <form method="post" action="/jobs/{{ job.id }}/approve">
+          <button class="approve" type="submit">Approve</button>
+        </form>
+        <form method="post" action="/jobs/{{ job.id }}/reject">
+          <button class="reject" type="submit">Reject</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty-state">No jobs waiting for review right now.</p>
+{% endif %}

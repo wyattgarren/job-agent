@@ -1,0 +1,197 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlmodel import select
+
+import job_agent.dashboard.routes_actions as routes_actions
+import job_agent.dashboard.routes_queue as routes_queue
+from job_agent.config import Settings
+from job_agent.dashboard.app import create_app
+from job_agent.dashboard.deps import session_dependency, settings_dependency
+from job_agent.db import get_session, init_db
+from job_agent.models import ATSType, Application, Job, JobState, StateTransition
+
+MASTER = {
+    "contact": {"name": "Wyatt Garren", "email": "w@example.com", "phone": "555", "location": "GA"},
+    "summary": "MIS graduate.",
+    "skills": ["Active Directory", "Windows Server", "Python"],
+    "education": [],
+    "experience": [
+        {
+            "company": "Acme Corp",
+            "title": "IT Support Intern",
+            "location": "GA",
+            "start_date": "2025-05",
+            "end_date": "2025-08",
+            "bullets": ["Managed network of 200+ devices using Active Directory."],
+        }
+    ],
+    "certifications": [],
+    "projects": [],
+}
+
+GOOD_CONTENT = {
+    "summary": "MIS graduate with IT support background.",
+    "skills": ["Active Directory", "Windows Server"],
+    "experience": [
+        {
+            "company": "Acme Corp",
+            "title": "IT Support Intern",
+            "bullets": ["Administered a 200+ device network leveraging Active Directory."],
+        }
+    ],
+    "cover_letter": "I managed Active Directory for 200+ devices at Acme Corp.",
+}
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    db_path = tmp_path / "test.db"
+    init_db(db_path)
+
+    test_settings = Settings()
+    test_settings.paths.database = str(db_path)
+    test_settings.paths.output_dir = str(tmp_path / "output")
+
+    def override_session():
+        with get_session(db_path) as session:
+            yield session
+
+    monkeypatch.setattr(routes_queue, "load_master_resume", lambda: MASTER)
+    monkeypatch.setattr(routes_actions, "load_master_resume", lambda: MASTER)
+
+    app = create_app()
+    app.dependency_overrides[session_dependency] = override_session
+    app.dependency_overrides[settings_dependency] = lambda: test_settings
+
+    with TestClient(app) as test_client:
+        yield test_client, db_path
+
+
+def _seed_job(db_path: Path, state: JobState = JobState.TAILORED, with_application: bool = True) -> int:
+    with get_session(db_path) as session:
+        job = Job(
+            ats_type=ATSType.GREENHOUSE,
+            company="GitLab",
+            title="IT Support Technician",
+            url="https://boards.greenhouse.io/gitlab/jobs/1",
+            description_raw="Help desk and networking support.",
+            state=state,
+            score=80,
+            score_reason="Good fit.",
+        )
+        session.add(job)
+        session.commit()
+        session.refresh(job)
+
+        if with_application:
+            app = Application(
+                job_id=job.id,
+                tailored_content_json=json.dumps(GOOD_CONTENT),
+                validator_passed=True,
+                validator_report=json.dumps({"passed": True, "flags": []}),
+            )
+            session.add(app)
+            session.commit()
+
+        return job.id
+
+
+def test_queue_lists_tailored_jobs(client):
+    test_client, db_path = client
+    _seed_job(db_path, state=JobState.TAILORED)
+
+    response = test_client.get("/queue")
+
+    assert response.status_code == 200
+    assert "IT Support Technician" in response.text
+
+
+def test_queue_excludes_non_tailored_jobs(client):
+    test_client, db_path = client
+    _seed_job(db_path, state=JobState.DISCOVERED, with_application=False)
+
+    response = test_client.get("/queue")
+
+    assert response.status_code == 200
+    assert "IT Support Technician" not in response.text
+    assert "No jobs waiting" in response.text
+
+
+def test_job_detail_shows_score_and_diff(client):
+    test_client, db_path = client
+    job_id = _seed_job(db_path)
+
+    response = test_client.get(f"/jobs/{job_id}")
+
+    assert response.status_code == 200
+    assert "80/100" in response.text
+    assert "Active Directory" in response.text
+    assert "Windows Server" in response.text  # excluded skill still shown (struck through)
+
+
+def test_job_detail_404_for_missing_job(client):
+    test_client, _ = client
+    response = test_client.get("/jobs/999")
+    assert response.status_code == 404
+
+
+def test_approve_transitions_job_to_approved(client):
+    test_client, db_path = client
+    job_id = _seed_job(db_path)
+
+    response = test_client.post(f"/jobs/{job_id}/approve", follow_redirects=False)
+
+    assert response.status_code == 303
+    with get_session(db_path) as session:
+        job = session.get(Job, job_id)
+        assert job.state == JobState.APPROVED
+        transitions = session.exec(select(StateTransition).where(StateTransition.job_id == job_id)).all()
+        assert transitions[-1].to_state == JobState.APPROVED
+
+
+def test_reject_transitions_job_to_rejected(client):
+    test_client, db_path = client
+    job_id = _seed_job(db_path)
+
+    response = test_client.post(
+        f"/jobs/{job_id}/reject", data={"reason": "not interested"}, follow_redirects=False
+    )
+
+    assert response.status_code == 303
+    with get_session(db_path) as session:
+        job = session.get(Job, job_id)
+        assert job.state == JobState.REJECTED
+        transitions = session.exec(select(StateTransition).where(StateTransition.job_id == job_id)).all()
+        assert transitions[-1].reason == "not interested"
+
+
+def test_edit_updates_tailored_content_and_regenerates_pdfs(client):
+    test_client, db_path = client
+    job_id = _seed_job(db_path)
+
+    bullets_json = json.dumps({"Acme Corp|IT Support Intern": ["Edited bullet about Active Directory."]})
+    response = test_client.post(
+        f"/jobs/{job_id}/edit",
+        data={
+            "summary": "Edited summary.",
+            "skills": "Active Directory, Python",
+            "cover_letter": "Edited cover letter mentioning Active Directory.",
+            "bullets_json": bullets_json,
+        },
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    with get_session(db_path) as session:
+        app = session.exec(select(Application).where(Application.job_id == job_id)).all()[0]
+        content = json.loads(app.tailored_content_json)
+        assert content["summary"] == "Edited summary."
+        assert content["skills"] == ["Active Directory", "Python"]
+        assert content["experience"][0]["bullets"] == ["Edited bullet about Active Directory."]
+        assert Path(app.resume_pdf_path).exists()
+        assert Path(app.cover_letter_pdf_path).exists()
