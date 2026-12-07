@@ -99,18 +99,28 @@ def _master_skill_set(master: dict) -> set[str]:
 
 
 def _master_word_set(master_text: str) -> set[str]:
+    return {normalize(w) for w in _WORD_RE.findall(master_text)}
+
+
+def _org_name_fields(master: dict) -> list[str]:
+    names = [exp.get("company") or "" for exp in master.get("experience", []) or []]
+    names += [edu.get("institution") or "" for edu in master.get("education", []) or []]
+    return [n for n in names if n]
+
+
+def _master_org_abbrev_words(master: dict) -> set[str]:
+    """Trailing-period abbreviation tokens (e.g. "Co" from "Co.") extracted
+    only from real employer/institution names in master_resume.yaml.
+    check_capitalized_terms strips trailing punctuation off tailored-text
+    tokens before comparing, so a real "Co."/"Inc." abbreviation wouldn't
+    otherwise match the corpus's punctuated form. Scoped deliberately to
+    org names (not the whole corpus) so an unrelated fabricated term can't
+    slip through just because it collides with some other abbreviation
+    elsewhere in the resume."""
     words: set[str] = set()
-    for raw_word in _WORD_RE.findall(master_text):
-        normalized = normalize(raw_word)
-        words.add(normalized)
-        # Abbreviations like "Co." or "Inc." are captured with their
-        # trailing period here, but check_capitalized_terms strips
-        # trailing punctuation off tailored-text tokens before comparing
-        # (so ordinary sentence-final periods don't get treated as part
-        # of the word). Add the period-stripped form too so a real
-        # abbreviation doesn't get flagged as fabricated just because of
-        # that trailing-punctuation mismatch.
-        words.add(normalized.rstrip("."))
+    for name in _org_name_fields(master):
+        for raw_word in _WORD_RE.findall(name):
+            words.add(normalize(raw_word).rstrip("."))
     return words
 
 
@@ -195,7 +205,11 @@ def validate_free_text(
 
     master_text = _master_corpus_text(master)
     master_numbers = _master_numbers(master_text)
-    master_words = _master_word_set(master_text) | _extra_allowed_word_set(extra_allowed_terms)
+    master_words = (
+        _master_word_set(master_text)
+        | _extra_allowed_word_set(extra_allowed_terms)
+        | _master_org_abbrev_words(master)
+    )
     master_skills = _master_skill_set(master)
 
     flags = check_numbers(text, field_name, master_numbers) + check_capitalized_terms(
@@ -209,7 +223,11 @@ def validate_tailored_content(
 ) -> ValidationReport:
     master_text = _master_corpus_text(master)
     master_numbers = _master_numbers(master_text)
-    master_words = _master_word_set(master_text) | _extra_allowed_word_set(extra_allowed_terms)
+    master_words = (
+        _master_word_set(master_text)
+        | _extra_allowed_word_set(extra_allowed_terms)
+        | _master_org_abbrev_words(master)
+    )
     master_skills = _master_skill_set(master)
 
     flags: list[FlagItem] = []

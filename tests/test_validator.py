@@ -204,3 +204,27 @@ def test_real_employer_abbreviation_with_period_does_not_false_positive():
     }
     report = validate_tailored_content(tailored, master)
     assert report.passed, report.flags
+
+
+def test_fabricated_company_ending_in_abbreviation_still_flagged():
+    # The org-name scoping for "Co."/"Inc." must not let a totally
+    # different, invented employer through just because it ends in the
+    # same generic abbreviation as a real one elsewhere in the resume.
+    master = dict(MASTER)
+    master["experience"] = [
+        {
+            "company": "Martin Robbins Fence Co. Inc.",
+            "title": "Laborer",
+            "bullets": ["Installed fencing and guardrail systems."],
+        }
+    ]
+    tailored = {
+        "summary": "MIS graduate.",
+        "skills": [],
+        "experience": [],
+        "cover_letter": "I previously worked at Quantum Dynamics Co. as a technician.",
+    }
+    report = validate_tailored_content(tailored, master)
+    assert not report.passed
+    flagged_tokens = {f.token for f in report.flags}
+    assert "Quantum" in flagged_tokens or "Dynamics" in flagged_tokens
