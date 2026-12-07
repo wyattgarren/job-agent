@@ -13,7 +13,7 @@ MASTER = {
         "SQL",
     ],
     "education": [
-        {"institution": "Georgia College", "degree": "BBA", "field": "MIS", "grad_date": "2026-12"}
+        {"institution": "Georgia College", "degree": "BBA", "field": "MIS", "grad_date": "2026-12", "gpa": 3.35}
     ],
     "experience": [
         {
@@ -131,6 +131,11 @@ def test_validate_free_text_flags_fabrication_for_screening_answers():
 
 def test_validate_free_text_empty_string_passes():
     assert validate_free_text("", MASTER).passed
+
+
+def test_real_gpa_does_not_false_positive_as_fabricated_number():
+    report = validate_free_text("I earned a 3.35 GPA while working part-time.", MASTER)
+    assert report.passed, report.flags
 
 
 def test_cover_letter_boilerplate_does_not_false_positive():

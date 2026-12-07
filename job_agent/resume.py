@@ -27,10 +27,8 @@ def summarize_master_resume(resume: dict) -> str:
         )
 
     for exp in resume.get("experience", []):
-        lines.append(
-            f"Experience: {exp.get('title')} at {exp.get('company')} "
-            f"({exp.get('start_date')} to {exp.get('end_date')})"
-        )
+        dates = f" ({exp['start_date']} to {exp['end_date']})" if exp.get("start_date") else ""
+        lines.append(f"Experience: {exp.get('title')} at {exp.get('company')}{dates}")
         for bullet in exp.get("bullets", []):
             lines.append(f"  - {bullet}")
 

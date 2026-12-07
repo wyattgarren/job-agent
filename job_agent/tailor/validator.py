@@ -19,6 +19,10 @@ _COVER_LETTER_BOILERPLATE = {
     "hello", "greetings", "sir", "madam", "recruiter", "recruiting",
 }
 
+# Generic resume vocabulary -- describing a real fact (e.g. "a 3.35 GPA")
+# with one of these words isn't introducing a new entity.
+_GENERIC_RESUME_TERMS = {"gpa"}
+
 # Capitalized words that are common sentence-starters/action verbs, not
 # proper nouns -- excluding these keeps the capitalized-term check from
 # flagging every bullet's leading verb as a fabrication candidate.
@@ -31,6 +35,7 @@ _COMMON_CAPITALIZED_WORDS = {
     "documented", "diagnosed", "troubleshot", "coordinated", "provided",
     *_MONTH_NAMES,
     *_COVER_LETTER_BOILERPLATE,
+    *_GENERIC_RESUME_TERMS,
 }
 
 
@@ -68,6 +73,7 @@ def _master_corpus_text(master: dict) -> str:
             edu.get("degree") or "",
             edu.get("field") or "",
             edu.get("grad_date") or "",
+            str(edu.get("gpa") or ""),
         ]
     for exp in master.get("experience", []) or []:
         chunks += [
