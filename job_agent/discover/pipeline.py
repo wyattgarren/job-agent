@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlmodel import Session, select
 
@@ -32,14 +32,14 @@ def reset_backoff() -> None:
 
 def _is_backed_off(source_name: str) -> bool:
     state = _source_backoff.get(source_name)
-    return bool(state) and datetime.now(timezone.utc) < state["next_attempt"]
+    return bool(state) and datetime.now(UTC) < state["next_attempt"]
 
 
 def _record_failure(source_name: str) -> None:
-    state = _source_backoff.setdefault(source_name, {"failures": 0, "next_attempt": datetime.now(timezone.utc)})
+    state = _source_backoff.setdefault(source_name, {"failures": 0, "next_attempt": datetime.now(UTC)})
     state["failures"] += 1
     delay = min(_MAX_BACKOFF_SECONDS, _BASE_BACKOFF_SECONDS * (2 ** (state["failures"] - 1)))
-    state["next_attempt"] = datetime.now(timezone.utc) + timedelta(seconds=delay)
+    state["next_attempt"] = datetime.now(UTC) + timedelta(seconds=delay)
     logger.warning(
         "Source %s failed (%d consecutive), backing off %ds", source_name, state["failures"], delay
     )

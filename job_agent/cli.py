@@ -3,11 +3,11 @@ from __future__ import annotations
 import argparse
 import logging
 
+from job_agent.apply.runner import prefill_tailored_jobs, submit_approved_jobs
 from job_agent.config import get_settings
 from job_agent.db import get_session, init_db
 from job_agent.discover.pipeline import run_discovery
 from job_agent.logging_conf import configure_logging
-from job_agent.apply.runner import prefill_tailored_jobs, submit_approved_jobs
 from job_agent.runner.loop import run_for_duration
 from job_agent.score import score_pending_jobs
 from job_agent.tailor.pipeline import tailor_scored_jobs

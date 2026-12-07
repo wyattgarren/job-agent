@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from sqlmodel import Session
@@ -57,16 +57,16 @@ def run_for_duration(
     )
     scheduler.start()
 
-    end_time = datetime.now(timezone.utc) + timedelta(hours=hours)
+    end_time = datetime.now(UTC) + timedelta(hours=hours)
     try:
-        while datetime.now(timezone.utc) < end_time:
-            remaining = (end_time - datetime.now(timezone.utc)).total_seconds()
+        while datetime.now(UTC) < end_time:
+            remaining = (end_time - datetime.now(UTC)).total_seconds()
             time.sleep(max(0.0, min(2.0, remaining)))
     finally:
         scheduler.shutdown(wait=True)
 
     summary_text, counts = build_summary(session)
-    run_log.ended_at = datetime.now(timezone.utc)
+    run_log.ended_at = datetime.now(UTC)
     run_log.jobs_discovered = counts["total"]
     run_log.jobs_ready_for_approval = counts["pending_approval"]
     run_log.jobs_needs_human = counts["needs_human"]

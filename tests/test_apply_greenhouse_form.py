@@ -128,8 +128,9 @@ def test_refill_from_saved_fills_profile_fields_and_saved_answers(browser):
 
 
 def test_submit_pauses_then_clicks_submit_button(browser, monkeypatch):
-    import job_agent.apply.greenhouse_form as form_module
     from playwright.sync_api import Locator
+
+    import job_agent.apply.greenhouse_form as form_module
 
     pg = browser.new_page()
     pg.goto(f"file://{FIXTURE_PATH}")

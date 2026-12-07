@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import pytest
+from sqlalchemy.exc import IntegrityError
+
 from job_agent.models import ATSType, Job, JobState, StateTransition
 
 
@@ -45,8 +48,6 @@ def test_job_url_is_unique(session):
     session.commit()
 
     session.add(Job(ats_type=ATSType.GREENHOUSE, company="GitLab", title="B", url=url))
-    try:
+    with pytest.raises(IntegrityError):
         session.commit()
-        assert False, "expected a unique-constraint violation"
-    except Exception:
-        session.rollback()
+    session.rollback()

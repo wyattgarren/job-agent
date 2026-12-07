@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import pytest
-
 from job_agent.tailor.validator import validate_free_text, validate_tailored_content
 
 MASTER = {

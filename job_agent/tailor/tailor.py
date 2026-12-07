@@ -5,7 +5,11 @@ import logging
 from dataclasses import dataclass
 
 from job_agent.llm.base import LLMClient, LLMError
-from job_agent.tailor.validator import ValidationReport, validate_free_text, validate_tailored_content
+from job_agent.tailor.validator import (
+    ValidationReport,
+    validate_free_text,
+    validate_tailored_content,
+)
 
 logger = logging.getLogger(__name__)
 

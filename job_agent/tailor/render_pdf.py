@@ -16,7 +16,7 @@ if sys.platform == "darwin":
             existing = os.environ.get("DYLD_LIBRARY_PATH", "")
             os.environ["DYLD_LIBRARY_PATH"] = f"{_prefix}:{existing}" if existing else _prefix
 
-from weasyprint import HTML  # noqa: E402
+from weasyprint import HTML
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 

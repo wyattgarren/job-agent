@@ -60,7 +60,6 @@ class FailingFetcher:
 
 def test_run_discovery_one_bad_source_does_not_block_others(session, monkeypatch):
     pipeline_module.reset_backoff()
-    good_jobs = [_raw_job("1")]
     monkeypatch.setattr(
         pipeline_module,
         "FETCHERS",

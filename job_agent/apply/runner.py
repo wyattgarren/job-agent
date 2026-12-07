@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import asdict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from playwright.sync_api import sync_playwright
 from sqlmodel import Session, select
@@ -13,7 +13,7 @@ from job_agent.apply.detection import detect_blocking_obstacle
 from job_agent.apply.greenhouse_form import GreenhouseFormFiller
 from job_agent.config import Settings
 from job_agent.llm import get_llm_client
-from job_agent.models import ATSType, Application, Job, JobState, StateTransition
+from job_agent.models import Application, ATSType, Job, JobState, StateTransition
 from job_agent.resume import load_master_resume
 
 logger = logging.getLogger(__name__)
@@ -179,7 +179,7 @@ def submit_job(session: Session, settings: Settings, job: Job) -> Job:
             confirmation_path = screenshots_dir / "confirmation.png"
             page.screenshot(path=str(confirmation_path), full_page=True)
 
-            application.submitted_at = datetime.now(timezone.utc)
+            application.submitted_at = datetime.now(UTC)
             application.confirmation_screenshot_path = str(confirmation_path)
             session.add(application)
             session.commit()

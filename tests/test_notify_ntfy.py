@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import httpx
-import pytest
 
 from job_agent.config import Settings
 from job_agent.notify import ntfy

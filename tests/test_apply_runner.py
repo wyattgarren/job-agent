@@ -6,7 +6,7 @@ from dataclasses import asdict
 import job_agent.apply.runner as runner_module
 from job_agent.apply.base import FormFiller, PrefillResult, ScreeningQuestion
 from job_agent.config import Settings
-from job_agent.models import ATSType, Application, Job, JobState
+from job_agent.models import Application, ATSType, Job, JobState
 
 MASTER = {"contact": {"name": "Wyatt Garren", "email": "w@example.com"}}
 

@@ -6,7 +6,7 @@ from sqlmodel import select
 
 import job_agent.tailor.pipeline as pipeline_module
 from job_agent.config import Settings
-from job_agent.models import ATSType, Application, Job, JobState, StateTransition
+from job_agent.models import Application, ATSType, Job, JobState, StateTransition
 
 MASTER = {
     "contact": {"name": "Wyatt Garren", "email": "w@example.com", "phone": "555", "location": "GA"},

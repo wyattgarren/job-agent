@@ -21,10 +21,7 @@
 </div>
 <p class="empty-state">Approving opens a visible browser to submit this application -- the page will pause for a few seconds before clicking Submit.</p>
 {% elif job.state.value == "APPLIED" %}
-<p>Submitted{% if application and application.submitted_at %} at {{ application.submitted_at }}{% endif %}.</p>
-{% if application and application.confirmation_screenshot_path %}
-<p><img src="/jobs/{{ job.id }}/screenshots/{{ application.confirmation_screenshot_path.split('/')[-1] }}" alt="confirmation" style="max-width: 100%; border: 1px solid #ccc;"></p>
-{% endif %}
+<p>Submitted{% if application and application.submitted_at %} at {{ application.submitted_at.strftime('%b %d, %Y %I:%M %p UTC') }}{% endif %}. Confirmation screenshot is below.</p>
 {% endif %}
 
 {% if validator_report and not validator_report.passed %}

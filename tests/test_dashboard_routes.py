@@ -7,13 +7,12 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import select
 
-import job_agent.dashboard.routes_actions as routes_actions
-import job_agent.dashboard.routes_queue as routes_queue
 from job_agent.config import Settings
+from job_agent.dashboard import routes_actions, routes_queue
 from job_agent.dashboard.app import create_app
 from job_agent.dashboard.deps import session_dependency, settings_dependency
 from job_agent.db import get_session, init_db
-from job_agent.models import ATSType, Application, Job, JobState, StateTransition
+from job_agent.models import Application, ATSType, Job, JobState, StateTransition
 
 MASTER = {
     "contact": {"name": "Wyatt Garren", "email": "w@example.com", "phone": "555", "location": "GA"},
