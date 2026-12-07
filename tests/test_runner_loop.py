@@ -7,7 +7,9 @@ from job_agent.db import get_session, init_db
 from job_agent.models import ATSType, Job, JobState, RunLog
 
 
-def test_run_cycle_calls_all_stages_in_order(session, monkeypatch):
+def test_run_cycle_calls_all_stages_in_order(tmp_path, monkeypatch):
+    db_path = tmp_path / "cycle_test.db"
+    init_db(db_path)
     calls = []
     monkeypatch.setattr(loop_module, "run_discovery", lambda s, settings: calls.append("discover") or [])
     monkeypatch.setattr(
@@ -22,13 +24,46 @@ def test_run_cycle_calls_all_stages_in_order(session, monkeypatch):
         lambda s, settings, headless=True: calls.append("prefill") or [],
     )
     settings = Settings()
+    settings.paths.database = str(db_path)
 
-    loop_module.run_cycle(session, settings)
+    loop_module.run_cycle(settings)
 
     assert calls == ["discover", "score", "tailor", "prefill"]
 
 
-def test_run_cycle_one_stage_failing_does_not_block_others(session, monkeypatch):
+def test_run_cycle_opens_its_own_session_per_call(tmp_path, monkeypatch):
+    # Regression test: run_cycle must never be handed a Session created on
+    # a different thread (that's what deadlocked the real autonomous run --
+    # a shared SQLite connection used across the main thread and
+    # APScheduler's worker thread). Verify it opens a fresh one internally.
+    db_path = tmp_path / "cycle_session_test.db"
+    init_db(db_path)
+    seen_sessions = []
+
+    def fake_get_session(path):
+        from job_agent.db import get_session as real_get_session
+
+        ctx = real_get_session(path)
+        seen_sessions.append(ctx)
+        return ctx
+
+    monkeypatch.setattr(loop_module, "get_session", fake_get_session)
+    monkeypatch.setattr(loop_module, "run_discovery", lambda s, settings: [])
+    monkeypatch.setattr(loop_module, "score_pending_jobs", lambda s, settings: [])
+    monkeypatch.setattr(loop_module, "tailor_scored_jobs", lambda s, settings: [])
+    monkeypatch.setattr(loop_module, "prefill_tailored_jobs", lambda s, settings, headless=True: [])
+    settings = Settings()
+    settings.paths.database = str(db_path)
+
+    loop_module.run_cycle(settings)
+    loop_module.run_cycle(settings)
+
+    assert len(seen_sessions) == 2  # a fresh session per call, never reused
+
+
+def test_run_cycle_one_stage_failing_does_not_block_others(tmp_path, monkeypatch):
+    db_path = tmp_path / "cycle_fail_test.db"
+    init_db(db_path)
     calls = []
 
     def failing_discover(s, settings):
@@ -48,15 +83,16 @@ def test_run_cycle_one_stage_failing_does_not_block_others(session, monkeypatch)
         lambda s, settings, headless=True: calls.append("prefill") or [],
     )
     settings = Settings()
+    settings.paths.database = str(db_path)
 
-    loop_module.run_cycle(session, settings)  # must not raise
+    loop_module.run_cycle(settings)  # must not raise
 
     assert calls == ["discover", "score", "tailor", "prefill"]
 
 
 def test_run_for_duration_runs_at_least_one_cycle_and_builds_summary(session, monkeypatch):
     cycle_calls = []
-    monkeypatch.setattr(loop_module, "run_cycle", lambda s, settings: cycle_calls.append(1))
+    monkeypatch.setattr(loop_module, "run_cycle", lambda settings: cycle_calls.append(1))
 
     notified = {}
     monkeypatch.setattr(
