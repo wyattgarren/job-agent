@@ -40,6 +40,22 @@ class FormFiller(ABC):
         (those are always left for a human)."""
 
     @abstractmethod
+    def refill_from_saved(
+        self,
+        page: Page,
+        job: Job,
+        master_resume: dict,
+        resume_pdf_path: str | None,
+        cover_letter_pdf_path: str | None,
+        screening_questions: list[ScreeningQuestion],
+    ) -> None:
+        """Re-fill a freshly loaded page using already-reviewed/approved
+        answers (no LLM calls here) -- what gets submitted must match
+        exactly what the human saw and approved, not a freshly redrafted
+        set of answers."""
+
+    @abstractmethod
     def submit(self, page: Page, job: Job) -> None:
-        """Click the final submit button. Implemented in M7; must only
-        ever be called against a visible (headed) browser."""
+        """Click the final submit button. Must only ever be called
+        against a visible (headed) browser, after the human has
+        approved, and after a visible pause long enough to intervene."""

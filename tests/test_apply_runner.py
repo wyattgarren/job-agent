@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import asdict
 
 import job_agent.apply.runner as runner_module
 from job_agent.apply.base import FormFiller, PrefillResult, ScreeningQuestion
@@ -22,6 +23,9 @@ class FakePage:
         self.screenshots.append(path)
         with open(path, "wb") as f:
             f.write(b"fake-png-bytes")
+
+    def wait_for_load_state(self, state=None, timeout=None):
+        pass
 
 
 class FakeBrowser:
@@ -55,17 +59,27 @@ class FakePlaywrightContext:
 
 
 class FakeFormFiller(FormFiller):
-    def __init__(self, questions=None, raise_error=False):
+    def __init__(self, questions=None, raise_error=False, raise_on_submit=False):
         self._questions = questions or []
         self._raise_error = raise_error
+        self._raise_on_submit = raise_on_submit
+        self.submit_called = False
+        self.refill_called_with = None
 
     def prefill(self, page, job, master_resume, resume_pdf_path, cover_letter_pdf_path, llm):
         if self._raise_error:
             raise RuntimeError("selector not found")
         return PrefillResult(screening_questions=self._questions)
 
+    def refill_from_saved(
+        self, page, job, master_resume, resume_pdf_path, cover_letter_pdf_path, screening_questions
+    ):
+        self.refill_called_with = screening_questions
+
     def submit(self, page, job):
-        raise NotImplementedError
+        self.submit_called = True
+        if self._raise_on_submit:
+            raise RuntimeError("could not find submit button")
 
 
 def _make_job(session) -> Job:
@@ -162,3 +176,107 @@ def test_prefill_job_no_application_moves_to_needs_human(session, monkeypatch, t
     result = runner_module.prefill_job(session, settings, job, headless=True)
 
     assert result.state == JobState.NEEDS_HUMAN
+
+
+def _make_approved_job(session, screening_questions=None) -> Job:
+    job = Job(
+        ats_type=ATSType.GREENHOUSE,
+        company="GitLab",
+        title="IT Support Technician",
+        url="https://boards.greenhouse.io/gitlab/jobs/1",
+        description_raw="desc",
+        state=JobState.APPROVED,
+        score=80,
+    )
+    session.add(job)
+    session.commit()
+    session.refresh(job)
+    application = Application(
+        job_id=job.id,
+        resume_pdf_path="r.pdf",
+        cover_letter_pdf_path="c.pdf",
+        screening_answers_json=json.dumps([asdict(q) for q in (screening_questions or [])]),
+    )
+    session.add(application)
+    session.commit()
+    return job
+
+
+def test_submit_job_rejects_non_approved_job(session, monkeypatch, tmp_path):
+    job = _make_approved_job(session)
+    job.state = JobState.TAILORED
+    session.add(job)
+    session.commit()
+    settings = Settings()
+    settings.paths.output_dir = str(tmp_path)
+
+    result = runner_module.submit_job(session, settings, job)
+
+    assert result.state == JobState.NEEDS_HUMAN
+
+
+def test_submit_job_blocks_on_unanswered_required_question(session, monkeypatch, tmp_path):
+    questions = [ScreeningQuestion(field_id="q1", question_text="Visa sponsorship?", requires_human=True)]
+    job = _make_approved_job(session, screening_questions=questions)
+    settings = Settings()
+    settings.paths.output_dir = str(tmp_path)
+
+    result = runner_module.submit_job(session, settings, job)
+
+    assert result.state == JobState.NEEDS_HUMAN
+
+
+def test_submit_job_success_moves_to_applied(session, monkeypatch, tmp_path):
+    job = _make_approved_job(session)
+    page = FakePage()
+    monkeypatch.setattr(runner_module, "sync_playwright", lambda: FakePlaywrightContext(page))
+    monkeypatch.setattr(runner_module, "detect_blocking_obstacle", lambda p: None)
+    monkeypatch.setattr(runner_module, "load_master_resume", lambda: MASTER)
+    filler = FakeFormFiller()
+    monkeypatch.setitem(runner_module.FORM_FILLERS, ATSType.GREENHOUSE, filler)
+    settings = Settings()
+    settings.paths.output_dir = str(tmp_path)
+
+    result = runner_module.submit_job(session, settings, job)
+
+    assert result.state == JobState.APPLIED
+    assert filler.submit_called
+
+    from sqlmodel import select
+
+    app = session.exec(select(Application).where(Application.job_id == job.id)).all()[0]
+    assert app.submitted_at is not None
+    assert app.confirmation_screenshot_path
+
+
+def test_submit_job_captcha_blocks_submit(session, monkeypatch, tmp_path):
+    job = _make_approved_job(session)
+    page = FakePage()
+    monkeypatch.setattr(runner_module, "sync_playwright", lambda: FakePlaywrightContext(page))
+    monkeypatch.setattr(runner_module, "detect_blocking_obstacle", lambda p: "CAPTCHA detected (recaptcha)")
+    monkeypatch.setattr(runner_module, "load_master_resume", lambda: MASTER)
+    filler = FakeFormFiller()
+    monkeypatch.setitem(runner_module.FORM_FILLERS, ATSType.GREENHOUSE, filler)
+    settings = Settings()
+    settings.paths.output_dir = str(tmp_path)
+
+    result = runner_module.submit_job(session, settings, job)
+
+    assert result.state == JobState.NEEDS_HUMAN
+    assert not filler.submit_called
+
+
+def test_submit_job_unexpected_error_moves_to_failed(session, monkeypatch, tmp_path):
+    job = _make_approved_job(session)
+    page = FakePage()
+    monkeypatch.setattr(runner_module, "sync_playwright", lambda: FakePlaywrightContext(page))
+    monkeypatch.setattr(runner_module, "detect_blocking_obstacle", lambda p: None)
+    monkeypatch.setattr(runner_module, "load_master_resume", lambda: MASTER)
+    filler = FakeFormFiller(raise_on_submit=True)
+    monkeypatch.setitem(runner_module.FORM_FILLERS, ATSType.GREENHOUSE, filler)
+    settings = Settings()
+    settings.paths.output_dir = str(tmp_path)
+
+    result = runner_module.submit_job(session, settings, job)
+
+    assert result.state == JobState.FAILED

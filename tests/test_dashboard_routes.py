@@ -63,6 +63,10 @@ def client(tmp_path, monkeypatch):
 
     monkeypatch.setattr(routes_queue, "load_master_resume", lambda: MASTER)
     monkeypatch.setattr(routes_actions, "load_master_resume", lambda: MASTER)
+    # approve_job calls submit_job inline -- never launch a real browser
+    # from the test suite. Submit's own behavior is covered separately
+    # in tests/test_apply_runner.py.
+    monkeypatch.setattr(routes_actions, "submit_job", lambda session, settings, job: job)
 
     app = create_app()
     app.dependency_overrides[session_dependency] = override_session
@@ -140,13 +144,20 @@ def test_job_detail_404_for_missing_job(client):
     assert response.status_code == 404
 
 
-def test_approve_transitions_job_to_approved(client):
+def test_approve_transitions_job_to_approved_and_triggers_submit(client, monkeypatch):
     test_client, db_path = client
     job_id = _seed_job(db_path)
+
+    calls = []
+    monkeypatch.setattr(
+        routes_actions, "submit_job", lambda session, settings, job: calls.append(job.id) or job
+    )
 
     response = test_client.post(f"/jobs/{job_id}/approve", follow_redirects=False)
 
     assert response.status_code == 303
+    assert response.headers["location"] == f"/jobs/{job_id}"
+    assert calls == [job_id]
     with get_session(db_path) as session:
         job = session.get(Job, job_id)
         assert job.state == JobState.APPROVED

@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException
 from fastapi.responses import RedirectResponse
 from sqlmodel import Session, select
 
+from job_agent.apply.runner import submit_job
 from job_agent.config import Settings
 from job_agent.dashboard.deps import session_dependency, settings_dependency
 from job_agent.models import Application, Job, JobState, StateTransition
@@ -43,10 +44,18 @@ def _latest_application(session: Session, job_id: int) -> Application | None:
 
 
 @router.post("/jobs/{job_id}/approve")
-def approve_job(job_id: int, session: Session = Depends(session_dependency)):
+def approve_job(
+    job_id: int,
+    session: Session = Depends(session_dependency),
+    settings: Settings = Depends(settings_dependency),
+):
     job = _get_job_or_404(session, job_id)
     _transition(session, job, JobState.APPROVED, "approved via dashboard")
-    return RedirectResponse(url="/queue", status_code=303)
+    # Per the hard rule that nothing submits without a visible browser:
+    # Approve directly launches the headed submit flow inline, rather
+    # than silently submitting in the background.
+    submit_job(session, settings, job)
+    return RedirectResponse(url=f"/jobs/{job_id}", status_code=303)
 
 
 @router.post("/jobs/{job_id}/reject")

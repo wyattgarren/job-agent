@@ -100,6 +100,55 @@ def test_known_answer_maps_linkedin_and_preferred_name():
     assert known_answer("Some unrelated question", contact) is None
 
 
+def test_refill_from_saved_fills_profile_fields_and_saved_answers(browser):
+    pg = browser.new_page()
+    pg.goto(f"file://{FIXTURE_PATH}")
+    filler = GreenhouseFormFiller()
+
+    questions = [
+        ScreeningQuestion(
+            field_id="question_39294397002", question_text="LinkedIn Profile",
+            answer="linkedin.com/in/wyattgarren", answered_by="profile",
+        ),
+        ScreeningQuestion(
+            field_id="question_39294400002", question_text="Visa sponsorship?",
+            requires_human=True, answer=None,
+        ),
+    ]
+
+    filler.refill_from_saved(
+        pg, job=None, master_resume=MASTER, resume_pdf_path=None,
+        cover_letter_pdf_path=None, screening_questions=questions,
+    )
+
+    assert pg.input_value("#first_name") == "Wyatt"
+    assert pg.input_value("#email") == "wyattgarren@proton.me"
+    assert pg.input_value("#question_39294397002") == "linkedin.com/in/wyattgarren"
+    pg.close()
+
+
+def test_submit_pauses_then_clicks_submit_button(browser, monkeypatch):
+    import job_agent.apply.greenhouse_form as form_module
+    from playwright.sync_api import Locator
+
+    pg = browser.new_page()
+    pg.goto(f"file://{FIXTURE_PATH}")
+
+    monkeypatch.setattr(form_module.time, "sleep", lambda seconds: None)
+
+    button = pg.get_by_role("button", name="Submit application")
+    assert button.count() == 1  # sanity check the fixture has the real button
+
+    clicked = {}
+    monkeypatch.setattr(Locator, "click", lambda self, *a, **k: clicked.setdefault("clicked", True))
+
+    filler = GreenhouseFormFiller()
+    filler.submit(pg, job=type("J", (), {"id": 1})())
+
+    assert clicked.get("clicked") is True
+    pg.close()
+
+
 def test_prefill_fills_known_fields_and_classifies_questions(page):
     from job_agent.llm.base import LLMResponse
 

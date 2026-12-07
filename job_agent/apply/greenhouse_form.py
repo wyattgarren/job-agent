@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import time
 
 from playwright.sync_api import Page
 
@@ -10,6 +11,8 @@ from job_agent.models import Job
 from job_agent.tailor.tailor import draft_screening_answer
 
 logger = logging.getLogger(__name__)
+
+SUBMIT_PAUSE_SECONDS = 5
 
 # Greenhouse's EEO self-identification fields use these plain (non
 # "question_"-prefixed) ids. We never touch them: guessing identity data
@@ -147,5 +150,44 @@ class GreenhouseFormFiller(FormFiller):
             return result.content.get("answer")
         return None
 
+    def refill_from_saved(
+        self,
+        page: Page,
+        job: Job,
+        master_resume: dict,
+        resume_pdf_path: str | None,
+        cover_letter_pdf_path: str | None,
+        screening_questions: list[ScreeningQuestion],
+    ) -> None:
+        contact = master_resume.get("contact", {}) or {}
+        first_name, last_name = split_name(contact.get("name", ""))
+
+        self._fill_if_present(page, "#first_name", first_name)
+        self._fill_if_present(page, "#last_name", last_name)
+        self._fill_if_present(page, "#email", contact.get("email", ""))
+        self._fill_if_present(page, "#phone", contact.get("phone", ""))
+
+        if resume_pdf_path and page.locator("#resume").count() > 0:
+            page.set_input_files("#resume", resume_pdf_path)
+        if cover_letter_pdf_path and page.locator("#cover_letter").count() > 0:
+            page.set_input_files("#cover_letter", cover_letter_pdf_path)
+
+        for question in screening_questions:
+            if question.requires_human or not question.answer:
+                continue
+            self._fill_if_present(page, f"#{question.field_id}", question.answer)
+
     def submit(self, page: Page, job: Job) -> None:
-        raise NotImplementedError("submit() is implemented in M7")
+        logger.info(
+            "About to submit application for job %s in %ds -- interrupt now to abort.",
+            job.id,
+            SUBMIT_PAUSE_SECONDS,
+        )
+        time.sleep(SUBMIT_PAUSE_SECONDS)
+
+        button = page.get_by_role("button", name="Submit application")
+        if button.count() == 0:
+            button = page.locator('button[type="submit"]')
+        if button.count() == 0:
+            raise RuntimeError("could not find a submit button on the application form")
+        button.first.click()

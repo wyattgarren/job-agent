@@ -8,7 +8,9 @@
 </p>
 <p class="score">Fit score: {{ job.score }}/100</p>
 <p>{{ job.score_reason }}</p>
+<p>Status: <strong>{{ job.state.value }}</strong></p>
 
+{% if job.state.value == "PENDING_APPROVAL" %}
 <div class="actions">
   <form method="post" action="/jobs/{{ job.id }}/approve">
     <button class="approve" type="submit">Approve</button>
@@ -17,6 +19,13 @@
     <button class="reject" type="submit">Reject</button>
   </form>
 </div>
+<p class="empty-state">Approving opens a visible browser to submit this application -- the page will pause for a few seconds before clicking Submit.</p>
+{% elif job.state.value == "APPLIED" %}
+<p>Submitted{% if application and application.submitted_at %} at {{ application.submitted_at }}{% endif %}.</p>
+{% if application and application.confirmation_screenshot_path %}
+<p><img src="/jobs/{{ job.id }}/screenshots/{{ application.confirmation_screenshot_path.split('/')[-1] }}" alt="confirmation" style="max-width: 100%; border: 1px solid #ccc;"></p>
+{% endif %}
+{% endif %}
 
 {% if validator_report and not validator_report.passed %}
 <section>

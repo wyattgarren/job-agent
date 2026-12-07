@@ -7,7 +7,7 @@ from job_agent.config import get_settings
 from job_agent.db import get_session, init_db
 from job_agent.discover.pipeline import run_discovery
 from job_agent.logging_conf import configure_logging
-from job_agent.apply.runner import prefill_tailored_jobs
+from job_agent.apply.runner import prefill_tailored_jobs, submit_approved_jobs
 from job_agent.score import score_pending_jobs
 from job_agent.tailor.pipeline import tailor_scored_jobs
 
@@ -52,6 +52,14 @@ def cmd_prefill(args: argparse.Namespace) -> None:
     logger.info("Prefilled %d job(s)", len(prefilled))
 
 
+def cmd_submit(args: argparse.Namespace) -> None:
+    settings = get_settings()
+    init_db(settings.database_path)
+    with get_session(settings.database_path) as session:
+        submitted = submit_approved_jobs(session, settings)
+    logger.info("Processed %d approved job(s)", len(submitted))
+
+
 def cmd_dashboard(args: argparse.Namespace) -> None:
     import uvicorn
 
@@ -89,6 +97,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--headed", action="store_true", help="Show the browser window instead of running headless."
     )
     prefill_parser.set_defaults(func=cmd_prefill)
+
+    submit_parser = subparsers.add_parser(
+        "submit", help="Submit all APPROVED jobs (headed browser, final click)."
+    )
+    submit_parser.set_defaults(func=cmd_submit)
 
     dashboard_parser = subparsers.add_parser("dashboard", help="Run the approval dashboard web server.")
     dashboard_parser.add_argument("--host", default="127.0.0.1")
