@@ -1,0 +1,63 @@
+# EXAMPLE DATA -- not a real person. Copy this file to master_resume.yaml
+# (which is gitignored) and replace everything with your own real resume
+# content. Every tailored resume/cover letter/screening answer the agent
+# ever produces must be traceable back to whatever you put in that file --
+# see tailor/validator.py.
+
+contact:
+  name: "Jordan Ellis"
+  email: "jordan.ellis@example.com"
+  phone: "(555) 012-3456"
+  location: "Atlanta, GA"
+  linkedin: "linkedin.com/in/jordanellis"
+  github: "github.com/jordanellis"
+
+summary: >
+  BBA in Management Information Systems (May 2026) with hands-on help
+  desk and network administration experience, seeking an entry-level
+  IT Technician or Network Administrator role.
+
+skills:
+  - "Windows Server"
+  - "Active Directory"
+  - "Networking (TCP/IP, DNS, DHCP)"
+  - "Ticketing systems (Zendesk, Jira)"
+  - "Python"
+  - "SQL"
+  - "Bash scripting"
+
+education:
+  - institution: "Georgia College"
+    degree: "BBA"
+    field: "Management Information Systems"
+    grad_date: "2026-05"
+    gpa: 3.4
+
+experience:
+  - company: "Lakeview University IT Services"
+    title: "Help Desk Technician"
+    location: "Milledgeville, GA"
+    start_date: "2024-08"
+    end_date: "2026-05"
+    bullets:
+      - "Resolved 50+ help desk tickets per week covering account access, printer, and connectivity issues."
+      - "Managed network of 300+ devices using Active Directory group policy."
+      - "Documented recurring issues and wrote 20+ internal knowledge-base articles."
+
+  - company: "Campus Networking Lab"
+    title: "Student IT Assistant"
+    location: "Milledgeville, GA"
+    start_date: "2023-08"
+    end_date: "2024-08"
+    bullets:
+      - "Configured DHCP and DNS for a 40-node lab network under faculty supervision."
+      - "Automated weekly backup checks with a Bash script, catching 3 failed backups before they became incidents."
+
+certifications:
+  - "CompTIA A+"
+  - "CompTIA Network+"
+
+projects:
+  - name: "Home Lab Network Monitor"
+    bullets:
+      - "Built a Python script that pings lab devices every 5 minutes and logs downtime to SQL."

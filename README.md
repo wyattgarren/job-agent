@@ -69,14 +69,15 @@ playwright install chromium
 brew install pango cairo gdk-pixbuf libffi
 
 cp .env.example .env   # optional: set NTFY_TOPIC for push notifications
+cp data/master_resume.example.yaml data/master_resume.yaml   # gitignored -- fill in your own resume
 
 python -m job_agent init-db
 ```
 
-`data/master_resume.yaml` holds the resume content every tailored output is validated against — edit
-it with your own real experience before running `score`/`tailor` for real. Edit `config/sources.yaml`
-with the Greenhouse boards you want to watch, and `config/settings.yaml` for the score threshold,
-rate limit, and location filters.
+`data/master_resume.yaml` holds the resume content every tailored output is validated against — it's
+gitignored, so replace the example content with your own real experience before running
+`score`/`tailor` for real. Edit `config/sources.yaml` with the Greenhouse boards you want to watch,
+and `config/settings.yaml` for the score threshold, rate limit, and location filters.
 
 ## Usage
 

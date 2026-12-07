@@ -1,6 +1,9 @@
 # Secrets
 .env
 
+# Personal resume content -- see data/master_resume.example.yaml instead
+data/master_resume.yaml
+
 # Python
 __pycache__/
 *.py[cod]
