@@ -104,11 +104,34 @@
 
 <section>
   <h2>Screening questions</h2>
-  <p class="empty-state">Not available until an application is prefilled (coming in M6).</p>
+  {% if screening_questions %}
+  <ul>
+    {% for q in screening_questions %}
+    <li>
+      <strong>{{ q.question_text }}</strong><br>
+      {% if q.requires_human %}
+      <em>Needs your answer (dropdown/eligibility question, not auto-filled).</em>
+      {% elif q.answer %}
+      {{ q.answer }} <em>({{ q.answered_by }})</em>
+      {% else %}
+      <em>Could not draft an answer -- needs your input.</em>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty-state">Not available until an application is prefilled.</p>
+  {% endif %}
 </section>
 
 <section>
   <h2>Screenshots</h2>
-  <p class="empty-state">Not available until an application is prefilled (coming in M6).</p>
+  {% if screenshot_names %}
+  {% for name in screenshot_names %}
+  <p><img src="/jobs/{{ job.id }}/screenshots/{{ name }}" alt="{{ name }}" style="max-width: 100%; border: 1px solid #ccc;"></p>
+  {% endfor %}
+  {% else %}
+  <p class="empty-state">Not available until an application is prefilled.</p>
+  {% endif %}
 </section>
 {% endblock %}

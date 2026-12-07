@@ -72,7 +72,7 @@ def client(tmp_path, monkeypatch):
         yield test_client, db_path
 
 
-def _seed_job(db_path: Path, state: JobState = JobState.TAILORED, with_application: bool = True) -> int:
+def _seed_job(db_path: Path, state: JobState = JobState.PENDING_APPROVAL, with_application: bool = True) -> int:
     with get_session(db_path) as session:
         job = Job(
             ats_type=ATSType.GREENHOUSE,
@@ -101,9 +101,9 @@ def _seed_job(db_path: Path, state: JobState = JobState.TAILORED, with_applicati
         return job.id
 
 
-def test_queue_lists_tailored_jobs(client):
+def test_queue_lists_pending_approval_jobs(client):
     test_client, db_path = client
-    _seed_job(db_path, state=JobState.TAILORED)
+    _seed_job(db_path, state=JobState.PENDING_APPROVAL)
 
     response = test_client.get("/queue")
 

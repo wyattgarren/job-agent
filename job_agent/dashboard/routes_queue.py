@@ -16,10 +16,8 @@ from job_agent.resume import load_master_resume
 router = APIRouter()
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
-# Jobs show up for review once tailoring has produced a passing
-# Application. M6 will additionally gate this on PENDING_APPROVAL once
-# prefill exists; for now TAILORED is the review-ready state.
-QUEUE_STATE = JobState.TAILORED
+# Jobs show up for review once prefill has run and is awaiting approval.
+QUEUE_STATE = JobState.PENDING_APPROVAL
 
 
 def _queue_jobs(session: Session) -> list[Job]:
@@ -75,6 +73,12 @@ def job_detail(request: Request, job_id: int, session: Session = Depends(session
     validator_report = (
         json.loads(application.validator_report) if application and application.validator_report else None
     )
+    screening_questions = (
+        json.loads(application.screening_answers_json)
+        if application and application.screening_answers_json
+        else None
+    )
+    screenshot_names = _screenshot_names(application)
 
     return templates.TemplateResponse(
         request,
@@ -85,9 +89,32 @@ def job_detail(request: Request, job_id: int, session: Session = Depends(session
             "diff": diff,
             "tailored_content": tailored_content,
             "validator_report": validator_report,
+            "screening_questions": screening_questions,
+            "screenshot_names": screenshot_names,
             "needs_human_count": _needs_human_count(session),
         },
     )
+
+
+def _screenshot_names(application: Application | None) -> list[str]:
+    if not application or not application.screenshots_dir:
+        return []
+    directory = Path(application.screenshots_dir)
+    if not directory.is_dir():
+        return []
+    return sorted(p.name for p in directory.glob("*.png"))
+
+
+@router.get("/jobs/{job_id}/screenshots/{filename}")
+def download_screenshot(job_id: int, filename: str, session: Session = Depends(session_dependency)):
+    application = _latest_application(session, job_id)
+    if not application or not application.screenshots_dir:
+        raise HTTPException(status_code=404, detail="No screenshots for this job")
+    directory = Path(application.screenshots_dir).resolve()
+    path = (directory / filename).resolve()
+    if path.parent != directory or not path.is_file():
+        raise HTTPException(status_code=404, detail="Screenshot not found")
+    return FileResponse(path, media_type="image/png")
 
 
 @router.get("/jobs/{job_id}/resume.pdf")

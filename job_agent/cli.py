@@ -7,6 +7,7 @@ from job_agent.config import get_settings
 from job_agent.db import get_session, init_db
 from job_agent.discover.pipeline import run_discovery
 from job_agent.logging_conf import configure_logging
+from job_agent.apply.runner import prefill_tailored_jobs
 from job_agent.score import score_pending_jobs
 from job_agent.tailor.pipeline import tailor_scored_jobs
 
@@ -43,6 +44,14 @@ def cmd_tailor(args: argparse.Namespace) -> None:
     logger.info("Tailored %d job(s)", len(tailored))
 
 
+def cmd_prefill(args: argparse.Namespace) -> None:
+    settings = get_settings()
+    init_db(settings.database_path)
+    with get_session(settings.database_path) as session:
+        prefilled = prefill_tailored_jobs(session, settings, headless=not args.headed)
+    logger.info("Prefilled %d job(s)", len(prefilled))
+
+
 def cmd_dashboard(args: argparse.Namespace) -> None:
     import uvicorn
 
@@ -72,6 +81,14 @@ def build_parser() -> argparse.ArgumentParser:
         "tailor", help="Tailor resume/cover letter PDFs for all SCORED jobs."
     )
     tailor_parser.set_defaults(func=cmd_tailor)
+
+    prefill_parser = subparsers.add_parser(
+        "prefill", help="Prefill applications for all TAILORED jobs via Playwright."
+    )
+    prefill_parser.add_argument(
+        "--headed", action="store_true", help="Show the browser window instead of running headless."
+    )
+    prefill_parser.set_defaults(func=cmd_prefill)
 
     dashboard_parser = subparsers.add_parser("dashboard", help="Run the approval dashboard web server.")
     dashboard_parser.add_argument("--host", default="127.0.0.1")
