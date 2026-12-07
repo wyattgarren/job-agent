@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Form, HTTPException
 from fastapi.responses import RedirectResponse
@@ -65,6 +66,24 @@ def reject_job(
     job = _get_job_or_404(session, job_id)
     _transition(session, job, JobState.REJECTED, reason or "rejected via dashboard")
     return RedirectResponse(url="/queue", status_code=303)
+
+
+@router.post("/jobs/{job_id}/mark_applied")
+def mark_applied(
+    job_id: int, reason: str = Form(default=""), session: Session = Depends(session_dependency)
+):
+    job = _get_job_or_404(session, job_id)
+    if job.state != JobState.NEEDS_HUMAN:
+        raise HTTPException(
+            status_code=409, detail=f"cannot mark applied from state {job.state.value}"
+        )
+    application = _latest_application(session, job_id)
+    if application is not None:
+        application.submitted_at = datetime.now(UTC)
+        session.add(application)
+        session.commit()
+    _transition(session, job, JobState.APPLIED, reason or "marked applied manually via dashboard")
+    return RedirectResponse(url=f"/jobs/{job_id}", status_code=303)
 
 
 @router.post("/jobs/{job_id}/edit")

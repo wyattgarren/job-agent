@@ -10,7 +10,7 @@ from sqlmodel import Session, select
 
 from job_agent.dashboard.deps import session_dependency
 from job_agent.dashboard.view_helpers import build_resume_diff
-from job_agent.models import Application, Job, JobState
+from job_agent.models import Application, Job, JobState, StateTransition
 from job_agent.resume import load_master_resume
 
 router = APIRouter()
@@ -79,6 +79,14 @@ def job_detail(request: Request, job_id: int, session: Session = Depends(session
         else None
     )
     screenshot_names = _screenshot_names(application)
+    # Order by id, not timestamp: timestamp is stored as a string and a
+    # naive vs timezone-aware datetime mix (or any clock skew) can sort
+    # incorrectly as text, while id is a reliable monotonic insertion order.
+    last_transition = session.exec(
+        select(StateTransition)
+        .where(StateTransition.job_id == job_id)
+        .order_by(StateTransition.id.desc())
+    ).first()
 
     return templates.TemplateResponse(
         request,
@@ -92,6 +100,8 @@ def job_detail(request: Request, job_id: int, session: Session = Depends(session
             "screening_questions": screening_questions,
             "screenshot_names": screenshot_names,
             "needs_human_count": _needs_human_count(session),
+            "last_transition_reason": last_transition.reason if last_transition else None,
+            "last_transition_at": last_transition.timestamp if last_transition else None,
         },
     )
 

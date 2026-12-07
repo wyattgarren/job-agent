@@ -222,6 +222,114 @@ def test_reject_transitions_job_to_rejected(client):
         assert transitions[-1].reason == "not interested"
 
 
+def test_job_detail_shows_needs_human_reason_and_manual_apply_link(client):
+    test_client, db_path = client
+    job_id = _seed_job(db_path, state=JobState.NEEDS_HUMAN)
+    with get_session(db_path) as session:
+        session.add(
+            StateTransition(
+                job_id=job_id,
+                from_state=JobState.TAILORED,
+                to_state=JobState.NEEDS_HUMAN,
+                reason="CAPTCHA detected (recaptcha)",
+            )
+        )
+        session.commit()
+
+    response = test_client.get(f"/jobs/{job_id}")
+
+    assert response.status_code == 200
+    assert "CAPTCHA detected (recaptcha)" in response.text
+    assert "https://boards.greenhouse.io/gitlab/jobs/1" in response.text
+    assert "Mark applied" in response.text
+
+
+def test_job_detail_picks_most_recently_inserted_transition_over_stale_timestamp(client):
+    # job.state only ever reflects the most recently *inserted*
+    # StateTransition row -- so job_detail must look up that same row by
+    # insertion order (id), not by comparing timestamp values. A clock
+    # correction or retried write could otherwise leave an older row with
+    # a nominally later timestamp than the row that actually set the
+    # job's current state.
+    from datetime import UTC, datetime, timedelta
+
+    test_client, db_path = client
+    job_id = _seed_job(db_path, state=JobState.NEEDS_HUMAN)
+    now = datetime.now(UTC)
+    with get_session(db_path) as session:
+        session.add(
+            StateTransition(
+                job_id=job_id,
+                from_state=JobState.TAILORED,
+                to_state=JobState.SCORED,
+                reason="stale row with a nominally later timestamp value",
+                timestamp=now + timedelta(hours=1),
+            )
+        )
+        session.commit()
+        session.add(
+            StateTransition(
+                job_id=job_id,
+                from_state=JobState.SCORED,
+                to_state=JobState.NEEDS_HUMAN,
+                reason="truly latest transition",
+                timestamp=now,
+            )
+        )
+        session.commit()
+
+    response = test_client.get(f"/jobs/{job_id}")
+
+    assert response.status_code == 200
+    assert "truly latest transition" in response.text
+    assert "stale row with a nominally later timestamp value" not in response.text
+
+
+def test_mark_applied_transitions_job_to_applied(client):
+    test_client, db_path = client
+    job_id = _seed_job(db_path, state=JobState.NEEDS_HUMAN)
+
+    response = test_client.post(f"/jobs/{job_id}/mark_applied", follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == f"/jobs/{job_id}"
+    with get_session(db_path) as session:
+        job = session.get(Job, job_id)
+        assert job.state == JobState.APPLIED
+        transitions = session.exec(select(StateTransition).where(StateTransition.job_id == job_id)).all()
+        assert transitions[-1].to_state == JobState.APPLIED
+        app = session.exec(select(Application).where(Application.job_id == job_id)).all()[0]
+        assert app.submitted_at is not None
+
+
+def test_mark_applied_rejects_wrong_state(client):
+    test_client, db_path = client
+    job_id = _seed_job(db_path, state=JobState.SCORED, with_application=False)
+
+    response = test_client.post(f"/jobs/{job_id}/mark_applied", follow_redirects=False)
+
+    assert response.status_code == 409
+    with get_session(db_path) as session:
+        job = session.get(Job, job_id)
+        assert job.state == JobState.SCORED
+
+
+def test_mark_applied_without_application_still_succeeds(client):
+    test_client, db_path = client
+    job_id = _seed_job(db_path, state=JobState.NEEDS_HUMAN, with_application=False)
+
+    response = test_client.post(f"/jobs/{job_id}/mark_applied", follow_redirects=False)
+
+    assert response.status_code == 303
+    with get_session(db_path) as session:
+        job = session.get(Job, job_id)
+        assert job.state == JobState.APPLIED
+
+    detail_response = test_client.get(f"/jobs/{job_id}")
+    assert detail_response.status_code == 200
+    assert "Applied manually" in detail_response.text
+
+
 def test_edit_updates_tailored_content_and_regenerates_pdfs(client):
     test_client, db_path = client
     job_id = _seed_job(db_path)

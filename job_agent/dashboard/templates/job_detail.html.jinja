@@ -27,8 +27,20 @@
   </form>
 </div>
 <p class="empty-state">Approving opens a visible browser to submit this application -- the page will pause for a few seconds before clicking Submit.</p>
+{% elif job.state.value == "NEEDS_HUMAN" %}
+<p class="empty-state">Stopped for a human: {{ last_transition_reason }}</p>
+<p><a href="{{ job.url }}" target="_blank" rel="noopener">Open the original posting to apply manually &rarr;</a></p>
+<div class="actions">
+  <form method="post" action="/jobs/{{ job.id }}/mark_applied">
+    <button class="approve" type="submit">Mark applied</button>
+  </form>
+</div>
 {% elif job.state.value == "APPLIED" %}
-<p>Submitted{% if application and application.submitted_at %} at {{ application.submitted_at.strftime('%b %d, %Y %I:%M %p UTC') }}{% endif %}. Confirmation screenshot is below.</p>
+{% if application and application.submitted_at %}
+<p>Submitted at {{ application.submitted_at.strftime('%b %d, %Y %I:%M %p UTC') }}. Confirmation screenshot is below.</p>
+{% else %}
+<p>Applied manually{% if last_transition_at %} at {{ last_transition_at.strftime('%b %d, %Y %I:%M %p UTC') }}{% endif %}.</p>
+{% endif %}
 {% endif %}
 
 {% if validator_report and not validator_report.passed %}
