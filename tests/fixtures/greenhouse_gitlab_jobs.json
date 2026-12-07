@@ -1,0 +1,73 @@
+{
+  "jobs": [
+    {
+      "id": 8877510002,
+      "title": "Manager, Support Engineering (AMER)",
+      "absolute_url": "https://job-boards.greenhouse.io/gitlab/jobs/8877510002",
+      "location": {
+        "name": "Remote, Canada; Remote, United States"
+      },
+      "content": "&lt;div class=&quot;content-intro&quot;&gt;&lt;p&gt;GitLab is the intelligent orchestration platform for DevSecOps. GitLab enables organizations to increase developer productivity, improve operational efficiency, reduce security and compliance risk, and accelerate digital transformation. More than 5",
+      "updated_at": "2026-12-01T12:23:50-05:00",
+      "company_name": "GitLab"
+    },
+    {
+      "id": 8709925002,
+      "title": "Senior Assigned Support Engineer (AMER)",
+      "absolute_url": "https://job-boards.greenhouse.io/gitlab/jobs/8709925002",
+      "location": {
+        "name": "Remote, Canada; Remote, United States"
+      },
+      "content": "&lt;div class=&quot;content-intro&quot;&gt;&lt;p&gt;GitLab is the intelligent orchestration platform for DevSecOps. GitLab enables organizations to increase developer productivity, improve operational efficiency, reduce security and compliance risk, and accelerate digital transformation. More than 5",
+      "updated_at": "2026-12-01T12:24:31-05:00",
+      "company_name": "GitLab"
+    },
+    {
+      "id": 8771512002,
+      "title": "Backend Engineer, GitLab Orbit",
+      "absolute_url": "https://job-boards.greenhouse.io/gitlab/jobs/8771512002",
+      "location": {
+        "name": "Remote, Canada; Remote, United States"
+      },
+      "content": "&lt;div class=&quot;content-intro&quot;&gt;&lt;p&gt;GitLab is the intelligent orchestration platform for DevSecOps. GitLab enables organizations to increase developer productivity, improve operational efficiency, reduce security and compliance risk, and accelerate digital transformation. More than 5",
+      "updated_at": "2026-11-20T11:49:04-05:00",
+      "company_name": "GitLab"
+    },
+    {
+      "id": 8962191002,
+      "title": "Backend Engineer (Go), Primitives: Workflow Engine",
+      "absolute_url": "https://job-boards.greenhouse.io/gitlab/jobs/8962191002",
+      "location": {
+        "name": "Remote, United Kingdom"
+      },
+      "content": "&lt;div class=&quot;content-intro&quot;&gt;&lt;p&gt;GitLab is the intelligent orchestration platform for DevSecOps. GitLab enables organizations to increase developer productivity, improve operational efficiency, reduce security and compliance risk, and accelerate digital transformation. More than 5",
+      "updated_at": "2026-12-01T04:33:59-05:00",
+      "company_name": "GitLab"
+    },
+    {
+      "id": 8704363002,
+      "title": "Backend Engineer (Python),AI Engineering: Agent Foundations",
+      "absolute_url": "https://job-boards.greenhouse.io/gitlab/jobs/8704363002",
+      "location": {
+        "name": "Remote, Canada; Remote, Poland; Remote, United Kingdom"
+      },
+      "content": "&lt;div class=&quot;content-intro&quot;&gt;&lt;p&gt;GitLab is the intelligent orchestration platform for DevSecOps. GitLab enables organizations to increase developer productivity, improve operational efficiency, reduce security and compliance risk, and accelerate digital transformation. More than 5",
+      "updated_at": "2026-11-10T10:45:04-05:00",
+      "company_name": "GitLab"
+    },
+    {
+      "id": 8940898002,
+      "title": "Backend Engineer (Ruby), AI Engineering: AI Catalog ",
+      "absolute_url": "https://job-boards.greenhouse.io/gitlab/jobs/8940898002",
+      "location": {
+        "name": "Remote, United Kingdom"
+      },
+      "content": "&lt;div class=&quot;content-intro&quot;&gt;&lt;p&gt;GitLab is the intelligent orchestration platform for DevSecOps. GitLab enables organizations to increase developer productivity, improve operational efficiency, reduce security and compliance risk, and accelerate digital transformation. More than 5",
+      "updated_at": "2026-11-17T08:18:23-05:00",
+      "company_name": "GitLab"
+    }
+  ],
+  "meta": {
+    "total": 6
+  }
+}
