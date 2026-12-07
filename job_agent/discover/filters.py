@@ -44,7 +44,8 @@ def _is_remote_us(location_lower: str) -> bool:
     if location_lower.strip() == "remote":
         return True
     if "remote" in location_lower and (
-        "united states" in location_lower or re.search(r"\bus\b", location_lower)
+        "united states" in location_lower
+        or re.search(r"\busa?\b", location_lower)
     ):
         return True
     return False

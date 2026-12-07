@@ -4,7 +4,8 @@
 #
 # Every board below was verified live (board_token resolves, returns real
 # jobs) and has a confirmed or plausible presence in the Atlanta / Gainesville
-# GA / Milledgeville GA areas as of Dec 2026.
+# GA / Milledgeville GA areas, or offers genuinely nationwide-remote roles,
+# as of Dec 2026.
 keywords: &it_keywords
   - "IT support"
   - "help desk"
@@ -39,4 +40,49 @@ sources:
   - name: "Zinnia"
     ats: greenhouse
     board_token: "zinnia"
+    keywords: *it_keywords
+
+  - name: "Cook Systems"
+    ats: greenhouse
+    board_token: "cooksys"
+    keywords: *it_keywords
+
+  - name: "Electrosoft"
+    ats: greenhouse
+    board_token: "electrosoft"
+    keywords: *it_keywords
+
+  - name: "QGenda"
+    ats: greenhouse
+    board_token: "qgenda"
+    keywords: *it_keywords
+
+  - name: "1Path Managed Services"
+    ats: greenhouse
+    board_token: "onepath"
+    keywords: *it_keywords
+
+  - name: "CompTech Computer Technologies"
+    ats: greenhouse
+    board_token: "comptechcomputertechnologies"
+    keywords: *it_keywords
+
+  - name: "Surefire Cyber"
+    ats: greenhouse
+    board_token: "surefirecyber"
+    keywords: *it_keywords
+
+  - name: "Datacor"
+    ats: greenhouse
+    board_token: "datacor"
+    keywords: *it_keywords
+
+  - name: "CyberSheath"
+    ats: greenhouse
+    board_token: "cybersheath"
+    keywords: *it_keywords
+
+  - name: "Interdependence"
+    ats: greenhouse
+    board_token: "interdependence"
     keywords: *it_keywords

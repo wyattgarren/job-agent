@@ -69,6 +69,13 @@ def test_remote_us_matches_when_enabled():
     assert matches_location(_job("Remote", remote=True), _filter())
 
 
+def test_remote_usa_abbreviation_matches():
+    # Regression: a real posting ("IT Support Specialist" at CompTech
+    # Computer Technologies) used "Remote USA" verbatim and was wrongly
+    # excluded -- the old regex only recognized the bare "us" token.
+    assert matches_location(_job("Remote USA", remote=True), _filter())
+
+
 def test_remote_non_us_does_not_match_on_remote_alone():
     job = _job("Remote, Canada", remote=True)
     assert not matches_location(job, _filter())
