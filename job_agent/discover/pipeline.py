@@ -10,12 +10,14 @@ from job_agent.config import Settings, load_sources
 from job_agent.discover.base import RawJob
 from job_agent.discover.filters import filter_jobs
 from job_agent.discover.greenhouse import GreenhouseFetcher
+from job_agent.discover.lever import LeverFetcher
 from job_agent.models import ATSType, Job, JobState, StateTransition
 
 logger = logging.getLogger(__name__)
 
 FETCHERS = {
     ATSType.GREENHOUSE: GreenhouseFetcher,
+    ATSType.LEVER: LeverFetcher,
 }
 
 _BASE_BACKOFF_SECONDS = 60

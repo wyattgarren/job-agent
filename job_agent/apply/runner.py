@@ -11,6 +11,7 @@ from sqlmodel import Session, select
 from job_agent.apply.base import FormFiller, ScreeningQuestion
 from job_agent.apply.detection import detect_blocking_obstacle
 from job_agent.apply.greenhouse_form import GreenhouseFormFiller
+from job_agent.apply.lever_form import LeverFormFiller
 from job_agent.config import Settings
 from job_agent.llm import get_llm_client
 from job_agent.models import Application, ATSType, Job, JobState, StateTransition
@@ -22,6 +23,7 @@ USER_AGENT = "job-agent/0.1 (personal job search tool; contact: wyattgarren@prot
 
 FORM_FILLERS: dict[ATSType, FormFiller] = {
     ATSType.GREENHOUSE: GreenhouseFormFiller(),
+    ATSType.LEVER: LeverFormFiller(),
 }
 
 

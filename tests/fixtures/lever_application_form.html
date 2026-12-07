@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>ANS - Designer II - Structural</title></head>
+<body>
+<form id="application-form" enctype="multipart/form-data" method="POST">
+  <input class="application-file-input invisible-resume-upload" data-qa="input-resume" id="resume-upload-input" name="resume" tabindex="-1" type="file">
+  <input type="text" data-qa="name-input" name="name" required>
+  <input name="email" data-qa="email-input" type="email" required>
+  <input type="text" data-qa="phone-input" name="phone" required>
+  <input class="location-input" data-qa="location-input" id="location-input" type="text" name="location" required>
+  <input type="text" data-qa="org-input" name="org">
+  <input type="text" name="urls[LinkedIn]">
+  <input type="text" name="urls[Other]">
+
+  <input type="hidden" value="{&quot;text&quot;:&quot;Talent Community&quot;,&quot;fields&quot;:[{&quot;type&quot;:&quot;textarea&quot;,&quot;text&quot;:&quot;What are you looking for in your next role?&quot;,&quot;required&quot;:true,&quot;id&quot;:&quot;a35c4fb7-ad74-4a04-9c50-b81324784b6c&quot;}],&quot;id&quot;:&quot;801b912e-c2a1-4e93-a021-98cd29ad3236&quot;}" name="cards[801b912e-c2a1-4e93-a021-98cd29ad3236][baseTemplate]">
+  <textarea class="card-field-input" placeholder="Type your response" name="cards[801b912e-c2a1-4e93-a021-98cd29ad3236][field0]"></textarea>
+
+  <input type="hidden" value="{&quot;text&quot;:&quot;General Questions- Domestic Roles&quot;,&quot;fields&quot;:[{&quot;type&quot;:&quot;multiple-choice&quot;,&quot;text&quot;:&quot;Are you authorized to work in the US?&quot;,&quot;required&quot;:true,&quot;id&quot;:&quot;47af0a9c-b2a7-4892-847f-9034a1511112&quot;,&quot;options&quot;:[{&quot;text&quot;:&quot;Yes&quot;,&quot;optionId&quot;:&quot;349557d0-4854-4f99-b375-18ff536c33f2&quot;},{&quot;text&quot;:&quot;No&quot;,&quot;optionId&quot;:&quot;e742b78d-2201-477c-812a-8b5558521fac&quot;}]}],&quot;id&quot;:&quot;2c9277a4-af21-4dc5-a340-23c9b519e51b&quot;}" name="cards[2c9277a4-af21-4dc5-a340-23c9b519e51b][baseTemplate]">
+  <input type="radio" name="cards[2c9277a4-af21-4dc5-a340-23c9b519e51b][field0]" value="Yes" required="required" />
+  <input type="radio" name="cards[2c9277a4-af21-4dc5-a340-23c9b519e51b][field0]" value="No" required="required" />
+
+  <input type="hidden" name="accountId" value="02074b2d-e153-4bef-a025-d5708de3e03e">
+  <button id="btn-submit" type="button" class="postings-btn template-btn-submit hex-color" data-qa="btn-submit" href="#">Submit application</button>
+</form>
+</body>
+</html>

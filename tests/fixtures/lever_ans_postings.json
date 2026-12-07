@@ -1,0 +1,50 @@
+[
+  {
+    "id": "d92d03f9-0880-45c3-b897-117f70dea420",
+    "text": "Designer II - Structural",
+    "hostedUrl": "https://jobs.lever.co/ans/d92d03f9-0880-45c3-b897-117f70dea420",
+    "applyUrl": "https://jobs.lever.co/ans/d92d03f9-0880-45c3-b897-117f70dea420/apply",
+    "categories": {
+      "commitment": "Full-Time",
+      "department": "Engineering Opportunities",
+      "location": "Raleigh, NC",
+      "team": "Structural",
+      "allLocations": ["Raleigh, NC", "Denver, CO"]
+    },
+    "workplaceType": "onsite",
+    "descriptionPlain": "As a Structural Designer II, you will join our growing structural engineering team.",
+    "description": "<div>As a Structural Designer II, you will join our growing structural engineering team.</div>"
+  },
+  {
+    "id": "9432128e-1b43-40ee-ae33-ca2a28f66397",
+    "text": "IT Support Technician",
+    "hostedUrl": "https://jobs.lever.co/ans/9432128e-1b43-40ee-ae33-ca2a28f66397",
+    "applyUrl": "https://jobs.lever.co/ans/9432128e-1b43-40ee-ae33-ca2a28f66397/apply",
+    "categories": {
+      "commitment": "Full-Time",
+      "department": "IT",
+      "location": "Remote",
+      "team": "IT Operations",
+      "allLocations": ["Remote"]
+    },
+    "workplaceType": "remote",
+    "descriptionPlain": "Provide help desk and IT support across the organization.",
+    "description": "<div>Provide help desk and IT support across the organization.</div>"
+  },
+  {
+    "id": "6b1b1b9a-2222-4444-8888-abcdefabcdef",
+    "text": "Senior Director, Engineering",
+    "hostedUrl": "https://jobs.lever.co/ans/6b1b1b9a-2222-4444-8888-abcdefabcdef",
+    "applyUrl": "https://jobs.lever.co/ans/6b1b1b9a-2222-4444-8888-abcdefabcdef/apply",
+    "categories": {
+      "commitment": "Full-Time",
+      "department": "Engineering Opportunities",
+      "location": "Denver, CO",
+      "team": "High Voltage",
+      "allLocations": ["Denver, CO"]
+    },
+    "workplaceType": "hybrid",
+    "descriptionPlain": "Lead the high voltage engineering team as Senior Director.",
+    "description": "<div>Lead the high voltage engineering team as Senior Director.</div>"
+  }
+]
