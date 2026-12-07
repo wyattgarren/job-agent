@@ -86,3 +86,18 @@ sources:
     ats: greenhouse
     board_token: "interdependence"
     keywords: *it_keywords
+
+  - name: "Contact Government Services"
+    ats: lever
+    board_token: "cgsfederal"
+    keywords: *it_keywords
+
+  - name: "DLH Corporation"
+    ats: greenhouse
+    board_token: "dlhcorporation"
+    keywords: *it_keywords
+
+  - name: "Hatch Hires Contractors"
+    ats: greenhouse
+    board_token: "hatchhirescontractors"
+    keywords: *it_keywords
