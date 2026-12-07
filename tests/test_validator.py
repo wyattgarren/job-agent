@@ -28,7 +28,7 @@ MASTER = {
             ],
         }
     ],
-    "certifications": ["CompTIA A+"],
+    "certifications": [{"name": "CompTIA A+", "status": "earned"}],
     "projects": [],
 }
 

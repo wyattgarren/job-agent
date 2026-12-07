@@ -6,7 +6,14 @@
 <p>{{ job.company }} &middot; {{ job.location or ("Remote" if job.remote else "") }} &middot;
   <a href="{{ job.url }}" target="_blank" rel="noopener">original posting</a>
 </p>
-<p class="score">Fit score: {{ job.score }}/100</p>
+<p class="score">Fit score: {{ job.score }}/100
+  {% if job.fit_tier and job.fit_tier.value == "stretch" %}
+  <span class="badge badge-stretch">STRETCH</span>
+  {% endif %}
+</p>
+{% if job.fit_gap_note %}
+<p class="gap-note">{{ job.fit_gap_note }}</p>
+{% endif %}
 <p>{{ job.score_reason }}</p>
 <p>Status: <strong>{{ job.state.value }}</strong></p>
 

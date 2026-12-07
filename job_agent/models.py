@@ -26,6 +26,11 @@ class ATSType(str, Enum):
     ASHBY = "ashby"
 
 
+class FitTier(str, Enum):
+    GOOD_FIT = "good_fit"
+    STRETCH = "stretch"
+
+
 class Job(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     external_id: str | None = None
@@ -40,6 +45,8 @@ class Job(SQLModel, table=True):
     state: JobState = Field(default=JobState.DISCOVERED, index=True)
     score: int | None = None
     score_reason: str | None = None
+    fit_tier: FitTier | None = None
+    fit_gap_note: str | None = None
     discovered_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
 

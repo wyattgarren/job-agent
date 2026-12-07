@@ -3,7 +3,25 @@ from __future__ import annotations
 import job_agent.score as score_module
 from job_agent.config import Settings
 from job_agent.llm.base import LLMError, LLMResponse
-from job_agent.models import ATSType, Job, JobState
+from job_agent.models import ATSType, FitTier, Job, JobState
+
+MASTER = {
+    "contact": {"name": "Wyatt Garren"},
+    "certifications": [{"name": "CompTIA A+", "status": "earned"}],
+}
+
+
+def _score_response(**overrides) -> LLMResponse:
+    parsed = {
+        "score": 80,
+        "reason": "strong match",
+        "requires_clearance": False,
+        "required_min_years_experience": None,
+        "required_certifications": [],
+        "gap_note": "",
+    }
+    parsed.update(overrides)
+    return LLMResponse(text="", parsed=parsed, raw={}, model="test", cost_info=None)
 
 
 class FakeLLMClient:
@@ -31,40 +49,67 @@ def _make_job(session) -> Job:
     return job
 
 
-def test_score_job_above_threshold_moves_to_scored(session, monkeypatch):
+def test_score_job_above_threshold_moves_to_scored_as_good_fit(session, monkeypatch):
     job = _make_job(session)
-    fake_response = LLMResponse(
-        text='{"score": 80, "reason": "strong match"}',
-        parsed={"score": 80, "reason": "strong match"},
-        raw={},
-        model="test",
-        cost_info=None,
+    monkeypatch.setattr(
+        score_module, "get_llm_client", lambda settings: FakeLLMClient(_score_response(score=80))
     )
-    monkeypatch.setattr(score_module, "get_llm_client", lambda settings: FakeLLMClient(fake_response))
-    settings = Settings(score_threshold=65)
+    settings = Settings(score_threshold=65, stretch_threshold=40)
 
-    result = score_module.score_job(session, settings, job, resume_summary="skills: python")
+    result = score_module.score_job(session, settings, job, "skills: python", MASTER)
 
     assert result.state == JobState.SCORED
     assert result.score == 80
     assert result.score_reason == "strong match"
+    assert result.fit_tier == FitTier.GOOD_FIT
+    assert result.fit_gap_note is None
 
 
-def test_score_job_below_threshold_moves_to_rejected(session, monkeypatch):
+def test_score_job_in_stretch_range_moves_to_scored_as_stretch(session, monkeypatch):
     job = _make_job(session)
-    fake_response = LLMResponse(
-        text='{"score": 20, "reason": "weak match"}',
-        parsed={"score": 20, "reason": "weak match"},
-        raw={},
-        model="test",
-        cost_info=None,
+    monkeypatch.setattr(
+        score_module,
+        "get_llm_client",
+        lambda settings: FakeLLMClient(
+            _score_response(score=50, gap_note="wants 2 yrs of IT experience, you have 0")
+        ),
     )
-    monkeypatch.setattr(score_module, "get_llm_client", lambda settings: FakeLLMClient(fake_response))
-    settings = Settings(score_threshold=65)
+    settings = Settings(score_threshold=65, stretch_threshold=40)
 
-    result = score_module.score_job(session, settings, job, resume_summary="skills: python")
+    result = score_module.score_job(session, settings, job, "skills: python", MASTER)
+
+    assert result.state == JobState.SCORED
+    assert result.fit_tier == FitTier.STRETCH
+    assert result.fit_gap_note == "wants 2 yrs of IT experience, you have 0"
+
+
+def test_score_job_below_stretch_threshold_moves_to_rejected(session, monkeypatch):
+    job = _make_job(session)
+    monkeypatch.setattr(
+        score_module, "get_llm_client", lambda settings: FakeLLMClient(_score_response(score=20))
+    )
+    settings = Settings(score_threshold=65, stretch_threshold=40)
+
+    result = score_module.score_job(session, settings, job, "skills: python", MASTER)
 
     assert result.state == JobState.REJECTED
+    assert result.fit_tier is None
+
+
+def test_score_job_blocked_by_clearance_rejects_regardless_of_score(session, monkeypatch):
+    job = _make_job(session)
+    monkeypatch.setattr(
+        score_module,
+        "get_llm_client",
+        lambda settings: FakeLLMClient(_score_response(score=95, requires_clearance=True)),
+    )
+    settings = Settings(score_threshold=65, stretch_threshold=40)
+
+    result = score_module.score_job(session, settings, job, "skills: python", MASTER)
+
+    assert result.state == JobState.REJECTED
+    assert "clearance" in result.score_reason
+    assert result.fit_tier is None
 
 
 def test_score_job_llm_error_moves_to_failed(session, monkeypatch):
@@ -74,7 +119,7 @@ def test_score_job_llm_error_moves_to_failed(session, monkeypatch):
     )
     settings = Settings(score_threshold=65)
 
-    result = score_module.score_job(session, settings, job, resume_summary="skills: python")
+    result = score_module.score_job(session, settings, job, "skills: python", MASTER)
 
     assert result.state == JobState.FAILED
 
@@ -85,6 +130,6 @@ def test_score_job_missing_structured_output_moves_to_failed(session, monkeypatc
     monkeypatch.setattr(score_module, "get_llm_client", lambda settings: FakeLLMClient(fake_response))
     settings = Settings(score_threshold=65)
 
-    result = score_module.score_job(session, settings, job, resume_summary="skills: python")
+    result = score_module.score_job(session, settings, job, "skills: python", MASTER)
 
     assert result.state == JobState.FAILED

@@ -53,9 +53,13 @@ experience:
       - "Configured DHCP and DNS for a 40-node lab network under faculty supervision."
       - "Automated weekly backup checks with a Bash script, catching 3 failed backups before they became incidents."
 
+# status: earned (passed the exam) | coursework (training completed, no
+# exam) | in_progress. Only "earned" counts as actually holding it.
 certifications:
-  - "CompTIA A+"
-  - "CompTIA Network+"
+  - name: "CompTIA A+"
+    status: earned
+  - name: "CompTIA Network+"
+    status: in_progress
 
 projects:
   - name: "Home Lab Network Monitor"

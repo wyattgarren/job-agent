@@ -7,7 +7,12 @@
     {% for job in jobs %}
     <tr>
       <td class="score">{{ job.score }}</td>
-      <td><a href="/jobs/{{ job.id }}">{{ job.title }}</a></td>
+      <td>
+        <a href="/jobs/{{ job.id }}">{{ job.title }}</a>
+        {% if job.fit_tier and job.fit_tier.value == "stretch" %}
+        <span class="badge badge-stretch">STRETCH</span>
+        {% endif %}
+      </td>
       <td>{{ job.company }}</td>
       <td>{{ job.location or ("Remote" if job.remote else "") }}</td>
       <td class="actions">

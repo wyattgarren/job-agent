@@ -35,14 +35,28 @@ class FilterSettings(BaseModel):
     location: LocationFilterSettings = LocationFilterSettings()
 
 
+class HardBlockerSettings(BaseModel):
+    reject_if_clearance_required: bool = True
+    max_required_years_experience: int = 4
+    require_held_certifications: bool = True
+
+
+class ApplicationCapSettings(BaseModel):
+    max_per_company: int = 2
+    window_days: int = 30
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     score_threshold: int = 65
+    stretch_threshold: int = 40
     rate_limit_seconds: float = 1.0
     llm: LLMSettings = LLMSettings()
     paths: PathSettings = PathSettings()
     filters: FilterSettings = FilterSettings()
+    hard_blockers: HardBlockerSettings = HardBlockerSettings()
+    application_cap: ApplicationCapSettings = ApplicationCapSettings()
 
     ntfy_topic: str | None = None
 

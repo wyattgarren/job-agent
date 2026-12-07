@@ -1,0 +1,129 @@
+from __future__ import annotations
+
+import logging
+from collections import defaultdict
+from datetime import UTC, datetime, timedelta
+
+from sqlmodel import Session, select
+
+from job_agent.config import Settings
+from job_agent.models import FitTier, Job, JobState, StateTransition
+from job_agent.tailor.validator import normalize
+
+logger = logging.getLogger(__name__)
+
+_CAP_COUNTED_STATES = {
+    JobState.SCORED,
+    JobState.TAILORED,
+    JobState.PENDING_APPROVAL,
+    JobState.APPROVED,
+    JobState.APPLIED,
+}
+
+
+def _transition(session: Session, job: Job, new_state: JobState, reason: str) -> None:
+    old_state = job.state
+    job.state = new_state
+    session.add(job)
+    session.add(
+        StateTransition(job_id=job.id, from_state=old_state, to_state=new_state, reason=reason)
+    )
+    session.commit()
+
+
+def _held_certification_names(master_resume: dict) -> set[str]:
+    return {
+        normalize(c.get("name", ""))
+        for c in (master_resume.get("certifications", []) or [])
+        if c.get("status") == "earned"
+    }
+
+
+def check_hard_blockers(parsed: dict, settings: Settings, master_resume: dict) -> str | None:
+    """Returns a human-readable rejection reason if a configured hard
+    blocker fires, else None. Blockers apply regardless of score."""
+    blockers = settings.hard_blockers
+
+    if blockers.reject_if_clearance_required and parsed.get("requires_clearance"):
+        return "requires an active security clearance"
+
+    required_years = parsed.get("required_min_years_experience")
+    if required_years is not None and required_years > blockers.max_required_years_experience:
+        return (
+            f"requires {required_years}+ years of experience "
+            f"(blocker threshold: {blockers.max_required_years_experience})"
+        )
+
+    if blockers.require_held_certifications:
+        required_certs = parsed.get("required_certifications") or []
+        if required_certs:
+            held = _held_certification_names(master_resume)
+            missing = [c for c in required_certs if normalize(c) not in held]
+            if missing:
+                return f"requires certification(s) not held: {', '.join(missing)}"
+
+    return None
+
+
+def classify_tier(score: int, settings: Settings) -> FitTier | None:
+    """None means below stretch_threshold -- reject on score alone."""
+    if score >= settings.score_threshold:
+        return FitTier.GOOD_FIT
+    if score >= settings.stretch_threshold:
+        return FitTier.STRETCH
+    return None
+
+
+def _most_recent_scored_at(session: Session, job_id: int) -> datetime | None:
+    row = session.exec(
+        select(StateTransition)
+        .where(StateTransition.job_id == job_id, StateTransition.to_state == JobState.SCORED)
+        .order_by(StateTransition.timestamp.desc())
+    ).first()
+    return row.timestamp if row else None
+
+
+def enforce_company_caps(session: Session, settings: Settings) -> list[Job]:
+    """For each company, among jobs currently in _CAP_COUNTED_STATES whose
+    most recent transition to SCORED falls within application_cap.window_days,
+    keep only the top max_per_company by score. Demotes the rest to REJECTED
+    -- but only ones still sitting in SCORED, never undoing TAILORED+ work
+    that already happened. Returns the demoted jobs."""
+    cap = settings.application_cap.max_per_company
+    window = timedelta(days=settings.application_cap.window_days)
+    now = datetime.now(UTC)
+
+    candidates = session.exec(select(Job).where(Job.state.in_(_CAP_COUNTED_STATES))).all()
+
+    by_company: dict[str, list[tuple[Job, datetime]]] = defaultdict(list)
+    for job in candidates:
+        scored_at = _most_recent_scored_at(session, job.id)
+        if scored_at is None:
+            continue
+        if scored_at.tzinfo is None:
+            scored_at = scored_at.replace(tzinfo=UTC)
+        if now - scored_at <= window:
+            by_company[job.company].append((job, scored_at))
+
+    demoted: list[Job] = []
+    for company, entries in by_company.items():
+        jobs = [job for job, _scored_at in entries]
+        # Jobs already past SCORED are protected (that work already
+        # happened) but still occupy a cap slot -- they're not up for
+        # ranking against the still-SCORED candidates, they just reduce
+        # how many slots are left for those candidates.
+        protected = [j for j in jobs if j.state != JobState.SCORED]
+        demotable = [j for j in jobs if j.state == JobState.SCORED]
+        remaining_slots = max(0, cap - len(protected))
+
+        demotable.sort(key=lambda j: j.score or 0, reverse=True)
+        for job in demotable[remaining_slots:]:
+            reason = (
+                f"company application cap reached ({cap} per "
+                f"{settings.application_cap.window_days}d) for {company}"
+            )
+            _transition(session, job, JobState.REJECTED, reason)
+            demoted.append(job)
+            logger.info("Capped %s (score %s) for %s: %s", job.title, job.score, company, reason)
+
+    return demoted

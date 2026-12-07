@@ -46,6 +46,16 @@ def _merge_experience(tailored_experience: list[dict], master_experience: list[d
     return merged
 
 
+def _format_certifications(certifications: list[dict]) -> list[str]:
+    labels = {"coursework": "Coursework", "in_progress": "In Progress"}
+    formatted = []
+    for cert in certifications:
+        status = cert.get("status", "earned")
+        suffix = f" ({labels[status]})" if status in labels else ""
+        formatted.append(f"{cert.get('name')}{suffix}")
+    return formatted
+
+
 def render_resume_pdf(tailored_content: dict, master_resume: dict, output_path: Path) -> Path:
     template = _env.get_template("resume.html.jinja")
     html = template.render(
@@ -56,7 +66,7 @@ def render_resume_pdf(tailored_content: dict, master_resume: dict, output_path: 
             tailored_content.get("experience", []), master_resume.get("experience", [])
         ),
         education=master_resume.get("education", []),
-        certifications=master_resume.get("certifications", []),
+        certifications=_format_certifications(master_resume.get("certifications", []) or []),
         projects=master_resume.get("projects", []),
     )
     output_path.parent.mkdir(parents=True, exist_ok=True)

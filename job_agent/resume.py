@@ -33,7 +33,9 @@ def summarize_master_resume(resume: dict) -> str:
             lines.append(f"  - {bullet}")
 
     for cert in resume.get("certifications", []):
-        lines.append(f"Certification: {cert}")
+        status = cert.get("status", "")
+        suffix = "" if status == "earned" else f" ({status.replace('_', ' ')}, not yet certified)"
+        lines.append(f"Certification: {cert.get('name')}{suffix}")
 
     for project in resume.get("projects", []):
         lines.append(f"Project: {project.get('name')}")

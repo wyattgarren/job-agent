@@ -17,7 +17,7 @@ MASTER = {
         }
     ],
     "education": [{"institution": "Georgia College", "degree": "BBA", "field": "MIS", "grad_date": "2026-12"}],
-    "certifications": ["CompTIA A+"],
+    "certifications": [{"name": "CompTIA A+", "status": "coursework"}],
     "projects": [],
 }
 

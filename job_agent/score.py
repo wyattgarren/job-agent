@@ -10,6 +10,7 @@ from job_agent.llm.base import LLMError
 from job_agent.llm.prompts import SCORE_RESPONSE_SCHEMA, SCORE_SYSTEM_PROMPT, build_score_prompt
 from job_agent.models import Job, JobState, StateTransition
 from job_agent.resume import load_master_resume, summarize_master_resume
+from job_agent.score_rules import check_hard_blockers, classify_tier, enforce_company_caps
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +25,9 @@ def _transition(session: Session, job: Job, new_state: JobState, reason: str) ->
     session.commit()
 
 
-def score_job(session: Session, settings: Settings, job: Job, resume_summary: str) -> Job:
+def score_job(
+    session: Session, settings: Settings, job: Job, resume_summary: str, master_resume: dict
+) -> Job:
     llm = get_llm_client(settings)
     prompt = build_score_prompt(resume_summary, job.title, job.company, job.description_raw)
 
@@ -46,16 +49,32 @@ def score_job(session: Session, settings: Settings, job: Job, resume_summary: st
     job.score = int(parsed["score"])
     job.score_reason = parsed["reason"]
 
-    if job.score < settings.score_threshold:
-        reason = f"score {job.score} below threshold {settings.score_threshold}"
-        _transition(session, job, JobState.REJECTED, reason)
-    else:
-        _transition(session, job, JobState.SCORED, f"score {job.score}")
+    blocked_reason = check_hard_blockers(parsed, settings, master_resume)
+    if blocked_reason:
+        job.score_reason = f"Blocked: {blocked_reason}"
+        session.add(job)
+        _transition(session, job, JobState.REJECTED, f"blocked: {blocked_reason}")
+        return job
 
+    tier = classify_tier(job.score, settings)
+    if tier is None:
+        reason = f"score {job.score} below stretch threshold {settings.stretch_threshold}"
+        job.score_reason = f"Rejected: {reason}"
+        session.add(job)
+        _transition(session, job, JobState.REJECTED, reason)
+        return job
+
+    job.fit_tier = tier
+    job.fit_gap_note = (parsed.get("gap_note") or "") if tier.value == "stretch" else None
+    session.add(job)
+    _transition(session, job, JobState.SCORED, f"score {job.score} ({tier.value})")
     return job
 
 
 def score_pending_jobs(session: Session, settings: Settings) -> list[Job]:
     jobs = session.exec(select(Job).where(Job.state == JobState.DISCOVERED)).all()
-    resume_summary = summarize_master_resume(load_master_resume())
-    return [score_job(session, settings, job, resume_summary) for job in jobs]
+    master_resume = load_master_resume()
+    resume_summary = summarize_master_resume(master_resume)
+    scored = [score_job(session, settings, job, resume_summary, master_resume) for job in jobs]
+    enforce_company_caps(session, settings)
+    return scored

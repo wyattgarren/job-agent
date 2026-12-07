@@ -1,6 +1,27 @@
 score_threshold: 65
+# Jobs scoring at least stretch_threshold but below score_threshold still go
+# all the way through tailor -> prefill -> PENDING_APPROVAL, just tagged
+# STRETCH in the dashboard. Below stretch_threshold is a flat reject.
+stretch_threshold: 40
 
 rate_limit_seconds: 1.0
+
+# Auto-reject regardless of score when the job description states these as
+# *required* (not "preferred"/"nice to have").
+hard_blockers:
+  reject_if_clearance_required: true
+  # a JD requiring MORE than this many years (e.g. 5+ when this is 4) is a blocker
+  max_required_years_experience: 4
+  # a required cert you don't hold (see data/master_resume.yaml cert status) is a blocker
+  require_held_certifications: true
+
+# Across SCORED/TAILORED/PENDING_APPROVAL/APPROVED/APPLIED jobs, never let more
+# than max_per_company qualify within window_days of being scored. When a
+# scoring run would push more than that through for one company, the
+# highest-scoring ones win; the rest are rejected for the cap.
+application_cap:
+  max_per_company: 2
+  window_days: 30
 
 # llm.model: null means "let the claude CLI use its own default model".
 # Set to a specific alias (e.g. "sonnet") to pin it.

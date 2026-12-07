@@ -12,7 +12,7 @@ from job_agent.dashboard import routes_actions, routes_queue
 from job_agent.dashboard.app import create_app
 from job_agent.dashboard.deps import session_dependency, settings_dependency
 from job_agent.db import get_session, init_db
-from job_agent.models import Application, ATSType, Job, JobState, StateTransition
+from job_agent.models import Application, ATSType, FitTier, Job, JobState, StateTransition
 
 MASTER = {
     "contact": {"name": "Wyatt Garren", "email": "w@example.com", "phone": "555", "location": "GA"},
@@ -75,7 +75,14 @@ def client(tmp_path, monkeypatch):
         yield test_client, db_path
 
 
-def _seed_job(db_path: Path, state: JobState = JobState.PENDING_APPROVAL, with_application: bool = True) -> int:
+def _seed_job(
+    db_path: Path,
+    state: JobState = JobState.PENDING_APPROVAL,
+    with_application: bool = True,
+    score: int = 80,
+    fit_tier: FitTier | None = None,
+    fit_gap_note: str | None = None,
+) -> int:
     with get_session(db_path) as session:
         job = Job(
             ats_type=ATSType.GREENHOUSE,
@@ -84,8 +91,10 @@ def _seed_job(db_path: Path, state: JobState = JobState.PENDING_APPROVAL, with_a
             url="https://boards.greenhouse.io/gitlab/jobs/1",
             description_raw="Help desk and networking support.",
             state=state,
-            score=80,
+            score=score,
             score_reason="Good fit.",
+            fit_tier=fit_tier,
+            fit_gap_note=fit_gap_note,
         )
         session.add(job)
         session.commit()
@@ -135,6 +144,39 @@ def test_job_detail_shows_score_and_diff(client):
     assert "80/100" in response.text
     assert "Active Directory" in response.text
     assert "Windows Server" in response.text  # excluded skill still shown (struck through)
+
+
+def test_queue_shows_stretch_badge(client):
+    test_client, db_path = client
+    _seed_job(db_path, score=50, fit_tier=FitTier.STRETCH, fit_gap_note="wants 2 yrs, you have 0 in IT")
+
+    response = test_client.get("/queue")
+
+    assert response.status_code == 200
+    assert "STRETCH" in response.text
+
+
+def test_queue_omits_stretch_badge_for_good_fit(client):
+    test_client, db_path = client
+    _seed_job(db_path, score=80, fit_tier=FitTier.GOOD_FIT)
+
+    response = test_client.get("/queue")
+
+    assert response.status_code == 200
+    assert "STRETCH" not in response.text
+
+
+def test_job_detail_shows_stretch_badge_and_gap_note(client):
+    test_client, db_path = client
+    job_id = _seed_job(
+        db_path, score=50, fit_tier=FitTier.STRETCH, fit_gap_note="wants 2 yrs, you have 0 in IT"
+    )
+
+    response = test_client.get(f"/jobs/{job_id}")
+
+    assert response.status_code == 200
+    assert "STRETCH" in response.text
+    assert "wants 2 yrs, you have 0 in IT" in response.text
 
 
 def test_job_detail_404_for_missing_job(client):

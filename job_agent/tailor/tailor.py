@@ -17,7 +17,10 @@ TAILOR_SYSTEM_PROMPT = (
     "You are a resume tailoring assistant. You ONLY reorder, reword, or "
     "emphasize content that already exists in the candidate's master "
     "resume. You NEVER invent skills, certifications, titles, dates, "
-    "numbers, or employers. You respond only with the requested JSON."
+    "numbers, or employers. This holds even when the job is a stretch and "
+    "the honest fit is imperfect: never claim experience, skills, or "
+    "qualifications the candidate doesn't actually have just to close the "
+    "gap. You respond only with the requested JSON."
 )
 
 TAILOR_RESPONSE_SCHEMA = {

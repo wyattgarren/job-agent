@@ -66,7 +66,7 @@ def _master_corpus_text(master: dict) -> str:
     contact = master.get("contact", {}) or {}
     chunks: list[str] = [master.get("summary", "") or "", contact.get("name") or ""]
     chunks += master.get("skills", []) or []
-    chunks += master.get("certifications", []) or []
+    chunks += [c.get("name") or "" for c in (master.get("certifications", []) or [])]
     for edu in master.get("education", []) or []:
         chunks += [
             edu.get("institution") or "",
