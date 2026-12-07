@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import time
+
 import job_agent.runner.loop as loop_module
 import job_agent.tailor.pipeline as tailor_pipeline_module
 from job_agent.config import Settings
@@ -88,6 +90,29 @@ def test_run_cycle_one_stage_failing_does_not_block_others(tmp_path, monkeypatch
     loop_module.run_cycle(settings)  # must not raise
 
     assert calls == ["discover", "score", "tailor", "prefill"]
+
+
+def test_run_for_duration_runs_multiple_cycles_even_when_one_overruns(session, monkeypatch):
+    """Regression test: a real hour-long run showed that once run_cycle()
+    took longer than cycle_seconds, APScheduler's BackgroundScheduler
+    silently stopped firing it again for the rest of the run, with no
+    error. This asserts repeated execution directly, not just "at least
+    once" -- the old scheduler-based implementation could pass a weaker
+    assertion despite having this bug."""
+    cycle_calls = []
+
+    def slow_then_fast_cycle(settings):
+        cycle_calls.append(1)
+        if len(cycle_calls) == 1:
+            time.sleep(0.3)  # first cycle overruns the 0.1s interval
+
+    monkeypatch.setattr(loop_module, "run_cycle", slow_then_fast_cycle)
+    monkeypatch.setattr(loop_module, "send_notification", lambda settings, text: None)
+    settings = Settings()
+
+    loop_module.run_for_duration(session, settings, hours=1 / 3600, cycle_seconds=0.1)
+
+    assert len(cycle_calls) >= 3
 
 
 def test_run_for_duration_runs_at_least_one_cycle_and_builds_summary(session, monkeypatch):

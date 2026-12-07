@@ -4,7 +4,6 @@ import logging
 import time
 from datetime import UTC, datetime, timedelta
 
-from apscheduler.schedulers.background import BackgroundScheduler
 from sqlmodel import Session
 
 from job_agent.apply.runner import prefill_tailored_jobs
@@ -23,10 +22,8 @@ DEFAULT_CYCLE_SECONDS = 300
 
 
 def run_cycle(settings: Settings) -> None:
-    # Opens its own session rather than reusing one created on another
-    # thread: APScheduler's executor runs this on a worker thread, and a
-    # SQLite connection (check_same_thread defaults to True) shared across
-    # threads deadlocks rather than raising a clean error.
+    # Opens its own short-lived session rather than taking one as a
+    # parameter, so each cycle's DB work is fully self-contained.
     with get_session(settings.database_path) as session:
         stages = [
             ("discover", lambda: run_discovery(session, settings)),
@@ -53,23 +50,24 @@ def run_for_duration(
     session.commit()
     run_log_id = run_log.id
 
-    scheduler = BackgroundScheduler()
-    # run_cycle opens its own session per invocation (see above) -- this
-    # job's args carry only `settings`, never a Session, so nothing
-    # SQLite-connection-shaped ever crosses from this thread into the
-    # scheduler's worker thread.
-    scheduler.add_job(
-        run_cycle, "interval", seconds=cycle_seconds, args=[settings], next_run_time=datetime.now()
-    )
-    scheduler.start()
-
+    # A plain main-thread loop, not a background scheduler: a real hour-long
+    # run showed APScheduler's BackgroundScheduler silently stops firing
+    # further "interval" executions once one run_cycle() call overruns the
+    # interval (our score stage legitimately takes longer than 5 minutes
+    # whenever the LLM is slow) -- the scheduled job never fired again for
+    # the rest of the hour, with no error logged. This loop can't silently
+    # stop: it always knows when the next cycle is due and runs it as soon
+    # as that time arrives, even if the previous cycle ran long.
     end_time = datetime.now(UTC) + timedelta(hours=hours)
-    try:
-        while datetime.now(UTC) < end_time:
-            remaining = (end_time - datetime.now(UTC)).total_seconds()
-            time.sleep(max(0.0, min(2.0, remaining)))
-    finally:
-        scheduler.shutdown(wait=True)
+    next_cycle_at = datetime.now(UTC)
+
+    while datetime.now(UTC) < end_time:
+        if datetime.now(UTC) >= next_cycle_at:
+            run_cycle(settings)
+            next_cycle_at = datetime.now(UTC) + timedelta(seconds=cycle_seconds)
+        sleep_until = min(next_cycle_at, end_time)
+        remaining = (sleep_until - datetime.now(UTC)).total_seconds()
+        time.sleep(max(0.0, min(2.0, remaining)))
 
     summary_text, counts = build_summary(session)
     run_log = session.get(RunLog, run_log_id)
