@@ -1,0 +1,158 @@
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass
+
+from job_agent.llm.base import LLMClient, LLMError
+from job_agent.tailor.validator import ValidationReport, validate_free_text, validate_tailored_content
+
+logger = logging.getLogger(__name__)
+
+TAILOR_SYSTEM_PROMPT = (
+    "You are a resume tailoring assistant. You ONLY reorder, reword, or "
+    "emphasize content that already exists in the candidate's master "
+    "resume. You NEVER invent skills, certifications, titles, dates, "
+    "numbers, or employers. You respond only with the requested JSON."
+)
+
+TAILOR_RESPONSE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "summary": {"type": "string"},
+        "skills": {"type": "array", "items": {"type": "string"}},
+        "experience": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "company": {"type": "string"},
+                    "title": {"type": "string"},
+                    "bullets": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["company", "title", "bullets"],
+            },
+        },
+        "cover_letter": {"type": "string"},
+    },
+    "required": ["summary", "skills", "experience", "cover_letter"],
+    "additionalProperties": False,
+}
+
+SCREENING_ANSWER_SYSTEM_PROMPT = (
+    "You are drafting a job application screening-question answer for a "
+    "candidate. You may only use facts, skills, and experience that "
+    "already appear in the candidate's master resume. Never invent "
+    "anything. Respond only with the requested JSON."
+)
+
+SCREENING_ANSWER_RESPONSE_SCHEMA = {
+    "type": "object",
+    "properties": {"answer": {"type": "string"}},
+    "required": ["answer"],
+    "additionalProperties": False,
+}
+
+
+@dataclass
+class TailorResult:
+    content: dict | None
+    report: ValidationReport | None
+    attempts: int
+
+
+def build_tailor_prompt(master_resume: dict, job_title: str, job_company: str, job_description: str) -> str:
+    return (
+        "Tailor this candidate's resume and write a short cover letter for "
+        "the job below. You may reorder, reword, and emphasize existing "
+        "content to best fit the job. Do not add any skill, certification, "
+        "title, employer, date, or number that is not already present in "
+        "the master resume JSON below. Your `experience` entries must use "
+        "the exact same company and title values as the master resume's "
+        "experience entries (you may choose which of those entries to "
+        "include and which of their bullets to use, reworded if you like).\n\n"
+        f"MASTER RESUME (JSON):\n{json.dumps(master_resume)}\n\n"
+        f"JOB TITLE: {job_title}\n"
+        f"COMPANY: {job_company}\n\n"
+        f"JOB DESCRIPTION:\n{job_description}\n"
+    )
+
+
+def _correction_prompt(original_prompt: str, report: ValidationReport) -> str:
+    offending = ", ".join(f"{f.token!r} ({f.category} in {f.field})" for f in report.flags)
+    return (
+        original_prompt
+        + "\n\nYour previous answer introduced content not found in the "
+        f"master resume: {offending}. Remove or replace every one of those "
+        "with only content that is actually in the master resume, and "
+        "respond again with the same JSON shape."
+    )
+
+
+def tailor_with_retry(
+    llm: LLMClient, master_resume: dict, job_title: str, job_company: str, job_description: str
+) -> TailorResult:
+    prompt = build_tailor_prompt(master_resume, job_title, job_company, job_description)
+    content: dict | None = None
+    report: ValidationReport | None = None
+
+    for attempt in range(1, 3):
+        try:
+            response = llm.complete(
+                prompt, system=TAILOR_SYSTEM_PROMPT, response_schema=TAILOR_RESPONSE_SCHEMA, timeout_s=180
+            )
+        except LLMError as exc:
+            logger.error("Tailoring attempt %d failed: %s", attempt, exc)
+            return TailorResult(content=None, report=None, attempts=attempt)
+
+        content = response.parsed
+        if not content:
+            logger.error("Tailoring attempt %d returned no structured output", attempt)
+            return TailorResult(content=None, report=None, attempts=attempt)
+
+        report = validate_tailored_content(
+            content, master_resume, extra_allowed_terms=[job_title, job_company]
+        )
+        if report.passed:
+            return TailorResult(content=content, report=report, attempts=attempt)
+
+        logger.warning("Tailoring attempt %d failed validation: %s", attempt, report.flags)
+        prompt = _correction_prompt(prompt, report)
+
+    return TailorResult(content=content, report=report, attempts=2)
+
+
+def draft_screening_answer(llm: LLMClient, master_resume: dict, question: str) -> TailorResult:
+    prompt = (
+        "Draft a short, honest answer to this job application screening "
+        "question, using only facts/skills/experience already present in "
+        "the candidate's master resume JSON below. If the master resume "
+        "doesn't support a good answer, write a brief, generic, truthful "
+        "answer rather than inventing anything.\n\n"
+        f"MASTER RESUME (JSON):\n{json.dumps(master_resume)}\n\n"
+        f"QUESTION:\n{question}\n"
+    )
+
+    for attempt in range(1, 3):
+        try:
+            response = llm.complete(
+                prompt,
+                system=SCREENING_ANSWER_SYSTEM_PROMPT,
+                response_schema=SCREENING_ANSWER_RESPONSE_SCHEMA,
+            )
+        except LLMError as exc:
+            logger.error("Screening-answer attempt %d failed: %s", attempt, exc)
+            return TailorResult(content=None, report=None, attempts=attempt)
+
+        content = response.parsed
+        if not content or "answer" not in content:
+            return TailorResult(content=None, report=None, attempts=attempt)
+
+        report = validate_free_text(content["answer"], master_resume, field_name="screening_answer")
+        if report.passed:
+            return TailorResult(content=content, report=report, attempts=attempt)
+
+        logger.warning("Screening-answer attempt %d failed validation: %s", attempt, report.flags)
+        prompt = _correction_prompt(prompt, report)
+
+    return TailorResult(content=content, report=report, attempts=2)

@@ -8,6 +8,7 @@ from job_agent.db import get_session, init_db
 from job_agent.discover.pipeline import run_discovery
 from job_agent.logging_conf import configure_logging
 from job_agent.score import score_pending_jobs
+from job_agent.tailor.pipeline import tailor_scored_jobs
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +35,14 @@ def cmd_score(args: argparse.Namespace) -> None:
     logger.info("Scored %d job(s)", len(scored))
 
 
+def cmd_tailor(args: argparse.Namespace) -> None:
+    settings = get_settings()
+    init_db(settings.database_path)
+    with get_session(settings.database_path) as session:
+        tailored = tailor_scored_jobs(session, settings)
+    logger.info("Tailored %d job(s)", len(tailored))
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m job_agent")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -50,6 +59,11 @@ def build_parser() -> argparse.ArgumentParser:
         "score", help="Score all DISCOVERED jobs against the master resume."
     )
     score_parser.set_defaults(func=cmd_score)
+
+    tailor_parser = subparsers.add_parser(
+        "tailor", help="Tailor resume/cover letter PDFs for all SCORED jobs."
+    )
+    tailor_parser.set_defaults(func=cmd_tailor)
 
     return parser
 

@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  @page { size: Letter; margin: 0.6in; }
+  body { font-family: Helvetica, Arial, sans-serif; font-size: 10.5pt; color: #1a1a1a; }
+  h1 { font-size: 18pt; margin: 0 0 2pt 0; }
+  .contact { font-size: 9pt; color: #444; margin-bottom: 10pt; }
+  h2 { font-size: 11pt; text-transform: uppercase; letter-spacing: 0.5pt; border-bottom: 1px solid #999;
+       margin: 12pt 0 4pt 0; padding-bottom: 2pt; }
+  .entry { margin-bottom: 8pt; }
+  .entry-header { display: flex; justify-content: space-between; font-weight: bold; }
+  .entry-sub { font-style: italic; color: #555; font-size: 9.5pt; }
+  ul { margin: 2pt 0 0 0; padding-left: 14pt; }
+  li { margin-bottom: 1.5pt; }
+  .skills { line-height: 1.5; }
+</style>
+</head>
+<body>
+  <h1>{{ contact.name }}</h1>
+  <div class="contact">
+    {{ contact.email }} · {{ contact.phone }} · {{ contact.location }}
+    {% if contact.linkedin %} · {{ contact.linkedin }}{% endif %}
+    {% if contact.github %} · {{ contact.github }}{% endif %}
+  </div>
+
+  {% if summary %}
+  <h2>Summary</h2>
+  <p>{{ summary }}</p>
+  {% endif %}
+
+  {% if skills %}
+  <h2>Skills</h2>
+  <p class="skills">{{ skills | join(" &middot; ") }}</p>
+  {% endif %}
+
+  {% if experience %}
+  <h2>Experience</h2>
+  {% for job in experience %}
+  <div class="entry">
+    <div class="entry-header">
+      <span>{{ job.title }}, {{ job.company }}</span>
+      <span>{{ job.start_date }} – {{ job.end_date }}</span>
+    </div>
+    {% if job.location %}<div class="entry-sub">{{ job.location }}</div>{% endif %}
+    <ul>
+      {% for bullet in job.bullets %}
+      <li>{{ bullet }}</li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endfor %}
+  {% endif %}
+
+  {% if education %}
+  <h2>Education</h2>
+  {% for edu in education %}
+  <div class="entry">
+    <div class="entry-header">
+      <span>{{ edu.degree }}, {{ edu.field }}</span>
+      <span>{{ edu.grad_date }}</span>
+    </div>
+    <div class="entry-sub">{{ edu.institution }}</div>
+  </div>
+  {% endfor %}
+  {% endif %}
+
+  {% if certifications %}
+  <h2>Certifications</h2>
+  <p>{{ certifications | join(", ") }}</p>
+  {% endif %}
+
+  {% if projects %}
+  <h2>Projects</h2>
+  {% for project in projects %}
+  <div class="entry">
+    <div class="entry-header"><span>{{ project.name }}</span></div>
+    <ul>
+      {% for bullet in project.bullets %}
+      <li>{{ bullet }}</li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endfor %}
+  {% endif %}
+</body>
+</html>

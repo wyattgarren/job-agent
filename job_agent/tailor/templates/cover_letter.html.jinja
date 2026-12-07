@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  @page { size: Letter; margin: 0.9in; }
+  body { font-family: Helvetica, Arial, sans-serif; font-size: 11pt; color: #1a1a1a; line-height: 1.5; }
+  .header { margin-bottom: 18pt; }
+  .header .name { font-size: 14pt; font-weight: bold; }
+  .header .contact { font-size: 9.5pt; color: #444; }
+  .meta { margin-bottom: 14pt; color: #333; }
+  p { margin: 0 0 10pt 0; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+  <div class="header">
+    <div class="name">{{ contact.name }}</div>
+    <div class="contact">
+      {{ contact.email }} · {{ contact.phone }} · {{ contact.location }}
+    </div>
+  </div>
+
+  <div class="meta">Re: {{ job_title }} at {{ job_company }}</div>
+
+  <p>{{ body }}</p>
+
+  <p>Sincerely,<br>{{ contact.name }}</p>
+</body>
+</html>

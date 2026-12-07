@@ -1,0 +1,72 @@
+from __future__ import annotations
+
+import json
+import logging
+from pathlib import Path
+
+from sqlmodel import Session, select
+
+from job_agent.config import Settings
+from job_agent.llm import get_llm_client
+from job_agent.models import Application, Job, JobState, StateTransition
+from job_agent.resume import load_master_resume
+from job_agent.tailor.render_pdf import render_cover_letter_pdf, render_resume_pdf
+from job_agent.tailor.tailor import tailor_with_retry
+
+logger = logging.getLogger(__name__)
+
+
+def _transition(session: Session, job: Job, new_state: JobState, reason: str) -> None:
+    old_state = job.state
+    job.state = new_state
+    session.add(job)
+    session.add(
+        StateTransition(job_id=job.id, from_state=old_state, to_state=new_state, reason=reason)
+    )
+    session.commit()
+
+
+def tailor_job(session: Session, settings: Settings, job: Job, master_resume: dict | None = None) -> Job:
+    master_resume = master_resume if master_resume is not None else load_master_resume()
+    llm = get_llm_client(settings)
+
+    result = tailor_with_retry(llm, master_resume, job.title, job.company, job.description_raw)
+
+    application = Application(job_id=job.id)
+
+    if result.content is None:
+        application.validator_passed = False
+        application.validator_report = json.dumps({"error": "LLM failed or returned no output"})
+        session.add(application)
+        session.commit()
+        _transition(session, job, JobState.NEEDS_HUMAN, "tailoring produced no usable output")
+        return job
+
+    application.tailored_content_json = json.dumps(result.content)
+    application.validator_passed = result.report.passed if result.report else False
+    application.validator_report = json.dumps(result.report.to_dict()) if result.report else None
+
+    if not application.validator_passed:
+        session.add(application)
+        session.commit()
+        _transition(session, job, JobState.NEEDS_HUMAN, "tailored content failed no-fabrication validation twice")
+        return job
+
+    output_dir = settings.output_dir / str(job.id)
+    resume_path = render_resume_pdf(result.content, master_resume, output_dir / "resume.pdf")
+    cover_letter_path = render_cover_letter_pdf(
+        result.content, master_resume, job.title, job.company, output_dir / "cover_letter.pdf"
+    )
+    application.resume_pdf_path = str(resume_path)
+    application.cover_letter_pdf_path = str(cover_letter_path)
+
+    session.add(application)
+    session.commit()
+    _transition(session, job, JobState.TAILORED, f"tailored in {result.attempts} attempt(s)")
+    return job
+
+
+def tailor_scored_jobs(session: Session, settings: Settings) -> list[Job]:
+    jobs = session.exec(select(Job).where(Job.state == JobState.SCORED)).all()
+    master_resume = load_master_resume()
+    return [tailor_job(session, settings, job, master_resume) for job in jobs]

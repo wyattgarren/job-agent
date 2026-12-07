@@ -1,0 +1,132 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from sqlmodel import select
+
+import job_agent.tailor.pipeline as pipeline_module
+from job_agent.config import Settings
+from job_agent.models import ATSType, Application, Job, JobState, StateTransition
+
+MASTER = {
+    "contact": {"name": "Wyatt Garren", "email": "w@example.com", "phone": "555", "location": "GA"},
+    "summary": "MIS graduate with hands-on IT support experience.",
+    "skills": ["Active Directory", "Windows Server"],
+    "education": [],
+    "experience": [
+        {
+            "company": "Acme Corp",
+            "title": "IT Support Intern",
+            "location": "GA",
+            "start_date": "2025-05",
+            "end_date": "2025-08",
+            "bullets": ["Managed network of 200+ devices using Active Directory."],
+        }
+    ],
+    "certifications": [],
+    "projects": [],
+}
+
+GOOD_CONTENT = {
+    "summary": "MIS graduate with IT support background.",
+    "skills": ["Active Directory"],
+    "experience": [
+        {
+            "company": "Acme Corp",
+            "title": "IT Support Intern",
+            "bullets": ["Administered a 200+ device network leveraging Active Directory."],
+        }
+    ],
+    "cover_letter": "I managed Active Directory for 200+ devices at Acme Corp.",
+}
+
+BAD_CONTENT = {
+    "summary": "MIS graduate skilled in Kubernetes.",
+    "skills": ["Kubernetes"],
+    "experience": [{"company": "Acme Corp", "title": "IT Support Intern", "bullets": []}],
+    "cover_letter": "",
+}
+
+
+class FakeTailorResult:
+    def __init__(self, content, report, attempts=1):
+        self.content = content
+        self.report = report
+        self.attempts = attempts
+
+
+def _make_job(session) -> Job:
+    job = Job(
+        ats_type=ATSType.GREENHOUSE,
+        company="GitLab",
+        title="IT Support Technician",
+        url="https://boards.greenhouse.io/gitlab/jobs/1",
+        description_raw="Help desk and networking support.",
+        state=JobState.SCORED,
+        score=80,
+    )
+    session.add(job)
+    session.commit()
+    session.refresh(job)
+    return job
+
+
+def test_tailor_job_success_writes_pdfs_and_moves_to_tailored(session, monkeypatch, tmp_path):
+    job = _make_job(session)
+    from job_agent.tailor.validator import validate_tailored_content
+
+    report = validate_tailored_content(GOOD_CONTENT, MASTER)
+    monkeypatch.setattr(
+        pipeline_module, "tailor_with_retry", lambda *a, **k: FakeTailorResult(GOOD_CONTENT, report)
+    )
+    monkeypatch.setattr(pipeline_module, "get_llm_client", lambda settings: object())
+    settings = Settings()
+    settings.paths.output_dir = str(tmp_path)
+
+    result = pipeline_module.tailor_job(session, settings, job, master_resume=MASTER)
+
+    assert result.state == JobState.TAILORED
+    applications = session.exec(select(Application).where(Application.job_id == job.id)).all()
+    assert len(applications) == 1
+    app = applications[0]
+    assert app.validator_passed is True
+    assert app.resume_pdf_path and Path(app.resume_pdf_path).exists()
+    assert app.cover_letter_pdf_path and Path(app.cover_letter_pdf_path).exists()
+
+    transitions = session.exec(select(StateTransition).where(StateTransition.job_id == job.id)).all()
+    assert transitions[-1].to_state == JobState.TAILORED
+
+
+def test_tailor_job_validation_failure_moves_to_needs_human(session, monkeypatch, tmp_path):
+    job = _make_job(session)
+    from job_agent.tailor.validator import validate_tailored_content
+
+    report = validate_tailored_content(BAD_CONTENT, MASTER)
+    monkeypatch.setattr(
+        pipeline_module, "tailor_with_retry", lambda *a, **k: FakeTailorResult(BAD_CONTENT, report)
+    )
+    monkeypatch.setattr(pipeline_module, "get_llm_client", lambda settings: object())
+    settings = Settings()
+    settings.paths.output_dir = str(tmp_path)
+
+    result = pipeline_module.tailor_job(session, settings, job, master_resume=MASTER)
+
+    assert result.state == JobState.NEEDS_HUMAN
+    app = session.exec(select(Application).where(Application.job_id == job.id)).all()[0]
+    assert app.validator_passed is False
+    assert app.resume_pdf_path is None
+
+
+def test_tailor_job_llm_failure_moves_to_needs_human(session, monkeypatch, tmp_path):
+    job = _make_job(session)
+    monkeypatch.setattr(
+        pipeline_module, "tailor_with_retry", lambda *a, **k: FakeTailorResult(None, None)
+    )
+    monkeypatch.setattr(pipeline_module, "get_llm_client", lambda settings: object())
+    settings = Settings()
+    settings.paths.output_dir = str(tmp_path)
+
+    result = pipeline_module.tailor_job(session, settings, job, master_resume=MASTER)
+
+    assert result.state == JobState.NEEDS_HUMAN
+

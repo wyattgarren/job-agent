@@ -1,0 +1,179 @@
+from __future__ import annotations
+
+import pytest
+
+from job_agent.tailor.validator import validate_free_text, validate_tailored_content
+
+MASTER = {
+    "contact": {"name": "Wyatt Garren", "email": "w@example.com", "phone": "555", "location": "GA"},
+    "summary": "MIS graduate with hands-on IT support experience.",
+    "skills": [
+        "Windows Server",
+        "Active Directory",
+        "Networking (TCP/IP, DNS, DHCP)",
+        "Python",
+        "SQL",
+    ],
+    "education": [
+        {"institution": "Georgia College", "degree": "BBA", "field": "MIS", "grad_date": "2026-12"}
+    ],
+    "experience": [
+        {
+            "company": "Acme Corp",
+            "title": "IT Support Intern",
+            "location": "Milledgeville, GA",
+            "start_date": "2025-05",
+            "end_date": "2025-08",
+            "bullets": [
+                "Managed network of 200+ devices using Active Directory.",
+                "Resolved 50+ help desk tickets per week.",
+            ],
+        }
+    ],
+    "certifications": ["CompTIA A+"],
+    "projects": [],
+}
+
+
+def test_faithful_rewording_passes():
+    tailored = {
+        "summary": "MIS graduate with a hands-on IT support background.",
+        "skills": ["Active Directory", "Windows Server"],
+        "experience": [
+            {
+                "company": "Acme Corp",
+                "title": "IT Support Intern",
+                "bullets": [
+                    "Administered a 200+ device network leveraging Active Directory tools.",
+                    "Closed 50+ help desk tickets weekly.",
+                ],
+            }
+        ],
+        "cover_letter": "At Acme Corp I managed Active Directory for 200+ devices.",
+    }
+    report = validate_tailored_content(tailored, MASTER)
+    assert report.passed
+    assert report.flags == []
+
+
+def test_fabricated_skill_is_flagged():
+    tailored = {
+        "summary": "MIS graduate skilled in Kubernetes.",
+        "skills": ["Kubernetes", "Windows Server"],
+        "experience": [{"company": "Acme Corp", "title": "IT Support Intern", "bullets": []}],
+        "cover_letter": "",
+    }
+    report = validate_tailored_content(tailored, MASTER)
+    assert not report.passed
+    assert any(f.category == "skill" and f.token == "Kubernetes" for f in report.flags)
+    assert any(f.category == "capitalized_term" and f.token == "Kubernetes" for f in report.flags)
+
+
+def test_fabricated_number_is_flagged():
+    tailored = {
+        "summary": "MIS graduate.",
+        "skills": [],
+        "experience": [
+            {
+                "company": "Acme Corp",
+                "title": "IT Support Intern",
+                "bullets": ["Reduced ticket backlog by 40% through better triage."],
+            }
+        ],
+        "cover_letter": "",
+    }
+    report = validate_tailored_content(tailored, MASTER)
+    assert not report.passed
+    assert any(f.category == "number" and f.token == "40%" for f in report.flags)
+
+
+def test_fabricated_employer_is_flagged():
+    tailored = {
+        "summary": "MIS graduate.",
+        "skills": [],
+        "experience": [{"company": "Globex Inc", "title": "Sysadmin", "bullets": []}],
+        "cover_letter": "",
+    }
+    report = validate_tailored_content(tailored, MASTER)
+    assert not report.passed
+    assert any(f.category == "experience_identity" for f in report.flags)
+
+
+def test_existing_master_numbers_do_not_false_positive():
+    tailored = {
+        "summary": "Resolved 50+ help desk tickets per week at Acme Corp.",
+        "skills": ["Python", "SQL"],
+        "experience": [
+            {
+                "company": "Acme Corp",
+                "title": "IT Support Intern",
+                "bullets": ["Managed network of 200+ devices using Active Directory."],
+            }
+        ],
+        "cover_letter": "",
+    }
+    report = validate_tailored_content(tailored, MASTER)
+    assert report.passed
+
+
+def test_validate_free_text_flags_fabrication_for_screening_answers():
+    good = validate_free_text(
+        "I'm excited to use my Active Directory experience from Acme Corp here.",
+        MASTER,
+        field_name="screening_q1",
+    )
+    assert good.passed
+
+    bad = validate_free_text(
+        "I have 5 years of experience with Kubernetes and Docker.", MASTER, field_name="screening_q1"
+    )
+    assert not bad.passed
+    assert any(f.token in ("Kubernetes", "Docker") for f in bad.flags)
+
+
+def test_validate_free_text_empty_string_passes():
+    assert validate_free_text("", MASTER).passed
+
+
+def test_cover_letter_boilerplate_does_not_false_positive():
+    tailored = {
+        "summary": "MIS graduate.",
+        "skills": [],
+        "experience": [],
+        "cover_letter": (
+            "Dear Hiring Team, I'm excited to apply. "
+            "I'm graduating in December 2026. Sincerely, Wyatt Garren"
+        ),
+    }
+    report = validate_tailored_content(tailored, MASTER, extra_allowed_terms=["IT Support Specialist", "GitLab"])
+    assert report.passed, report.flags
+
+
+def test_target_job_title_and_company_are_allowed_in_cover_letter():
+    tailored = {
+        "summary": "MIS graduate.",
+        "skills": [],
+        "experience": [],
+        "cover_letter": "I'd love to join GitLab as an IT Support Specialist.",
+    }
+    report = validate_tailored_content(tailored, MASTER, extra_allowed_terms=["IT Support Specialist", "GitLab"])
+    assert report.passed, report.flags
+
+
+def test_thousands_separator_number_matches_master_without_trailing_comma_bug():
+    master = dict(MASTER)
+    master["experience"] = [
+        {
+            "company": "Acme Corp",
+            "title": "IT Support Intern",
+            "bullets": ["Supported 1,200 users across the organization."],
+        }
+    ]
+    tailored_bad_sentence = {
+        "summary": "MIS graduate.",
+        "skills": [],
+        "experience": [],
+        "cover_letter": "In 2026, I will graduate.",
+    }
+    report = validate_free_text(tailored_bad_sentence["cover_letter"], master)
+    assert report.passed, report.flags
