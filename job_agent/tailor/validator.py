@@ -99,7 +99,19 @@ def _master_skill_set(master: dict) -> set[str]:
 
 
 def _master_word_set(master_text: str) -> set[str]:
-    return {normalize(w) for w in _WORD_RE.findall(master_text)}
+    words: set[str] = set()
+    for raw_word in _WORD_RE.findall(master_text):
+        normalized = normalize(raw_word)
+        words.add(normalized)
+        # Abbreviations like "Co." or "Inc." are captured with their
+        # trailing period here, but check_capitalized_terms strips
+        # trailing punctuation off tailored-text tokens before comparing
+        # (so ordinary sentence-final periods don't get treated as part
+        # of the word). Add the period-stripped form too so a real
+        # abbreviation doesn't get flagged as fabricated just because of
+        # that trailing-punctuation mismatch.
+        words.add(normalized.rstrip("."))
+    return words
 
 
 def check_numbers(text: str, field_name: str, master_numbers: set[str]) -> list[FlagItem]:

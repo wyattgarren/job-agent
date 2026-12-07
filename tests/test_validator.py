@@ -180,3 +180,27 @@ def test_thousands_separator_number_matches_master_without_trailing_comma_bug():
     }
     report = validate_free_text(tailored_bad_sentence["cover_letter"], master)
     assert report.passed, report.flags
+
+
+def test_real_employer_abbreviation_with_period_does_not_false_positive():
+    # Regression: "Martin Robbins Fence Co." is a real employer name. The
+    # master corpus captures "Co." with its trailing period, but
+    # check_capitalized_terms strips trailing punctuation off tokens from
+    # the tailored text before comparing -- without the fix, the stripped
+    # "Co" never matched the corpus's "Co." and got flagged as fabricated.
+    master = dict(MASTER)
+    master["experience"] = [
+        {
+            "company": "Martin Robbins Fence Co. Inc.",
+            "title": "Laborer",
+            "bullets": ["Installed fencing and guardrail systems."],
+        }
+    ]
+    tailored = {
+        "summary": "MIS graduate.",
+        "skills": [],
+        "experience": [],
+        "cover_letter": "My seasonal work for Martin Robbins Fence Co. involved hands-on installation.",
+    }
+    report = validate_tailored_content(tailored, master)
+    assert report.passed, report.flags
