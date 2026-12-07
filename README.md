@@ -1,9 +1,9 @@
 # job-agent
 
-A local app that discovers entry-level IT jobs from public ATS boards (Greenhouse, Lever, Ashby),
-scores them against your resume, tailors a resume and cover letter per job, prefills the application
-with Playwright, and queues it for your manual approval. **Nothing is ever submitted without an
-explicit click from you.**
+A local app that discovers entry-level IT jobs from public Greenhouse job boards (Lever/Ashby are
+planned, not yet implemented), scores them against your resume, tailors a resume and cover letter per
+job, prefills the application with Playwright, and queues it for your manual approval. **Nothing is
+ever submitted without an explicit click from you.**
 
 ![Dashboard demo](docs/demo.gif)
 
@@ -23,7 +23,7 @@ These are enforced in code, not just in a prompt, and they don't have an overrid
 | Rule | Where it's enforced |
 |---|---|
 | **Never fabricate.** Tailoring may only reorder, reword, or emphasize content already in `data/master_resume.yaml`. No new skills, certs, titles, dates, or numbers. | [`tailor/validator.py`](job_agent/tailor/validator.py) — a deterministic checker, not an LLM judging another LLM. Flags any new number or capitalized term not traceable to the master resume; retries once with the LLM, then routes to `NEEDS_HUMAN` if it still fails. |
-| **Nothing submits without approval.** Every application stops at `PENDING_APPROVAL`; the final click only happens after you approve, in a visible browser. | [`apply/runner.py`](job_agent/apply/runner.py) `submit_job()` only runs from `APPROVED`, always launches headed (`headless=False`, no override flag), and pauses visibly before clicking so there's a real window to interrupt. |
+| **Nothing submits without approval.** Every application stops at `PENDING_APPROVAL`; the final click only happens after you approve, in a visible browser. | [`apply/runner.py`](job_agent/apply/runner.py) `submit_job()` only runs from `APPROVED` and always launches headed (`headless=False`, no override flag); [`apply/greenhouse_form.py`](job_agent/apply/greenhouse_form.py)'s `submit()` pauses visibly before clicking so there's a real window to interrupt. |
 | **No CAPTCHA/bot-detection workarounds.** | [`apply/detection.py`](job_agent/apply/detection.py) detects reCAPTCHA/hCaptcha/Turnstile/login walls and aborts to `NEEDS_HUMAN` — verified for real against a live Greenhouse posting that runs reCAPTCHA Enterprise. |
 | **No LinkedIn/Indeed automation.** | Only Greenhouse is implemented; Lever/Ashby adapters follow the same `SourceFetcher`/`FormFiller` interfaces when added. |
 | **Never auto-answer identity or eligibility questions.** | `apply/greenhouse_form.py` never touches EEO self-identification fields, and any Yes/No or dropdown screening question (visa sponsorship, prior employment, etc.) is always left for you — only genuine freeform text questions get an LLM-drafted, validator-checked answer. |
@@ -57,7 +57,7 @@ json --json-schema ...`), running on your existing Claude subscription rather th
 That's behind an `LLMClient` interface ([`llm/base.py`](job_agent/llm/base.py)) so a local model
 (Ollama) can be swapped in later without touching `score.py` or `tailor.py`.
 
-## Setup
+## Setup (macOS)
 
 ```bash
 python3 -m venv .venv
@@ -73,9 +73,10 @@ cp .env.example .env   # optional: set NTFY_TOPIC for push notifications
 python -m job_agent init-db
 ```
 
-Fill in `data/master_resume.yaml` with your real resume content — every `TODO` there is a field the
-tailoring/validator pipeline depends on. Edit `config/sources.yaml` with the ATS boards you want to
-watch, and `config/settings.yaml` for the score threshold and rate limit.
+`data/master_resume.yaml` holds the resume content every tailored output is validated against — edit
+it with your own real experience before running `score`/`tailor` for real. Edit `config/sources.yaml`
+with the Greenhouse boards you want to watch, and `config/settings.yaml` for the score threshold,
+rate limit, and location filters.
 
 ## Usage
 
@@ -84,6 +85,7 @@ python -m job_agent discover          # pull new jobs from configured boards
 python -m job_agent score             # rate fit against the master resume
 python -m job_agent tailor            # tailored resume + cover letter PDFs
 python -m job_agent prefill           # Playwright fills the real form, stops before submit
+python -m job_agent submit            # submit all APPROVED jobs (headed browser, final click)
 python -m job_agent dashboard         # review queue at http://127.0.0.1:8000
 
 python -m job_agent run --hours 3     # the whole loop, on a schedule, for N hours
@@ -99,7 +101,7 @@ if `NTFY_TOPIC` is set, pushed to your phone via [ntfy.sh](https://ntfy.sh).
 pytest
 ```
 
-77 tests, no live network/LLM/browser calls in the suite — external interactions (the Greenhouse
+78 tests, no live network/LLM/browser calls in the suite — external interactions (the Greenhouse
 API, the `claude` CLI, a real application form) were verified by hand during development and are
 then exercised in tests against saved fixtures or mocks. See `tests/fixtures/` for the saved
 Greenhouse API response and the real application-form HTML used to build the field-detection logic.
@@ -118,7 +120,7 @@ python scripts/capture_demo.py    # screenshots the dashboard, stitches docs/dem
 
 ```
 job_agent/
-├── discover/   Greenhouse (Lever/Ashby stubs) — fetch, filter, dedupe, upsert
+├── discover/   Greenhouse only; Lever/Ashby planned, same adapter interface — fetch, filter, dedupe, upsert
 ├── llm/        LLMClient interface + Claude Code CLI subprocess implementation
 ├── score.py    0-100 fit rating against the master resume
 ├── tailor/     tailored content, the no-fabrication validator, PDF rendering
