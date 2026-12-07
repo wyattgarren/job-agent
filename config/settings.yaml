@@ -2,8 +2,10 @@ score_threshold: 65
 
 rate_limit_seconds: 1.0
 
+# llm.model: null means "let the claude CLI use its own default model".
+# Set to a specific alias (e.g. "sonnet") to pin it.
 llm:
-  model: "claude"
+  model: null
 
 paths:
   database: "job_agent.db"

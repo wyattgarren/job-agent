@@ -14,7 +14,7 @@ DEFAULT_MASTER_RESUME_PATH = PROJECT_ROOT / "data" / "master_resume.yaml"
 
 
 class LLMSettings(BaseModel):
-    model: str = "claude"
+    model: str | None = None
 
 
 class PathSettings(BaseModel):
