@@ -6,6 +6,15 @@
 # jobs) and has a confirmed or plausible presence in the Atlanta / Gainesville
 # GA / Milledgeville GA areas, or offers genuinely nationwide-remote roles,
 # as of Dec 2026.
+#
+# Workday sources (ats: workday) are the exception to "board_token is a
+# slug": Workday's API needs tenant + datacenter number + site, which
+# can't be reconstructed from a short slug, so board_token holds the full
+# public career-site base URL instead. They're also apply_mode: manual --
+# Workday requires a candidate account to apply, so these go through
+# discover -> score -> tailor only, then straight to NEEDS_HUMAN with
+# manual_apply_reason explaining why, never through prefill/submit
+# automation.
 keywords: &it_keywords
   - "IT support"
   - "help desk"
@@ -100,4 +109,39 @@ sources:
   - name: "Hatch Hires Contractors"
     ats: greenhouse
     board_token: "hatchhirescontractors"
+    keywords: *it_keywords
+
+  - name: "Wellstar Health System"
+    ats: workday
+    board_token: "https://wellstar.wd1.myworkdayjobs.com/wellstarcareers"
+    apply_mode: manual
+    manual_apply_reason: "Workday requires an account"
+    keywords: *it_keywords
+
+  - name: "Mercer University"
+    ats: workday
+    board_token: "https://merceruniversity.wd1.myworkdayjobs.com/external"
+    apply_mode: manual
+    manual_apply_reason: "Workday requires an account"
+    keywords: *it_keywords
+
+  - name: "Northeast Georgia Health System"
+    ats: workday
+    board_token: "https://nghs.wd1.myworkdayjobs.com/External"
+    apply_mode: manual
+    manual_apply_reason: "Workday requires an account"
+    keywords: *it_keywords
+
+  - name: "Grady Health System"
+    ats: workday
+    board_token: "https://gmh.wd12.myworkdayjobs.com/External_Careers"
+    apply_mode: manual
+    manual_apply_reason: "Workday requires an account"
+    keywords: *it_keywords
+
+  - name: "Houston Healthcare"
+    ats: workday
+    board_token: "https://hhc.wd5.myworkdayjobs.com/HHC"
+    apply_mode: manual
+    manual_apply_reason: "Workday requires an account"
     keywords: *it_keywords
