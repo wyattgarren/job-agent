@@ -17,8 +17,11 @@ logger = logging.getLogger(__name__)
 
 # Verified live: Workday's CXS API rejects limit > 20 with a 400 (tried
 # 50, 100 -- both rejected; 20 is accepted).
+# List-endpoint paging cap only -- doesn't affect detail-call cost,
+# since only postings that already pass the title + location pre-filter
+# ever get a detail call.
 LIST_PAGE_SIZE = 20
-MAX_POSTINGS = 500
+MAX_POSTINGS = 1500
 _PAGE_PAUSE_SECONDS = 0.3
 _DETAIL_PAUSE_SECONDS = 0.3
 
@@ -165,6 +168,7 @@ class WorkdayFetcher(SourceFetcher):
     def _list_postings(self, cxs_base: str) -> list[dict]:
         postings: list[dict] = []
         offset = 0
+        total: int | None = None
         while offset < MAX_POSTINGS:
             payload = {"appliedFacets": {}, "limit": LIST_PAGE_SIZE, "offset": offset, "searchText": ""}
             response = self._client.post(f"{cxs_base}/jobs", json=payload)
@@ -174,8 +178,14 @@ class WorkdayFetcher(SourceFetcher):
             if not page:
                 break
             postings.extend(page)
+            if total is None:
+                # Workday only populates "total" on the first page --
+                # verified live: every later page returns total=0 even
+                # though real postings keep coming back. Capture it once;
+                # re-reading it from every page breaks pagination after
+                # page 2 regardless of the real total.
+                total = data.get("total", 0)
             offset += LIST_PAGE_SIZE
-            total = data.get("total", 0)
             if offset >= total:
                 break
             time.sleep(_PAGE_PAUSE_SECONDS)

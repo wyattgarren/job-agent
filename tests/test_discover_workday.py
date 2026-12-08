@@ -240,23 +240,83 @@ def test_pagination_across_multiple_pages():
     assert len(raw_jobs) == 30
 
 
+def test_pagination_continues_past_page_two_despite_total_reset_to_zero():
+    # Regression: verified live against a real board (Wellstar) that
+    # Workday's CXS API only populates "total" on the FIRST page --
+    # every later page returns total=0 even though real, distinct
+    # postings keep coming back. Re-reading "total" from every page
+    # (the original bug) made offset(20) >= total(0) true immediately
+    # after page 2, silently capping every Workday source at ~40
+    # postings regardless of the real total. This fixture reproduces
+    # that exact live response shape: real total only on page 1.
+    pages = []
+    for page_num in range(3):
+        pages.append(
+            {
+                "total": 60 if page_num == 0 else 0,
+                "jobPostings": [
+                    _listing(
+                        f"IT Support Technician {page_num}-{i}",
+                        f"/job/x/IT-{page_num}-{i}_JR-{page_num}-{i}",
+                        "Marietta, GA",
+                    )
+                    for i in range(20)
+                ],
+            }
+        )
+    detail = _detail_fixture("workday_detail_it_support.json")
+    detail_by_path = {
+        f"/job/x/IT-{p}-{i}_JR-{p}-{i}": detail for p in range(3) for i in range(20)
+    }
+    transport = RecordingTransport(pages, detail_by_path)
+    fetcher = WorkdayFetcher(client=_client(transport), location_filter=DEFAULT_LOCATION_FILTER)
+
+    raw_jobs = fetcher.fetch_jobs({"board_token": BASE_URL, "name": "Wellstar", "keywords": KEYWORDS})
+
+    assert len(transport.list_calls) == 3  # all 3 pages fetched, not just 2
+    assert len(raw_jobs) == 60
+
+
+def test_pagination_stops_cleanly_when_a_page_returns_zero_postings_early():
+    # Even with a large captured total, an empty page (e.g. the board
+    # genuinely ran out of postings) must still stop pagination cleanly
+    # rather than looping or erroring.
+    page1 = {
+        "total": 1106,
+        "jobPostings": [
+            _listing(f"IT Support Technician {i}", f"/job/x/IT-{i}_JR-{i}", "Marietta, GA")
+            for i in range(20)
+        ],
+    }
+    empty_page = {"total": 0, "jobPostings": []}
+    detail = _detail_fixture("workday_detail_it_support.json")
+    detail_by_path = {f"/job/x/IT-{i}_JR-{i}": detail for i in range(20)}
+    transport = RecordingTransport([page1, empty_page], detail_by_path)
+    fetcher = WorkdayFetcher(client=_client(transport), location_filter=DEFAULT_LOCATION_FILTER)
+
+    raw_jobs = fetcher.fetch_jobs({"board_token": BASE_URL, "name": "Wellstar", "keywords": KEYWORDS})
+
+    assert len(transport.list_calls) == 2
+    assert len(raw_jobs) == 20
+
+
 def test_safety_cap_hit_logs_warning_and_stops_paging(caplog):
-    # total is far beyond MAX_POSTINGS (500) -- the fetcher must stop
-    # paging at the cap (500 / LIST_PAGE_SIZE=20 -> 25 pages) rather than
-    # fetching forever, and log a warning.
+    # total is far beyond MAX_POSTINGS (1500) -- the fetcher must stop
+    # paging at the cap (1500 / LIST_PAGE_SIZE=20 -> 75 pages) rather
+    # than fetching forever, and log a warning.
     pages = [
         {
-            "total": 10000,
+            "total": 100000,
             "jobPostings": [
                 _listing(f"IT Support Technician {i}", f"/job/x/IT-{page}-{i}_JR-{i}", "Marietta, GA")
                 for i in range(20)
             ],
         }
-        for page in range(25)
+        for page in range(75)
     ]
     detail = _detail_fixture("workday_detail_it_support.json")
     detail_by_path = {}
-    for page in range(25):
+    for page in range(75):
         for i in range(20):
             detail_by_path[f"/job/x/IT-{page}-{i}_JR-{i}"] = detail
     transport = RecordingTransport(pages, detail_by_path)
@@ -265,6 +325,6 @@ def test_safety_cap_hit_logs_warning_and_stops_paging(caplog):
     with caplog.at_level(logging.WARNING):
         raw_jobs = fetcher.fetch_jobs({"board_token": BASE_URL, "name": "Wellstar", "keywords": KEYWORDS})
 
-    assert len(transport.list_calls) == 25  # MAX_POSTINGS=500 / LIST_PAGE_SIZE=20
-    assert len(raw_jobs) == 500
+    assert len(transport.list_calls) == 75  # MAX_POSTINGS=1500 / LIST_PAGE_SIZE=20
+    assert len(raw_jobs) == 1500
     assert any("MAX_POSTINGS" in r.message for r in caplog.records)
