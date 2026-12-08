@@ -24,11 +24,17 @@ class ATSType(str, Enum):
     GREENHOUSE = "greenhouse"
     LEVER = "lever"
     ASHBY = "ashby"
+    WORKDAY = "workday"
 
 
 class FitTier(str, Enum):
     GOOD_FIT = "good_fit"
     STRETCH = "stretch"
+
+
+class ApplyMode(str, Enum):
+    AUTOMATED = "automated"
+    MANUAL = "manual"
 
 
 class Job(SQLModel, table=True):
@@ -47,6 +53,8 @@ class Job(SQLModel, table=True):
     score_reason: str | None = None
     fit_tier: FitTier | None = None
     fit_gap_note: str | None = None
+    apply_mode: ApplyMode = ApplyMode.AUTOMATED
+    manual_apply_reason: str | None = None
     discovered_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
 

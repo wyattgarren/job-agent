@@ -7,12 +7,16 @@ from sqlmodel import Session, select
 
 from job_agent.config import Settings
 from job_agent.llm import get_llm_client
-from job_agent.models import Application, Job, JobState, StateTransition
+from job_agent.models import ApplyMode, ATSType, Application, Job, JobState, StateTransition
 from job_agent.resume import load_master_resume
 from job_agent.tailor.render_pdf import render_cover_letter_pdf, render_resume_pdf
 from job_agent.tailor.tailor import tailor_with_retry
 
 logger = logging.getLogger(__name__)
+
+# Per-ATS fallback explanation when a manual-apply job has no explicit
+# sources.yaml manual_apply_reason set.
+_DEFAULT_MANUAL_APPLY_EXPLANATIONS = {ATSType.WORKDAY: "Workday requires an account"}
 
 
 def _transition(session: Session, job: Job, new_state: JobState, reason: str) -> None:
@@ -61,7 +65,14 @@ def tailor_job(session: Session, settings: Settings, job: Job, master_resume: di
 
     session.add(application)
     session.commit()
-    _transition(session, job, JobState.TAILORED, f"tailored in {result.attempts} attempt(s)")
+
+    if job.apply_mode == ApplyMode.MANUAL:
+        explanation = job.manual_apply_reason or _DEFAULT_MANUAL_APPLY_EXPLANATIONS.get(
+            job.ats_type, f"{job.ats_type.value} requires manual application"
+        )
+        _transition(session, job, JobState.NEEDS_HUMAN, f"manual apply ({explanation})")
+    else:
+        _transition(session, job, JobState.TAILORED, f"tailored in {result.attempts} attempt(s)")
     return job
 
 

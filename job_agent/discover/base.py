@@ -3,7 +3,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
-from job_agent.models import ATSType
+from job_agent.models import ApplyMode, ATSType
 
 
 @dataclass
@@ -16,6 +16,8 @@ class RawJob:
     location: str | None
     remote: bool
     description_raw: str
+    apply_mode: ApplyMode = ApplyMode.AUTOMATED
+    manual_apply_reason: str | None = None
 
 
 class SourceFetcher(ABC):

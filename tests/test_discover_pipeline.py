@@ -5,7 +5,7 @@ from sqlmodel import select
 from job_agent.config import Settings
 from job_agent.discover import pipeline as pipeline_module
 from job_agent.discover.base import RawJob
-from job_agent.models import ATSType, Job, JobState, StateTransition
+from job_agent.models import ApplyMode, ATSType, Job, JobState, StateTransition
 
 
 class FakeFetcher:
@@ -104,6 +104,52 @@ def test_run_discovery_skips_source_while_backed_off(session, monkeypatch):
 
     assert call_count["n"] == 1
     pipeline_module.reset_backoff()
+
+
+def test_run_discovery_stamps_apply_mode_and_reason_from_source_cfg(session, monkeypatch):
+    pipeline_module.reset_backoff()
+    jobs = [_raw_job("1")]
+    monkeypatch.setattr(pipeline_module, "FETCHERS", {ATSType.WORKDAY: lambda: FakeFetcher(jobs)})
+    monkeypatch.setattr(
+        pipeline_module,
+        "load_sources",
+        lambda: {
+            "sources": [
+                {
+                    "ats": "workday",
+                    "name": "Wellstar",
+                    "keywords": [],
+                    "apply_mode": "manual",
+                    "manual_apply_reason": "Workday requires an account",
+                }
+            ]
+        },
+    )
+    settings = Settings(rate_limit_seconds=0)
+
+    pipeline_module.run_discovery(session, settings)
+
+    job = session.exec(select(Job)).all()[0]
+    assert job.apply_mode == ApplyMode.MANUAL
+    assert job.manual_apply_reason == "Workday requires an account"
+
+
+def test_run_discovery_defaults_apply_mode_to_automated(session, monkeypatch):
+    pipeline_module.reset_backoff()
+    jobs = [_raw_job("1")]
+    monkeypatch.setattr(pipeline_module, "FETCHERS", {ATSType.GREENHOUSE: lambda: FakeFetcher(jobs)})
+    monkeypatch.setattr(
+        pipeline_module,
+        "load_sources",
+        lambda: {"sources": [{"ats": "greenhouse", "name": "GitLab", "keywords": []}]},
+    )
+    settings = Settings(rate_limit_seconds=0)
+
+    pipeline_module.run_discovery(session, settings)
+
+    job = session.exec(select(Job)).all()[0]
+    assert job.apply_mode == ApplyMode.AUTOMATED
+    assert job.manual_apply_reason is None
 
 
 def test_run_discovery_dedupes_on_second_run(session, monkeypatch):

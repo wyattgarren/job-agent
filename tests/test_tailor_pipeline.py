@@ -6,7 +6,7 @@ from sqlmodel import select
 
 import job_agent.tailor.pipeline as pipeline_module
 from job_agent.config import Settings
-from job_agent.models import Application, ATSType, Job, JobState, StateTransition
+from job_agent.models import ApplyMode, Application, ATSType, Job, JobState, StateTransition
 
 MASTER = {
     "contact": {"name": "Wyatt Garren", "email": "w@example.com", "phone": "555", "location": "GA"},
@@ -115,6 +115,86 @@ def test_tailor_job_validation_failure_moves_to_needs_human(session, monkeypatch
     app = session.exec(select(Application).where(Application.job_id == job.id)).all()[0]
     assert app.validator_passed is False
     assert app.resume_pdf_path is None
+
+
+def test_tailor_job_manual_apply_success_moves_to_needs_human_with_default_reason(
+    session, monkeypatch, tmp_path
+):
+    job = _make_job(session)
+    job.ats_type = ATSType.WORKDAY
+    job.apply_mode = ApplyMode.MANUAL
+    session.add(job)
+    session.commit()
+
+    from job_agent.tailor.validator import validate_tailored_content
+
+    report = validate_tailored_content(GOOD_CONTENT, MASTER)
+    monkeypatch.setattr(
+        pipeline_module, "tailor_with_retry", lambda *a, **k: FakeTailorResult(GOOD_CONTENT, report)
+    )
+    monkeypatch.setattr(pipeline_module, "get_llm_client", lambda settings: object())
+    settings = Settings()
+    settings.paths.output_dir = str(tmp_path)
+
+    result = pipeline_module.tailor_job(session, settings, job, master_resume=MASTER)
+
+    assert result.state == JobState.NEEDS_HUMAN
+    transitions = session.exec(select(StateTransition).where(StateTransition.job_id == job.id)).all()
+    assert transitions[-1].reason == "manual apply (Workday requires an account)"
+    # PDFs still get rendered -- the dashboard's Apply-manually view needs them.
+    app = session.exec(select(Application).where(Application.job_id == job.id)).all()[0]
+    assert app.resume_pdf_path and Path(app.resume_pdf_path).exists()
+
+
+def test_tailor_job_manual_apply_uses_explicit_per_source_reason(session, monkeypatch, tmp_path):
+    job = _make_job(session)
+    job.ats_type = ATSType.WORKDAY
+    job.apply_mode = ApplyMode.MANUAL
+    job.manual_apply_reason = "Some custom reason"
+    session.add(job)
+    session.commit()
+
+    from job_agent.tailor.validator import validate_tailored_content
+
+    report = validate_tailored_content(GOOD_CONTENT, MASTER)
+    monkeypatch.setattr(
+        pipeline_module, "tailor_with_retry", lambda *a, **k: FakeTailorResult(GOOD_CONTENT, report)
+    )
+    monkeypatch.setattr(pipeline_module, "get_llm_client", lambda settings: object())
+    settings = Settings()
+    settings.paths.output_dir = str(tmp_path)
+
+    result = pipeline_module.tailor_job(session, settings, job, master_resume=MASTER)
+
+    assert result.state == JobState.NEEDS_HUMAN
+    transitions = session.exec(select(StateTransition).where(StateTransition.job_id == job.id)).all()
+    assert transitions[-1].reason == "manual apply (Some custom reason)"
+
+
+def test_tailor_job_manual_apply_validation_failure_keeps_validation_reason(
+    session, monkeypatch, tmp_path
+):
+    job = _make_job(session)
+    job.ats_type = ATSType.WORKDAY
+    job.apply_mode = ApplyMode.MANUAL
+    session.add(job)
+    session.commit()
+
+    from job_agent.tailor.validator import validate_tailored_content
+
+    report = validate_tailored_content(BAD_CONTENT, MASTER)
+    monkeypatch.setattr(
+        pipeline_module, "tailor_with_retry", lambda *a, **k: FakeTailorResult(BAD_CONTENT, report)
+    )
+    monkeypatch.setattr(pipeline_module, "get_llm_client", lambda settings: object())
+    settings = Settings()
+    settings.paths.output_dir = str(tmp_path)
+
+    result = pipeline_module.tailor_job(session, settings, job, master_resume=MASTER)
+
+    assert result.state == JobState.NEEDS_HUMAN
+    transitions = session.exec(select(StateTransition).where(StateTransition.job_id == job.id)).all()
+    assert transitions[-1].reason == "tailored content failed no-fabrication validation twice"
 
 
 def test_tailor_job_llm_failure_moves_to_needs_human(session, monkeypatch, tmp_path):

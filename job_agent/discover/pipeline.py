@@ -11,13 +11,15 @@ from job_agent.discover.base import RawJob
 from job_agent.discover.filters import filter_jobs
 from job_agent.discover.greenhouse import GreenhouseFetcher
 from job_agent.discover.lever import LeverFetcher
-from job_agent.models import ATSType, Job, JobState, StateTransition
+from job_agent.discover.workday import WorkdayFetcher
+from job_agent.models import ApplyMode, ATSType, Job, JobState, StateTransition
 
 logger = logging.getLogger(__name__)
 
 FETCHERS = {
     ATSType.GREENHOUSE: GreenhouseFetcher,
     ATSType.LEVER: LeverFetcher,
+    ATSType.WORKDAY: WorkdayFetcher,
 }
 
 _BASE_BACKOFF_SECONDS = 60
@@ -65,6 +67,8 @@ def _upsert_job(session: Session, raw: RawJob) -> Job:
         location=raw.location,
         remote=raw.remote,
         description_raw=raw.description_raw,
+        apply_mode=raw.apply_mode,
+        manual_apply_reason=raw.manual_apply_reason,
         state=JobState.DISCOVERED,
     )
     session.add(job)
@@ -100,6 +104,12 @@ def run_discovery(session: Session, settings: Settings) -> list[Job]:
             _record_failure(source_name)
             continue
         _record_success(source_name)
+
+        apply_mode = ApplyMode(source_cfg.get("apply_mode", "automated"))
+        manual_apply_reason = source_cfg.get("manual_apply_reason")
+        for raw in raw_jobs:
+            raw.apply_mode = apply_mode
+            raw.manual_apply_reason = manual_apply_reason
 
         filtered = filter_jobs(
             raw_jobs,

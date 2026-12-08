@@ -1,0 +1,235 @@
+from __future__ import annotations
+
+import json
+import logging
+from pathlib import Path
+
+import httpx
+import pytest
+
+import job_agent.discover.workday as workday_module
+from job_agent.config import LocationFilterSettings
+from job_agent.discover.workday import WorkdayFetcher
+from job_agent.models import ATSType
+
+
+@pytest.fixture(autouse=True)
+def _no_real_pacing(monkeypatch):
+    # These tests exercise pagination/detail-fetch loops with up to 500
+    # iterations -- the real inter-request pacing (0.3s) would make the
+    # suite take minutes. Rate limiting itself is exercised live, not
+    # worth re-verifying per unit test.
+    monkeypatch.setattr(workday_module.time, "sleep", lambda seconds: None)
+
+FIXTURES = Path(__file__).parent / "fixtures"
+BASE_URL = "https://wellstar.wd1.myworkdayjobs.com/wellstarcareers"
+CXS_BASE = "https://wellstar.wd1.myworkdayjobs.com/wday/cxs/wellstar/wellstarcareers"
+DEFAULT_LOCATION_FILTER = LocationFilterSettings(
+    georgia_cities={"metro_atlanta": ["Atlanta", "Marietta"]}
+)
+KEYWORDS = ["IT support", "help desk", "helpdesk", "desktop support", "it technician"]
+
+
+def _listing(title: str, external_path: str, locations_text: str) -> dict:
+    return {
+        "title": title,
+        "externalPath": external_path,
+        "locationsText": locations_text,
+        "postedOn": "Posted Today",
+        "bulletFields": [],
+    }
+
+
+def _detail_fixture(name: str) -> dict:
+    return json.loads((FIXTURES / name).read_text())
+
+
+class RecordingTransport(httpx.BaseTransport):
+    """Routes POST .../jobs to a page sequence, GET .../job/<path> to a
+    detail fixture keyed by path, and records every request so tests can
+    assert exactly how many detail calls happened."""
+
+    def __init__(self, list_pages: list[dict], detail_by_path: dict[str, dict]):
+        self.list_pages = list_pages
+        self.detail_by_path = detail_by_path
+        self.list_calls: list[httpx.Request] = []
+        self.detail_calls: list[httpx.Request] = []
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path.endswith("/jobs"):
+            offset = json.loads(request.content)["offset"]
+            page_index = offset // 20
+            payload = self.list_pages[page_index] if page_index < len(self.list_pages) else {
+                "total": 0,
+                "jobPostings": [],
+            }
+            self.list_calls.append(request)
+            return httpx.Response(200, json=payload)
+
+        self.detail_calls.append(request)
+        for path, detail in self.detail_by_path.items():
+            if request.url.path.endswith(path):
+                return httpx.Response(200, json=detail)
+        return httpx.Response(404, json={"errorCode": "HTTP_404"})
+
+
+def _client(transport: RecordingTransport) -> httpx.Client:
+    return httpx.Client(transport=transport, headers={"User-Agent": "job-agent/0.1 (test)"})
+
+
+def test_fetch_jobs_maps_fields():
+    page = {
+        "total": 1,
+        "jobPostings": [_listing("IT Support Technician", "/job/Marietta-GA/IT-Support_JR-1001", "Marietta, GA")],
+    }
+    transport = RecordingTransport(
+        [page], {"/job/Marietta-GA/IT-Support_JR-1001": _detail_fixture("workday_detail_it_support.json")}
+    )
+    fetcher = WorkdayFetcher(client=_client(transport), location_filter=DEFAULT_LOCATION_FILTER)
+
+    raw_jobs = fetcher.fetch_jobs({"board_token": BASE_URL, "name": "Wellstar", "keywords": KEYWORDS})
+
+    assert len(raw_jobs) == 1
+    job = raw_jobs[0]
+    assert job.ats_type == ATSType.WORKDAY
+    assert job.title == "IT Support Technician"
+    assert job.company == "Wellstar"
+    assert job.url == (
+        "https://wellstar.wd1.myworkdayjobs.com/wellstarcareers/job/Marietta-GA/IT-Support-Technician_JR-1001"
+    )
+    assert job.location == "Marietta, GA"
+    assert "<" not in job.description_raw
+    assert "help desk" in job.description_raw.lower()
+
+
+def test_title_prefilter_whole_word_skips_unit_and_security_without_detail_call():
+    page = {
+        "total": 3,
+        "jobPostings": [
+            _listing("Unit Secretary", "/job/x/Unit-Secretary_JR-2", "Marietta, GA"),
+            _listing("Security Officer", "/job/x/Security-Officer_JR-3", "Marietta, GA"),
+            _listing("IT Support Technician", "/job/Marietta-GA/IT-Support_JR-1001", "Marietta, GA"),
+        ],
+    }
+    transport = RecordingTransport(
+        [page], {"/job/Marietta-GA/IT-Support_JR-1001": _detail_fixture("workday_detail_it_support.json")}
+    )
+    fetcher = WorkdayFetcher(client=_client(transport), location_filter=DEFAULT_LOCATION_FILTER)
+
+    raw_jobs = fetcher.fetch_jobs({"board_token": BASE_URL, "name": "Wellstar", "keywords": KEYWORDS})
+
+    assert len(raw_jobs) == 1
+    assert raw_jobs[0].title == "IT Support Technician"
+    assert len(transport.detail_calls) == 1
+
+
+def test_location_prefilter_skips_out_of_area_without_detail_call():
+    page = {
+        "total": 1,
+        "jobPostings": [_listing("IT Support Specialist", "/job/Seattle-WA/IT-Support_JR-99", "Seattle, WA")],
+    }
+    transport = RecordingTransport([page], {})
+    fetcher = WorkdayFetcher(client=_client(transport), location_filter=DEFAULT_LOCATION_FILTER)
+
+    raw_jobs = fetcher.fetch_jobs({"board_token": BASE_URL, "name": "Wellstar", "keywords": KEYWORDS})
+
+    assert raw_jobs == []
+    assert len(transport.detail_calls) == 0
+
+
+def test_location_placeholder_gets_detail_call_and_is_kept_when_detail_location_matches():
+    page = {
+        "total": 1,
+        "jobPostings": [_listing("Help Desk Technician", "/job/Multiple-Locations/Help-Desk_JR-1002", "2 Locations")],
+    }
+    transport = RecordingTransport(
+        [page], {"/job/Multiple-Locations/Help-Desk_JR-1002": _detail_fixture("workday_detail_multi_location.json")}
+    )
+    fetcher = WorkdayFetcher(client=_client(transport), location_filter=DEFAULT_LOCATION_FILTER)
+
+    raw_jobs = fetcher.fetch_jobs({"board_token": BASE_URL, "name": "Wellstar", "keywords": KEYWORDS})
+
+    assert len(transport.detail_calls) == 1
+    assert len(raw_jobs) == 1
+    assert raw_jobs[0].location == "Atlanta, GA"
+
+
+def test_location_placeholder_dropped_when_detail_location_out_of_area():
+    page = {
+        "total": 1,
+        "jobPostings": [_listing("Help Desk Technician", "/job/Multiple-Locations/Help-Desk_JR-1002", "2 Locations")],
+    }
+    out_of_area_detail = {
+        "jobPostingInfo": {
+            "title": "Help Desk Technician",
+            "jobDescription": "<p>Help desk support.</p>",
+            "location": "Seattle, WA",
+            "jobReqId": "JR-1002",
+            "externalUrl": "https://wellstar.wd1.myworkdayjobs.com/wellstarcareers/job/x/y_JR-1002",
+        }
+    }
+    transport = RecordingTransport([page], {"/job/Multiple-Locations/Help-Desk_JR-1002": out_of_area_detail})
+    fetcher = WorkdayFetcher(client=_client(transport), location_filter=DEFAULT_LOCATION_FILTER)
+
+    raw_jobs = fetcher.fetch_jobs({"board_token": BASE_URL, "name": "Wellstar", "keywords": KEYWORDS})
+
+    assert len(transport.detail_calls) == 1
+    assert raw_jobs == []
+
+
+def test_pagination_across_multiple_pages():
+    # LIST_PAGE_SIZE is 20 (Workday's real max page size -- verified
+    # live, limit=50 returns a 400). 30 total postings means 2 pages.
+    page1 = {
+        "total": 30,
+        "jobPostings": [
+            _listing(f"IT Support Technician {i}", f"/job/x/IT-Support-{i}_JR-{i}", "Marietta, GA")
+            for i in range(20)
+        ],
+    }
+    page2 = {
+        "total": 30,
+        "jobPostings": [
+            _listing(f"IT Support Technician {i}", f"/job/x/IT-Support-{i}_JR-{i}", "Marietta, GA")
+            for i in range(20, 30)
+        ],
+    }
+    detail = _detail_fixture("workday_detail_it_support.json")
+    detail_by_path = {f"/job/x/IT-Support-{i}_JR-{i}": detail for i in range(30)}
+    transport = RecordingTransport([page1, page2], detail_by_path)
+    fetcher = WorkdayFetcher(client=_client(transport), location_filter=DEFAULT_LOCATION_FILTER)
+
+    raw_jobs = fetcher.fetch_jobs({"board_token": BASE_URL, "name": "Wellstar", "keywords": KEYWORDS})
+
+    assert len(transport.list_calls) == 2
+    assert len(raw_jobs) == 30
+
+
+def test_safety_cap_hit_logs_warning_and_stops_paging(caplog):
+    # total is far beyond MAX_POSTINGS (500) -- the fetcher must stop
+    # paging at the cap (500 / LIST_PAGE_SIZE=20 -> 25 pages) rather than
+    # fetching forever, and log a warning.
+    pages = [
+        {
+            "total": 10000,
+            "jobPostings": [
+                _listing(f"IT Support Technician {i}", f"/job/x/IT-{page}-{i}_JR-{i}", "Marietta, GA")
+                for i in range(20)
+            ],
+        }
+        for page in range(25)
+    ]
+    detail = _detail_fixture("workday_detail_it_support.json")
+    detail_by_path = {}
+    for page in range(25):
+        for i in range(20):
+            detail_by_path[f"/job/x/IT-{page}-{i}_JR-{i}"] = detail
+    transport = RecordingTransport(pages, detail_by_path)
+    fetcher = WorkdayFetcher(client=_client(transport), location_filter=DEFAULT_LOCATION_FILTER)
+
+    with caplog.at_level(logging.WARNING):
+        raw_jobs = fetcher.fetch_jobs({"board_token": BASE_URL, "name": "Wellstar", "keywords": KEYWORDS})
+
+    assert len(transport.list_calls) == 25  # MAX_POSTINGS=500 / LIST_PAGE_SIZE=20
+    assert len(raw_jobs) == 500
+    assert any("MAX_POSTINGS" in r.message for r in caplog.records)
