@@ -52,6 +52,7 @@ DEFAULT_TITLE_EXCLUDE = [
     "Developer",
     "Engineer III",
     "Engineer IV",
+    "Front Desk",
 ]
 
 # Generic titles that don't by themselves say whether the role is IT
