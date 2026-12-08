@@ -9,6 +9,26 @@ from job_agent.discover.base import RawJob
 _GA_STATE_RE = re.compile(r"\bga\.?\b|\bgeorgia\b")
 _GENERIC_LOCATION_WORDS = {"remote", "hybrid", "onsite", "on-site", "office", "us"}
 
+_US_STATE_ABBREVIATIONS = {
+    "al", "ak", "az", "ar", "ca", "co", "ct", "de", "fl", "ga", "hi", "id", "il", "in", "ia",
+    "ks", "ky", "la", "me", "md", "ma", "mi", "mn", "ms", "mo", "mt", "ne", "nv", "nh", "nj",
+    "nm", "ny", "nc", "nd", "oh", "ok", "or", "pa", "ri", "sc", "sd", "tn", "tx", "ut", "vt",
+    "va", "wa", "wv", "wi", "wy",
+}
+_OTHER_STATE_RE = re.compile(r",\s*([a-z]{2})\b")
+
+
+def _mentions_other_state(location_lower: str) -> bool:
+    """True if a non-Georgia US state abbreviation appears in the
+    common "City, ST" comma format -- e.g. "Gainesville, FL" or
+    "Smyrna, TN" -- used to stop a configured city name from matching
+    when a different state is explicitly named, even though the city
+    name itself is shared with a real Georgia city."""
+    return any(
+        m.group(1) in _US_STATE_ABBREVIATIONS and m.group(1) != "ga"
+        for m in _OTHER_STATE_RE.finditer(location_lower)
+    )
+
 
 def matches_keywords(job: RawJob, keywords: list[str], ambiguous_titles: list[str]) -> bool:
     """Match against the TITLE first -- this avoids an LLM scoring call on
@@ -68,13 +88,20 @@ def matches_location(job: RawJob, location_filter: LocationFilterSettings) -> bo
     if location_filter.accept_remote_us and job.remote and _is_remote_us(location_lower):
         return True
 
+    # Check for a known city name first, independent of whether "GA"/
+    # "Georgia" also literally appears -- real postings often name a
+    # configured city without repeating the state (e.g. "Main Grady
+    # Campus (Downtown Atlanta)", "East Atlanta"), and requiring both
+    # wrongly rejected those. Only the bare-Georgia-with-no-city
+    # acceptance path below still needs the explicit state marker, since
+    # there's no city there to anchor on.
+    cities = _flatten_cities(location_filter.georgia_cities)
+    if _mentions_city(location_lower, cities) and not _mentions_other_state(location_lower):
+        return True
+
     has_ga = bool(_GA_STATE_RE.search(location_lower))
     if not has_ga:
         return False
-
-    cities = _flatten_cities(location_filter.georgia_cities)
-    if _mentions_city(location_lower, cities):
-        return True
 
     return location_filter.accept_bare_georgia and _is_bare_georgia(location_lower, has_ga)
 

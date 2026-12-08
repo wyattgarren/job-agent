@@ -90,6 +90,29 @@ def test_non_georgia_city_does_not_match():
     assert not matches_location(_job("Austin, TX"), _filter())
 
 
+def test_listed_city_matches_without_state_marker():
+    # Regression: real Workday postings often name a city without
+    # repeating "GA"/"Georgia" at all, e.g. Grady Health System's
+    # "Main Grady Campus (Downtown Atlanta)" and "East Atlanta" -- these
+    # were wrongly rejected because has_ga gated the city check entirely.
+    assert matches_location(_job("Main Grady Campus (Downtown Atlanta)"), _filter())
+    assert matches_location(_job("East Atlanta"), _filter())
+
+
+def test_listed_city_with_explicit_other_state_still_does_not_match():
+    # Smyrna is configured (metro_atlanta), but Smyrna, TN is a real,
+    # different city -- the explicit "TN" must still reject it, the
+    # same rule as the existing Gainesville/FL case above.
+    assert not matches_location(_job("Smyrna, TN"), _filter())
+
+
+def test_unlisted_city_without_state_marker_still_does_not_match():
+    # A city name alone, with no state marker and not in the configured
+    # list, must still be rejected -- the fix only affects configured
+    # cities, not a blanket "any city name passes" relaxation.
+    assert not matches_location(_job("Downtown Seattle"), _filter())
+
+
 def test_case_insensitive_matching():
     assert matches_location(_job("ATLANTA, ga"), _filter())
     assert matches_location(_job("milledgeville, georgia"), _filter())
