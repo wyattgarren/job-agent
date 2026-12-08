@@ -34,7 +34,7 @@ These are enforced in code, not just in a prompt, and they don't have an overrid
 | **No CAPTCHA/bot-detection workarounds.** | [`apply/detection.py`](job_agent/apply/detection.py) detects reCAPTCHA/hCaptcha/Turnstile/login walls and aborts to `NEEDS_HUMAN` — verified for real against a live Greenhouse posting that runs reCAPTCHA Enterprise. |
 | **No LinkedIn/Indeed automation.** | Greenhouse, Lever, and Workday are implemented, all through the same `SourceFetcher`/`FormFiller` interfaces; Ashby follows the same pattern when added. |
 | **Never log in or create an account on your behalf.** | Workday requires a candidate account with no public anonymous apply form, so Workday sources are discovery + scoring + tailoring only (`apply_mode: manual` in `config/sources.yaml`) — a successfully tailored job goes straight to `NEEDS_HUMAN` for you to apply by hand, never through Playwright automation. |
-| **Never auto-answer identity or eligibility questions.** | `apply/greenhouse_form.py` never touches EEO self-identification fields, and any Yes/No or dropdown screening question (visa sponsorship, prior employment, etc.) is always left for you — only genuine freeform text questions get an LLM-drafted, validator-checked answer. |
+| **Never let the LLM answer identity or eligibility questions.** | Common eligibility questions (work authorization, visa sponsorship, veteran status, non-compete, etc.) are filled only from your own saved **Standard Answers** (set on the dashboard's Standard Answers page) via [`apply/standard_answers.py`](job_agent/apply/standard_answers.py)'s conservative question-matching — never guessed and never drafted by the LLM. EEO self-identification fields (gender, ethnicity, veteran status, disability) are still never touched, by `apply/greenhouse_form.py`'s field selector. Anything that doesn't confidently match a saved answer is left for you, same as before; only genuine freeform text questions get an LLM-drafted, validator-checked answer. Everything — including which answers came from Standard Answers — is still visible on the approval screen before anything submits. |
 | **No secrets in code.** | `.env` is gitignored from the very first commit. |
 | **Be polite to sites.** | Rate-limited requests with a real User-Agent; per-source exponential backoff on repeated failures. |
 
@@ -53,7 +53,7 @@ CAPTCHA or login wall mid-automation — tailoring still happens, but prefill/su
 | Discover | `discover/` | Pulls jobs from each board in `config/sources.yaml`, filters by keyword/location/seniority, dedupes by URL. |
 | Score | `score.py` | LLM rates fit 0–100 against the master resume with a one-line reason; below-threshold jobs are auto-rejected. |
 | Tailor | `tailor/` | LLM produces a tailored resume + cover letter, the no-fabrication validator checks it (retry once, then flag), WeasyPrint renders both to PDF. |
-| Prefill | `apply/` | Playwright opens the real application, fills known fields and uploads the PDFs, drafts answers for freeform screening questions, and **stops before submit**. |
+| Prefill | `apply/` | Playwright opens the real application, fills known fields and uploads the PDFs, fills matched eligibility questions from your saved Standard Answers, drafts answers for the remaining freeform screening questions, and **stops before submit**. |
 | Approve | dashboard | You review the score, a master-vs-tailored diff, the cover letter, screenshots, and screening Q&A, then Approve / Edit / Reject. |
 | Submit | `apply/runner.py` | Approve re-opens a **visible** browser, refills from the exact approved data (no new LLM calls), pauses, clicks submit, and saves a confirmation screenshot. |
 
@@ -114,7 +114,8 @@ if `NTFY_TOPIC` is set, pushed to your phone via [ntfy.sh](https://ntfy.sh).
 pytest
 ```
 
-189 tests, no live network/LLM/browser calls in the suite — external interactions (the Greenhouse,
+241 tests, no live network/LLM calls in the suite, and no real external browser calls (automated
+fixtures navigate to local files only) — external interactions (the Greenhouse,
 Lever, and Workday APIs, the `claude` CLI, a real application form) were verified by hand during
 development and are then exercised in tests against saved fixtures or mocks. See `tests/fixtures/`
 for the saved API responses and the real application-form HTML used to build the field-detection
