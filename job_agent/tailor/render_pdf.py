@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
@@ -26,6 +27,33 @@ _env = Environment(
 )
 
 
+def _format_month_year(value: str | None) -> str:
+    """"2025-04" -> "Apr 2025". Falls back to the raw value for anything
+    that doesn't parse as YYYY-MM -- covers the literal "Present" marker
+    the real master resume already uses for current roles (there's no
+    separate boolean "current" field; "Present" typed into end_date is
+    the existing convention)."""
+    if not value:
+        return ""
+    value = value.strip()
+    try:
+        return datetime.strptime(value, "%Y-%m").strftime("%b %Y")
+    except ValueError:
+        return value
+
+
+def _format_date_range(start_date: str | None, end_date: str | None) -> str:
+    start = _format_month_year(start_date)
+    end = _format_month_year(end_date)
+    if not start and not end:
+        return ""
+    if not end:
+        return start
+    if not start:
+        return end
+    return f"{start} – {end}"
+
+
 def _merge_experience(tailored_experience: list[dict], master_experience: list[dict]) -> list[dict]:
     master_by_key = {
         (e.get("company"), e.get("title")): e for e in master_experience
@@ -38,12 +66,22 @@ def _merge_experience(tailored_experience: list[dict], master_experience: list[d
                 "company": exp.get("company"),
                 "title": exp.get("title"),
                 "location": master_entry.get("location"),
-                "start_date": master_entry.get("start_date"),
-                "end_date": master_entry.get("end_date"),
+                "date_range": _format_date_range(
+                    master_entry.get("start_date"), master_entry.get("end_date")
+                ),
                 "bullets": exp.get("bullets", []),
             }
         )
     return merged
+
+
+def _format_education(education: list[dict]) -> list[dict]:
+    formatted = []
+    for edu in education:
+        entry = dict(edu)
+        entry["grad_date"] = _format_month_year(edu.get("grad_date"))
+        formatted.append(entry)
+    return formatted
 
 
 def _format_certifications(certifications: list[dict]) -> list[str]:
@@ -65,7 +103,7 @@ def render_resume_pdf(tailored_content: dict, master_resume: dict, output_path: 
         experience=_merge_experience(
             tailored_content.get("experience", []), master_resume.get("experience", [])
         ),
-        education=master_resume.get("education", []),
+        education=_format_education(master_resume.get("education", []) or []),
         certifications=_format_certifications(master_resume.get("certifications", []) or []),
         projects=master_resume.get("projects", []),
     )

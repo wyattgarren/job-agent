@@ -32,7 +32,7 @@
 
   {% if skills %}
   <h2>Skills</h2>
-  <p class="skills">{{ skills | join(" &middot; ") }}</p>
+  <p class="skills">{{ skills | join(" · ") }}</p>
   {% endif %}
 
   {% if experience %}
@@ -41,7 +41,7 @@
   <div class="entry">
     <div class="entry-header">
       <span>{{ job.title }}, {{ job.company }}</span>
-      <span>{{ job.start_date }} – {{ job.end_date }}</span>
+      <span>{{ job.date_range }}</span>
     </div>
     {% if job.location %}<div class="entry-sub">{{ job.location }}</div>{% endif %}
     <ul>
