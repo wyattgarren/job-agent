@@ -130,6 +130,7 @@ def test_applications_tally_counts_auto_submit_and_manual_mark_applied(client):
     _seed_applied_job(db_path, "GitLab", "Role B", "https://x/2", now, via_mark_applied=True)
     _seed_non_applied_job(db_path, JobState.PENDING_APPROVAL)
     _seed_non_applied_job(db_path, JobState.NEEDS_HUMAN)
+    _seed_non_applied_job(db_path, JobState.EXPIRED)
 
     response = test_client.get("/applications")
     assert response.status_code == 200
@@ -138,6 +139,7 @@ def test_applications_tally_counts_auto_submit_and_manual_mark_applied(client):
     assert "<strong>2</strong> total applied" in text
     assert "PENDING_APPROVAL: 1" in text
     assert "NEEDS_HUMAN: 1" in text
+    assert "EXPIRED: 1" in text
 
 
 def test_applications_this_week_and_this_month_counts(client):

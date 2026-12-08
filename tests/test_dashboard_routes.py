@@ -407,6 +407,80 @@ def test_mark_applied_without_application_still_succeeds(client):
     assert "Applied manually" in detail_response.text
 
 
+def test_mark_expired_transitions_job_to_expired(client):
+    test_client, db_path = client
+    job_id = _seed_job(db_path, state=JobState.PENDING_APPROVAL)
+
+    response = test_client.post(f"/jobs/{job_id}/mark_expired", follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == f"/jobs/{job_id}"
+    with get_session(db_path) as session:
+        job = session.get(Job, job_id)
+        assert job.state == JobState.EXPIRED
+        transitions = session.exec(select(StateTransition).where(StateTransition.job_id == job_id)).all()
+        assert transitions[-1].to_state == JobState.EXPIRED
+        assert transitions[-1].reason == "marked expired manually via dashboard"
+
+
+@pytest.mark.parametrize("state", [JobState.APPLIED, JobState.EXPIRED])
+def test_mark_expired_rejects_applied_and_already_expired(client, state):
+    test_client, db_path = client
+    job_id = _seed_job(db_path, state=state, with_application=False)
+
+    response = test_client.post(f"/jobs/{job_id}/mark_expired", follow_redirects=False)
+
+    assert response.status_code == 409
+    with get_session(db_path) as session:
+        job = session.get(Job, job_id)
+        assert job.state == state
+
+
+def test_resume_form_short_circuits_when_posting_confirmed_dead(client, monkeypatch):
+    test_client, db_path = client
+    job_id = _seed_job(db_path, state=JobState.NEEDS_HUMAN)
+
+    monkeypatch.setattr(routes_actions, "expire_if_dead", lambda session, settings, job: True)
+    monkeypatch.setattr(
+        routes_actions, "open_and_hold",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not hold a session for a dead posting")),
+    )
+
+    response = test_client.post(f"/jobs/{job_id}/resume_form", follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == f"/jobs/{job_id}"
+
+
+def test_queue_never_shows_expired_jobs(client):
+    test_client, db_path = client
+    _seed_job(db_path, state=JobState.EXPIRED, with_application=False)
+
+    response = test_client.get("/queue")
+
+    assert response.status_code == 200
+    assert "IT Support Technician" not in response.text
+    assert "Needs you (0)" in response.text
+
+
+def test_needs_human_section_never_shows_expired_jobs(client):
+    test_client, db_path = client
+    _seed_job(db_path, state=JobState.NEEDS_HUMAN, score=55)
+    with get_session(db_path) as session:
+        session.add(
+            Job(
+                ats_type=ATSType.GREENHOUSE, company="OtherCo", title="Other Role",
+                url="https://boards.greenhouse.io/otherco/jobs/2", state=JobState.EXPIRED, score=50,
+            )
+        )
+        session.commit()
+
+    response = test_client.get("/queue")
+
+    assert response.status_code == 200
+    assert "Needs you (1)" in response.text
+
+
 def test_edit_updates_tailored_content_and_regenerates_pdfs(client):
     test_client, db_path = client
     job_id = _seed_job(db_path)

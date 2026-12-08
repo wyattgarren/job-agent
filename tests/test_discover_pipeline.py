@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pytest
 from sqlmodel import select
 
 from job_agent.config import Settings
@@ -187,3 +188,311 @@ def test_run_discovery_dedupes_on_second_run(session, monkeypatch):
     assert len(first) == 1
     assert len(second) == 0
     assert len(session.exec(select(Job)).all()) == 1
+
+
+def _seed_existing_job(
+    session, url="https://boards.greenhouse.io/gitlab/jobs/1", external_id="1",
+    state=JobState.PENDING_APPROVAL, company="GitLab", ats_type=ATSType.GREENHOUSE,
+):
+    job = Job(
+        external_id=external_id, ats_type=ats_type, company=company, title="IT Support Technician",
+        url=url, state=state,
+    )
+    session.add(job)
+    session.commit()
+    session.refresh(job)
+    return job
+
+
+def test_run_discovery_expires_job_missing_from_fetch(session, monkeypatch):
+    pipeline_module.reset_backoff()
+    job = _seed_existing_job(session)
+    # This run's fetch no longer includes external_id "1" at all.
+    monkeypatch.setattr(pipeline_module, "FETCHERS", {ATSType.GREENHOUSE: lambda: FakeFetcher([])})
+    monkeypatch.setattr(
+        pipeline_module, "load_sources",
+        lambda: {"sources": [{"ats": "greenhouse", "name": "GitLab", "keywords": []}]},
+    )
+    settings = Settings(rate_limit_seconds=0)
+
+    pipeline_module.run_discovery(session, settings)
+
+    session.refresh(job)
+    assert job.state == JobState.EXPIRED
+    transitions = session.exec(
+        select(StateTransition).where(StateTransition.job_id == job.id).order_by(StateTransition.id.desc())
+    ).all()
+    assert transitions[0].to_state == JobState.EXPIRED
+    assert transitions[0].reason == "no longer listed on GitLab"
+
+
+def test_run_discovery_matches_greenhouse_on_external_id_not_url(session, monkeypatch):
+    # A job's URL can change (e.g. the title-driven slug) while the
+    # underlying posting is still the same, stable external_id -- must
+    # not expire it.
+    pipeline_module.reset_backoff()
+    job = _seed_existing_job(session, url="https://boards.greenhouse.io/gitlab/jobs/old-slug-1", external_id="1")
+    still_live = _raw_job("1")  # same external_id "1", different url by construction below
+    still_live.url = "https://boards.greenhouse.io/gitlab/jobs/new-slug-1"
+    monkeypatch.setattr(pipeline_module, "FETCHERS", {ATSType.GREENHOUSE: lambda: FakeFetcher([still_live])})
+    monkeypatch.setattr(
+        pipeline_module, "load_sources",
+        lambda: {"sources": [{"ats": "greenhouse", "name": "GitLab", "keywords": ["support"]}]},
+    )
+    settings = Settings(rate_limit_seconds=0)
+
+    pipeline_module.run_discovery(session, settings)
+
+    session.refresh(job)
+    assert job.state == JobState.PENDING_APPROVAL  # unchanged, not expired
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        JobState.DISCOVERED, JobState.SCORED, JobState.TAILORED, JobState.PENDING_APPROVAL,
+        JobState.APPROVED, JobState.NEEDS_HUMAN, JobState.FAILED,
+    ],
+)
+def test_run_discovery_expires_every_eligible_state(session, monkeypatch, state):
+    pipeline_module.reset_backoff()
+    job = _seed_existing_job(session, state=state)
+    monkeypatch.setattr(pipeline_module, "FETCHERS", {ATSType.GREENHOUSE: lambda: FakeFetcher([])})
+    monkeypatch.setattr(
+        pipeline_module, "load_sources",
+        lambda: {"sources": [{"ats": "greenhouse", "name": "GitLab", "keywords": []}]},
+    )
+    settings = Settings(rate_limit_seconds=0)
+
+    pipeline_module.run_discovery(session, settings)
+
+    session.refresh(job)
+    assert job.state == JobState.EXPIRED
+
+
+@pytest.mark.parametrize("state", [JobState.APPLIED, JobState.REJECTED, JobState.EXPIRED])
+def test_run_discovery_never_expires_applied_rejected_or_already_expired(session, monkeypatch, state):
+    pipeline_module.reset_backoff()
+    job = _seed_existing_job(session, state=state)
+    monkeypatch.setattr(pipeline_module, "FETCHERS", {ATSType.GREENHOUSE: lambda: FakeFetcher([])})
+    monkeypatch.setattr(
+        pipeline_module, "load_sources",
+        lambda: {"sources": [{"ats": "greenhouse", "name": "GitLab", "keywords": []}]},
+    )
+    settings = Settings(rate_limit_seconds=0)
+
+    pipeline_module.run_discovery(session, settings)
+
+    session.refresh(job)
+    assert job.state == state
+
+
+def test_run_discovery_does_not_expire_still_live_job_filtered_out_this_run(session, monkeypatch):
+    # A job that's still genuinely listed by the source but no longer
+    # passes this run's keyword filter must not be confused with an
+    # actually-removed posting.
+    pipeline_module.reset_backoff()
+    job = _seed_existing_job(session)
+    still_listed_but_filtered = _raw_job("1", title="Totally Unrelated Role")
+    monkeypatch.setattr(
+        pipeline_module, "FETCHERS", {ATSType.GREENHOUSE: lambda: FakeFetcher([still_listed_but_filtered])}
+    )
+    monkeypatch.setattr(
+        pipeline_module, "load_sources",
+        lambda: {"sources": [{"ats": "greenhouse", "name": "GitLab", "keywords": ["support"]}]},
+    )
+    settings = Settings(rate_limit_seconds=0)
+
+    pipeline_module.run_discovery(session, settings)
+
+    session.refresh(job)
+    assert job.state == JobState.PENDING_APPROVAL  # unchanged, not expired
+
+
+def test_run_discovery_failed_fetch_expires_nothing(session, monkeypatch):
+    pipeline_module.reset_backoff()
+    job = _seed_existing_job(session, company="BrokenCo")
+    monkeypatch.setattr(pipeline_module, "FETCHERS", {ATSType.GREENHOUSE: lambda: FailingFetcher()})
+    monkeypatch.setattr(
+        pipeline_module, "load_sources",
+        lambda: {"sources": [{"ats": "greenhouse", "name": "BrokenCo", "keywords": []}]},
+    )
+    settings = Settings(rate_limit_seconds=0)
+
+    pipeline_module.run_discovery(session, settings)
+
+    session.refresh(job)
+    assert job.state == JobState.PENDING_APPROVAL
+    pipeline_module.reset_backoff()
+
+
+def test_run_discovery_truncated_workday_fetch_expires_nothing(session, monkeypatch):
+    pipeline_module.reset_backoff()
+    job = _seed_existing_job(session, company="Wellstar", ats_type=ATSType.WORKDAY,
+                              url="https://wellstar.wd1.myworkdayjobs.com/wellstarcareers/job/x")
+
+    class TruncatedFetcher:
+        def __init__(self):
+            self.truncated = True
+            self.listed_paths = set()  # would otherwise look like "nothing listed"
+
+        def fetch_jobs(self, source_cfg):
+            return []
+
+    monkeypatch.setattr(pipeline_module, "FETCHERS", {ATSType.WORKDAY: lambda: TruncatedFetcher()})
+    monkeypatch.setattr(
+        pipeline_module, "load_sources",
+        lambda: {
+            "sources": [
+                {
+                    "ats": "workday", "name": "Wellstar", "keywords": [],
+                    "board_token": "https://wellstar.wd1.myworkdayjobs.com/wellstarcareers",
+                }
+            ]
+        },
+    )
+    settings = Settings(rate_limit_seconds=0)
+
+    pipeline_module.run_discovery(session, settings)
+
+    session.refresh(job)
+    assert job.state == JobState.PENDING_APPROVAL
+
+
+_WORKDAY_BOARD_TOKEN = "https://wellstar.wd1.myworkdayjobs.com/wellstarcareers"
+_WORKDAY_HOST = "wellstar.wd1.myworkdayjobs.com"
+
+
+class _FakeWorkdayFetcher:
+    def __init__(self, listed_paths: set[str], truncated: bool = False):
+        self.listed_paths = listed_paths
+        self.truncated = truncated
+
+    def fetch_jobs(self, source_cfg):
+        return []  # irrelevant for Workday's own diffing path
+
+
+def test_run_discovery_expires_workday_job_whose_suffix_is_gone(session, monkeypatch):
+    pipeline_module.reset_backoff()
+    job = _seed_existing_job(
+        session, company="Wellstar", ats_type=ATSType.WORKDAY,
+        url=f"https://{_WORKDAY_HOST}/wellstarcareers/job/Marietta-GA/IT-Support-Technician_JR-1001",
+        external_id="JR-1001",
+    )
+    monkeypatch.setattr(
+        pipeline_module, "FETCHERS",
+        {ATSType.WORKDAY: lambda: _FakeWorkdayFetcher(listed_paths=set())},
+    )
+    monkeypatch.setattr(
+        pipeline_module, "load_sources",
+        lambda: {"sources": [{"ats": "workday", "name": "Wellstar", "keywords": [], "board_token": _WORKDAY_BOARD_TOKEN}]},
+    )
+    settings = Settings(rate_limit_seconds=0)
+
+    pipeline_module.run_discovery(session, settings)
+
+    session.refresh(job)
+    assert job.state == JobState.EXPIRED
+
+
+def test_run_discovery_workday_matches_by_suffix_despite_different_slug(session, monkeypatch):
+    # The real mismatch: externalUrl's path (what's stored on Job.url)
+    # uses a different human-readable slug than the list endpoint's
+    # externalPath, but both share the same trailing req-id suffix.
+    pipeline_module.reset_backoff()
+    job = _seed_existing_job(
+        session, company="Wellstar", ats_type=ATSType.WORKDAY,
+        url=f"https://{_WORKDAY_HOST}/wellstarcareers/job/Marietta-GA/IT-Support-Technician_JR-1001",
+        external_id="JR-1001",
+    )
+    monkeypatch.setattr(
+        pipeline_module, "FETCHERS",
+        {ATSType.WORKDAY: lambda: _FakeWorkdayFetcher(listed_paths={"/job/Marietta-GA/IT-Support_JR-1001"})},
+    )
+    monkeypatch.setattr(
+        pipeline_module, "load_sources",
+        lambda: {"sources": [{"ats": "workday", "name": "Wellstar", "keywords": [], "board_token": _WORKDAY_BOARD_TOKEN}]},
+    )
+    settings = Settings(rate_limit_seconds=0)
+
+    pipeline_module.run_discovery(session, settings)
+
+    session.refresh(job)
+    assert job.state == JobState.PENDING_APPROVAL  # still live, matched by suffix
+
+
+def test_run_discovery_workday_job_with_no_parsable_suffix_never_expires(session, monkeypatch):
+    pipeline_module.reset_backoff()
+    job = _seed_existing_job(
+        session, company="Wellstar", ats_type=ATSType.WORKDAY,
+        url=f"https://{_WORKDAY_HOST}/wellstarcareers/job/NoUnderscoreHere",
+        external_id="JR-1001",
+    )
+    monkeypatch.setattr(
+        pipeline_module, "FETCHERS",
+        {ATSType.WORKDAY: lambda: _FakeWorkdayFetcher(listed_paths=set())},
+    )
+    monkeypatch.setattr(
+        pipeline_module, "load_sources",
+        lambda: {"sources": [{"ats": "workday", "name": "Wellstar", "keywords": [], "board_token": _WORKDAY_BOARD_TOKEN}]},
+    )
+    settings = Settings(rate_limit_seconds=0)
+
+    pipeline_module.run_discovery(session, settings)
+
+    session.refresh(job)
+    assert job.state == JobState.PENDING_APPROVAL  # can't tell -- never guess
+
+
+def test_run_discovery_safety_brake_skips_expiring_and_logs_event(session, monkeypatch):
+    pipeline_module.reset_backoff()
+    jobs = [
+        _seed_existing_job(session, url=f"https://boards.greenhouse.io/gitlab/jobs/{i}", external_id=str(i))
+        for i in range(1, 5)
+    ]
+    # All 4 expirable candidates vanish from the fetch -- well above both
+    # the min-count and the fraction threshold.
+    monkeypatch.setattr(pipeline_module, "FETCHERS", {ATSType.GREENHOUSE: lambda: FakeFetcher([])})
+    monkeypatch.setattr(
+        pipeline_module, "load_sources",
+        lambda: {"sources": [{"ats": "greenhouse", "name": "GitLab", "keywords": []}]},
+    )
+    settings = Settings(rate_limit_seconds=0)
+
+    pipeline_module.run_discovery(session, settings)
+
+    for job in jobs:
+        session.refresh(job)
+        assert job.state == JobState.PENDING_APPROVAL  # brake tripped, nothing expired
+    events = pipeline_module.get_safety_brake_events()
+    assert len(events) == 1
+    assert "GitLab" in events[0]
+    assert "4/4" in events[0]
+
+
+def test_run_discovery_below_brake_threshold_expires_normally(session, monkeypatch):
+    pipeline_module.reset_backoff()
+    # 5 candidates, only 1 missing -- 20%, well under the 50% default
+    # threshold, so this should expire normally despite being a small
+    # absolute count below min_count... actually min_count is 3, so make
+    # it large enough to be meaningfully below the fraction threshold.
+    jobs = [
+        _seed_existing_job(session, url=f"https://boards.greenhouse.io/gitlab/jobs/{i}", external_id=str(i))
+        for i in range(1, 6)
+    ]
+    still_live = [_raw_job(str(i)) for i in range(2, 6)]  # "1" is missing, 2-5 still present
+    monkeypatch.setattr(pipeline_module, "FETCHERS", {ATSType.GREENHOUSE: lambda: FakeFetcher(still_live)})
+    monkeypatch.setattr(
+        pipeline_module, "load_sources",
+        lambda: {"sources": [{"ats": "greenhouse", "name": "GitLab", "keywords": ["support"]}]},
+    )
+    settings = Settings(rate_limit_seconds=0)
+
+    pipeline_module.run_discovery(session, settings)
+
+    session.refresh(jobs[0])
+    assert jobs[0].state == JobState.EXPIRED
+    for job in jobs[1:]:
+        session.refresh(job)
+        assert job.state == JobState.PENDING_APPROVAL
+    assert pipeline_module.get_safety_brake_events() == []

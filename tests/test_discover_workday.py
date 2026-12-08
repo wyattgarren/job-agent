@@ -412,3 +412,74 @@ def test_safety_cap_hit_logs_warning_and_stops_paging(caplog):
     assert len(transport.list_calls) == 75  # MAX_POSTINGS=1500 / LIST_PAGE_SIZE=20
     assert len(raw_jobs) == 1500
     assert any("MAX_POSTINGS" in r.message for r in caplog.records)
+    assert fetcher.truncated is True
+
+
+def test_truncated_is_false_on_a_normal_fetch():
+    page = {
+        "total": 1,
+        "jobPostings": [_listing("IT Support Technician", "/job/Marietta-GA/IT-Support_JR-1001", "Marietta, GA")],
+    }
+    transport = RecordingTransport(
+        [page], {"/job/Marietta-GA/IT-Support_JR-1001": _detail_fixture("workday_detail_it_support.json")}
+    )
+    fetcher = WorkdayFetcher(client=_client(transport), location_filter=DEFAULT_LOCATION_FILTER)
+
+    fetcher.fetch_jobs({"board_token": BASE_URL, "name": "Wellstar", "keywords": KEYWORDS})
+
+    assert fetcher.truncated is False
+
+
+def test_listed_paths_includes_postings_filtered_out_by_title_or_location():
+    # listed_paths is recorded in _list_postings, before fetch_jobs()'s
+    # own title/location pre-filtering -- it must include a posting that
+    # never even got a detail call.
+    page = {
+        "total": 2,
+        "jobPostings": [
+            _listing("IT Support Technician", "/job/x/IT-Support_JR-1001", "Marietta, GA"),
+            _listing("Security Guard", "/job/x/Security-Guard_JR-2002", "Marietta, GA"),  # filtered by title
+        ],
+    }
+    transport = RecordingTransport(
+        [page], {"/job/x/IT-Support_JR-1001": _detail_fixture("workday_detail_it_support.json")}
+    )
+    fetcher = WorkdayFetcher(client=_client(transport), location_filter=DEFAULT_LOCATION_FILTER)
+
+    raw_jobs = fetcher.fetch_jobs({"board_token": BASE_URL, "name": "Wellstar", "keywords": KEYWORDS})
+
+    assert len(raw_jobs) == 1  # only the IT role passed the title filter
+    assert fetcher.listed_paths == {"/job/x/IT-Support_JR-1001", "/job/x/Security-Guard_JR-2002"}
+
+
+class TestWorkdayPathSuffix:
+    def test_extracts_trailing_underscore_suffix_lowercased(self):
+        from job_agent.discover.workday import workday_path_suffix
+
+        assert workday_path_suffix("/job/Marietta-GA/IT-Support_JR-1001") == "jr-1001"
+
+    def test_externalpath_and_externalurl_share_the_same_suffix_despite_different_slug(self):
+        # The exact real-world mismatch this function exists to bridge --
+        # verified in tests/fixtures/workday_detail_it_support.json.
+        from job_agent.discover.workday import workday_path_suffix
+
+        external_path = "/job/Marietta-GA/IT-Support_JR-1001"
+        external_url_path = "/job/Marietta-GA/IT-Support-Technician_JR-1001"
+        assert workday_path_suffix(external_path) == workday_path_suffix(external_url_path)
+
+    def test_case_insensitive(self):
+        from job_agent.discover.workday import workday_path_suffix
+
+        assert workday_path_suffix("/job/x/IT-Support_JR-1001") == workday_path_suffix("/job/x/IT-Support_jr-1001")
+
+    def test_non_jr_id_formats_still_work_since_nothing_is_hardcoded(self):
+        from job_agent.discover.workday import workday_path_suffix
+
+        assert workday_path_suffix("/job/x/Role-Name_R-99887766") == "r-99887766"
+        assert workday_path_suffix("/job/x/Role-Name_REQ12345") == "req12345"
+
+    def test_returns_none_when_last_segment_has_no_underscore(self):
+        from job_agent.discover.workday import workday_path_suffix
+
+        assert workday_path_suffix("/job/x/NoUnderscoreHere") is None
+        assert workday_path_suffix("/job/x/") is None

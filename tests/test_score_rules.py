@@ -249,3 +249,22 @@ def test_cap_does_nothing_when_under_cap(session):
     demoted = enforce_company_caps(session, settings)
 
     assert demoted == []
+
+
+def test_cap_never_counts_expired_jobs(session):
+    # EXPIRED isn't in _CAP_COUNTED_STATES -- an expired job for a company
+    # already at its cap must never occupy a slot, the same way a
+    # REJECTED/NEEDS_HUMAN/FAILED job already doesn't.
+    settings = Settings(application_cap={"max_per_company": 2, "window_days": 30})
+    expired = _make_scored_job(session, "Echo", score=99, state=JobState.EXPIRED)
+    scored_1 = _make_scored_job(session, "Echo", score=80)
+    scored_2 = _make_scored_job(session, "Echo", score=70)
+
+    demoted = enforce_company_caps(session, settings)
+
+    demoted_ids = {j.id for j in demoted}
+    assert expired.id not in demoted_ids
+    assert scored_1.id not in demoted_ids  # both still fit under the cap of 2
+    assert scored_2.id not in demoted_ids
+    session.refresh(expired)
+    assert expired.state == JobState.EXPIRED  # untouched

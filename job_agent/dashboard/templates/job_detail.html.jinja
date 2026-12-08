@@ -20,6 +20,12 @@
 <p>{{ job.score_reason }}</p>
 <p>Status: <strong>{{ job.state.value }}</strong></p>
 
+{% if job.state.value not in ("APPLIED", "EXPIRED") %}
+<form method="post" action="/jobs/{{ job.id }}/mark_expired" style="display:inline;">
+  <button type="submit">Mark expired</button>
+</form>
+{% endif %}
+
 {% if job.state.value == "PENDING_APPROVAL" %}
 <div class="actions">
   <form method="post" action="/jobs/{{ job.id }}/approve">
@@ -48,6 +54,8 @@
 {% else %}
 <p>Applied manually{% if last_transition_at %} at {{ last_transition_at.strftime('%b %d, %Y %I:%M %p UTC') }}{% endif %}.</p>
 {% endif %}
+{% elif job.state.value == "EXPIRED" %}
+<p class="empty-state">This posting is no longer available: {{ last_transition_reason }}</p>
 {% endif %}
 
 {% if validator_report and not validator_report.passed %}

@@ -107,6 +107,21 @@ def _make_job(session) -> Job:
     return job
 
 
+def test_prefill_job_short_circuits_when_posting_confirmed_dead(session, monkeypatch, tmp_path):
+    job = _make_job(session)
+    monkeypatch.setattr(runner_module, "expire_if_dead", lambda session, settings, j: True)
+    monkeypatch.setattr(
+        runner_module, "sync_playwright",
+        lambda: (_ for _ in ()).throw(AssertionError("must not open a browser for a dead posting")),
+    )
+    settings = Settings()
+    settings.paths.output_dir = str(tmp_path)
+
+    result = runner_module.prefill_job(session, settings, job, headless=True)
+
+    assert result is job
+
+
 def test_prefill_job_detects_captcha_and_moves_to_needs_human(session, monkeypatch, tmp_path):
     job = _make_job(session)
     page = FakePage(blocked=True)
@@ -274,6 +289,21 @@ def _make_approved_job(session, screening_questions=None) -> Job:
     session.add(application)
     session.commit()
     return job
+
+
+def test_submit_job_short_circuits_when_posting_confirmed_dead(session, monkeypatch, tmp_path):
+    job = _make_approved_job(session)
+    monkeypatch.setattr(runner_module, "expire_if_dead", lambda session, settings, j: True)
+    monkeypatch.setattr(
+        runner_module, "sync_playwright",
+        lambda: (_ for _ in ()).throw(AssertionError("must not open a browser for a dead posting")),
+    )
+    settings = Settings()
+    settings.paths.output_dir = str(tmp_path)
+
+    result = runner_module.submit_job(session, settings, job)
+
+    assert result is job
 
 
 def test_submit_job_rejects_non_approved_job(session, monkeypatch, tmp_path):

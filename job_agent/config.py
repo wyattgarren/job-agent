@@ -86,6 +86,17 @@ class ApplicationCapSettings(BaseModel):
     window_days: int = 30
 
 
+class ExpirySettings(BaseModel):
+    # Safety brake on discovery-time expiration: if a single source's
+    # fetch would expire at least `safety_brake_min_count` jobs AND more
+    # than `safety_brake_fraction` of that source's currently-expirable
+    # jobs, expire none of them for that source this run -- almost
+    # certainly a source outage or a bad filter change, not a real mass
+    # posting-removal event.
+    safety_brake_fraction: float = 0.5
+    safety_brake_min_count: int = 3
+
+
 class HeldSessionSettings(BaseModel):
     # How many NEEDS_HUMAN browser sessions (held open for you to finish
     # by hand) can be open at once -- opening one more than this closes
@@ -108,6 +119,7 @@ class Settings(BaseSettings):
     hard_blockers: HardBlockerSettings = HardBlockerSettings()
     application_cap: ApplicationCapSettings = ApplicationCapSettings()
     held_sessions: HeldSessionSettings = HeldSessionSettings()
+    expiry: ExpirySettings = ExpirySettings()
 
     ntfy_topic: str | None = None
 

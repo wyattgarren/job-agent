@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import job_agent.discover.pipeline as pipeline_module
 from job_agent.models import ATSType, Job, JobState
 from job_agent.runner.summary import build_summary, compute_counts
 
@@ -42,9 +43,26 @@ def test_build_summary_matches_expected_phrasing(session):
 
     text, counts = build_summary(session)
 
-    assert text == "1 ready for approval, 2 need you, 1 failed."
+    assert text == "1 ready for approval, 2 need you, 1 failed, 0 expired."
 
 
 def test_build_summary_zero_counts(session):
     text, counts = build_summary(session)
-    assert text == "0 ready for approval, 0 need you, 0 failed."
+    assert text == "0 ready for approval, 0 need you, 0 failed, 0 expired."
+
+
+def test_compute_counts_tallies_expired(session):
+    session.add(_job("u1", JobState.EXPIRED))
+    session.add(_job("u2", JobState.EXPIRED))
+    session.commit()
+
+    counts = compute_counts(session)
+    assert counts["expired"] == 2
+
+
+def test_build_summary_includes_pending_safety_brake_events(session, monkeypatch):
+    monkeypatch.setattr(
+        pipeline_module, "_safety_brake_events", ["Acme: safety brake tripped -- would expire 4/5"]
+    )
+    text, _counts = build_summary(session)
+    assert "Acme: safety brake tripped" in text

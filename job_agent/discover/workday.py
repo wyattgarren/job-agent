@@ -42,6 +42,27 @@ def _parse_workday_base_url(url: str) -> tuple[str, str, str]:
     return host, site, cxs_base
 
 
+def workday_path_suffix(path: str) -> str | None:
+    """The text after the LAST underscore in a Workday posting path's
+    final segment, lowercased -- e.g. "/job/Marietta-GA/IT-Support_JR-1001"
+    -> "jr-1001". Not hardcoded to "JR-": different Workday tenants use
+    different req-id formats, but every one seen in this project's real
+    and test fixtures keeps that id as the trailing `_<id>` suffix on the
+    last path segment, even when the human-readable slug before it
+    differs between the list endpoint's externalPath and the detail
+    endpoint's externalUrl (verified in tests/fixtures/
+    workday_detail_it_support.json: externalPath ".../IT-Support_JR-1001"
+    vs externalUrl ".../IT-Support-Technician_JR-1001" -- same suffix,
+    different slug). Returns None if the last segment has no underscore
+    at all -- callers must treat that as "can't tell", not as a
+    mismatch.
+    """
+    last_segment = path.rstrip("/").rsplit("/", 1)[-1]
+    if "_" not in last_segment:
+        return None
+    return last_segment.rsplit("_", 1)[-1].lower()
+
+
 def _title_matches_keywords(title: str, keywords: list[str]) -> bool:
     """Whole-word match, not substring -- a bare "IT" keyword must not
     match "Unit" or "Security". Workday's own searchText is fuzzy/
@@ -123,6 +144,19 @@ class WorkdayFetcher(SourceFetcher):
         # breaking the shared SourceFetcher interface, so this is read
         # from global settings by default instead of being passed in.
         self._location_filter = location_filter or get_settings().filters.location
+        # Set by _list_postings -- True if the board has >= MAX_POSTINGS
+        # postings and paging stopped early. A truncated fetch must never
+        # be treated as "the complete current listing" (e.g. for
+        # discovery-time expiration), since postings beyond the cap are
+        # still live but simply weren't seen this run.
+        self.truncated = False
+        # Every externalPath seen on the list endpoint, *before* the
+        # title/location pre-filtering that fetch_jobs() does below --
+        # unlike Greenhouse/Lever, fetch_jobs()'s own return value here is
+        # already filtered, so it can't be used as "everything currently
+        # listed" for expiration-diffing. This is the actual unfiltered
+        # signal.
+        self.listed_paths: set[str] = set()
 
     def fetch_jobs(self, source_cfg: dict) -> list[RawJob]:
         base_url = source_cfg["board_token"]
@@ -222,6 +256,7 @@ class WorkdayFetcher(SourceFetcher):
             if not page:
                 break
             postings.extend(page)
+            self.listed_paths.update(p["externalPath"] for p in page if p.get("externalPath"))
             if total is None:
                 # Workday only populates "total" on the first page --
                 # verified live: every later page returns total=0 even
@@ -234,6 +269,7 @@ class WorkdayFetcher(SourceFetcher):
                 break
             time.sleep(_PAGE_PAUSE_SECONDS)
         else:
+            self.truncated = True
             logger.warning(
                 "Workday board %s has more than MAX_POSTINGS=%d postings; stopped paging early "
                 "(default order is newest-first, so the newest postings are still kept)",

@@ -18,6 +18,7 @@ class JobState(str, Enum):
     REJECTED = "REJECTED"
     NEEDS_HUMAN = "NEEDS_HUMAN"
     FAILED = "FAILED"
+    EXPIRED = "EXPIRED"
 
 
 class ATSType(str, Enum):

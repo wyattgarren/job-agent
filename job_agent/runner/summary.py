@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from sqlmodel import Session, select
 
+from job_agent.discover.pipeline import get_safety_brake_events
 from job_agent.models import Job, JobState
 
 
@@ -15,6 +16,7 @@ def compute_counts(session: Session) -> dict:
         "needs_human": count(JobState.NEEDS_HUMAN),
         "failed": count(JobState.FAILED),
         "applied": count(JobState.APPLIED),
+        "expired": count(JobState.EXPIRED),
     }
 
 
@@ -23,6 +25,10 @@ def build_summary(session: Session) -> tuple[str, dict]:
     text = (
         f"{counts['pending_approval']} ready for approval, "
         f"{counts['needs_human']} need you, "
-        f"{counts['failed']} failed."
+        f"{counts['failed']} failed, "
+        f"{counts['expired']} expired."
     )
+    brake_events = get_safety_brake_events()
+    if brake_events:
+        text += " " + " ".join(brake_events)
     return text, counts

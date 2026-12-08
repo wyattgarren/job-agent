@@ -14,6 +14,7 @@ from job_agent.apply.runner import FORM_FILLERS, submit_job
 from job_agent.config import Settings
 from job_agent.dashboard.deps import session_dependency, settings_dependency
 from job_agent.db import get_session
+from job_agent.discover.liveness import expire_if_dead
 from job_agent.models import Application, Job, JobState, StateTransition
 from job_agent.resume import load_master_resume
 from job_agent.tailor.render_pdf import render_cover_letter_pdf, render_resume_pdf
@@ -91,6 +92,10 @@ def resume_form(
         raise HTTPException(
             status_code=409, detail=f"cannot resume form from state {job.state.value}"
         )
+
+    if expire_if_dead(session, settings, job):
+        return RedirectResponse(url=f"/jobs/{job_id}", status_code=303)
+
     application = _latest_application(session, job_id)
     if application is None:
         raise HTTPException(status_code=400, detail="No application to resume")
@@ -120,6 +125,21 @@ def resume_form(
         timeout_seconds=settings.held_sessions.idle_timeout_minutes * 60,
         max_concurrent=settings.held_sessions.max_concurrent,
     )
+    return RedirectResponse(url=f"/jobs/{job_id}", status_code=303)
+
+
+@router.post("/jobs/{job_id}/mark_expired")
+def mark_expired(
+    job_id: int,
+    session: Session = Depends(session_dependency),
+    settings: Settings = Depends(settings_dependency),
+):
+    job = _get_job_or_404(session, job_id)
+    if job.state in (JobState.APPLIED, JobState.EXPIRED):
+        raise HTTPException(
+            status_code=409, detail=f"cannot mark expired from state {job.state.value}"
+        )
+    _transition(session, job, JobState.EXPIRED, "marked expired manually via dashboard", settings)
     return RedirectResponse(url=f"/jobs/{job_id}", status_code=303)
 
 

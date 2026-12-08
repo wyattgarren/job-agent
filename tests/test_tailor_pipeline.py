@@ -71,6 +71,26 @@ def _make_job(session) -> Job:
     return job
 
 
+def test_tailor_job_short_circuits_when_posting_confirmed_dead(session, monkeypatch, tmp_path):
+    # expire_if_dead's own transition-to-EXPIRED behavior is covered in
+    # tests/test_discover_liveness.py -- this only checks that tailor_job
+    # respects its return value and never spends an LLM call once it's
+    # confirmed gone.
+    job = _make_job(session)
+    monkeypatch.setattr(pipeline_module, "expire_if_dead", lambda session, settings, j: True)
+
+    called = {"llm": False}
+    monkeypatch.setattr(pipeline_module, "get_llm_client", lambda settings: called.update(llm=True))
+
+    settings = Settings()
+    settings.paths.output_dir = str(tmp_path)
+
+    result = pipeline_module.tailor_job(session, settings, job)
+
+    assert result is job
+    assert called["llm"] is False
+
+
 def test_tailor_job_success_writes_pdfs_and_moves_to_tailored(session, monkeypatch, tmp_path):
     job = _make_job(session)
     from job_agent.tailor.validator import validate_tailored_content

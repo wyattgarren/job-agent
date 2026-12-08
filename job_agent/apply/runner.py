@@ -16,6 +16,7 @@ from job_agent.apply.hold_open import open_and_hold
 from job_agent.apply.lever_form import LeverFormFiller
 from job_agent.config import Settings
 from job_agent.db import get_session
+from job_agent.discover.liveness import expire_if_dead
 from job_agent.llm import get_llm_client
 from job_agent.models import Application, ATSType, Job, JobState, StandardAnswer
 from job_agent.resume import load_master_resume
@@ -74,6 +75,9 @@ def _hold_open_for_job(
 
 
 def prefill_job(session: Session, settings: Settings, job: Job, headless: bool = True) -> Job:
+    if expire_if_dead(session, settings, job):
+        return job
+
     application = _latest_application(session, job.id)
     if application is None:
         _transition(session, job, JobState.NEEDS_HUMAN, "no tailored application to prefill", settings)
@@ -164,6 +168,9 @@ def _unanswered_required_questions(application: Application) -> list[dict]:
 def submit_job(session: Session, settings: Settings, job: Job) -> Job:
     if job.state != JobState.APPROVED:
         _transition(session, job, JobState.NEEDS_HUMAN, f"cannot submit job in state {job.state}", settings)
+        return job
+
+    if expire_if_dead(session, settings, job):
         return job
 
     application = _latest_application(session, job.id)

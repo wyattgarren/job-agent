@@ -129,7 +129,7 @@ def test_run_for_duration_runs_at_least_one_cycle_and_builds_summary(session, mo
 
     assert isinstance(run_log, RunLog)
     assert run_log.ended_at is not None
-    assert run_log.summary_text.endswith("failed.")
+    assert run_log.summary_text.endswith("expired.")
     assert notified["text"] == run_log.summary_text
     assert len(cycle_calls) >= 1
 

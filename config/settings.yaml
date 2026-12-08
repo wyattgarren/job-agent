@@ -36,6 +36,16 @@ held_sessions:
   # closes itself (saving whatever was typed first).
   idle_timeout_minutes: 30.0
 
+# Safety brake on discovery-time expiration (see discover/pipeline.py) -- if
+# a source's fetch would expire at least safety_brake_min_count jobs AND
+# more than safety_brake_fraction of that source's currently-expirable
+# jobs, expire none of them for that source this run and log a warning
+# instead. Almost certainly a source outage or bad filter change, not a
+# real mass posting-removal event.
+expiry:
+  safety_brake_fraction: 0.5
+  safety_brake_min_count: 3
+
 # llm.model: null means "let the claude CLI use its own default model".
 # Set to a specific alias (e.g. "sonnet") to pin it.
 llm:
