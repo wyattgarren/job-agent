@@ -82,6 +82,7 @@ def _seed_job(
     score: int = 80,
     fit_tier: FitTier | None = None,
     fit_gap_note: str | None = None,
+    location_verified: bool = True,
 ) -> int:
     with get_session(db_path) as session:
         job = Job(
@@ -95,6 +96,7 @@ def _seed_job(
             score_reason="Good fit.",
             fit_tier=fit_tier,
             fit_gap_note=fit_gap_note,
+            location_verified=location_verified,
         )
         session.add(job)
         session.commit()
@@ -199,6 +201,36 @@ def test_queue_shows_stretch_badge(client):
 
     assert response.status_code == 200
     assert "STRETCH" in response.text
+
+
+def test_queue_shows_location_unverified_badge(client):
+    test_client, db_path = client
+    _seed_job(db_path, location_verified=False)
+
+    response = test_client.get("/queue")
+
+    assert response.status_code == 200
+    assert "LOCATION UNVERIFIED" in response.text
+
+
+def test_queue_omits_location_unverified_badge_when_verified(client):
+    test_client, db_path = client
+    _seed_job(db_path, location_verified=True)
+
+    response = test_client.get("/queue")
+
+    assert response.status_code == 200
+    assert "LOCATION UNVERIFIED" not in response.text
+
+
+def test_job_detail_shows_location_unverified_badge(client):
+    test_client, db_path = client
+    job_id = _seed_job(db_path, location_verified=False)
+
+    response = test_client.get(f"/jobs/{job_id}")
+
+    assert response.status_code == 200
+    assert "LOCATION UNVERIFIED" in response.text
 
 
 def test_queue_omits_stretch_badge_for_good_fit(client):

@@ -126,6 +126,28 @@ sources:
     apply_mode: manual
     manual_apply_reason: "Workday requires an account"
     keywords: *it_keywords
+    # Wellstar's locationsText is mostly facility names, not cities --
+    # verified live. Safe aliases map a known facility to a city already
+    # in filters.location.georgia_cities; location_rejects are facility
+    # names confirmed to be outside the configured areas (Augusta,
+    # LaGrange) -- rejected outright, never tagged location_verified=false.
+    location_aliases:
+      "kennestone": "Marietta, GA"
+      "1800 parkway place": "Marietta, GA"
+      "55 whitcher street": "Marietta, GA"
+      "cobb hospital": "Marietta, GA"
+      "east cobb": "Marietta, GA"
+      "north fulton": "Roswell, GA"
+      "douglas hospital": "Douglasville, GA"
+      "paulding": "Hiram, GA"
+      "spalding": "Griffin, GA"
+    location_rejects:
+      - "AU Medical"
+      - "Wellstar MCG Health"
+      - "Columbia County"
+      - "Wellstar West Georgia Medical Center"
+      - "WellStar Medical Group - LaGrange"
+      - "WellStar Medical Group-LaGrange"
 
   - name: "Mercer University"
     ats: workday

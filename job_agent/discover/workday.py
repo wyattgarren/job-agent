@@ -9,7 +9,7 @@ import httpx
 
 from job_agent.config import LocationFilterSettings, get_settings
 from job_agent.discover.base import RawJob, SourceFetcher
-from job_agent.discover.filters import matches_location
+from job_agent.discover.filters import _mentions_other_state, matches_location
 from job_agent.discover.greenhouse import USER_AGENT, strip_html
 from job_agent.models import ATSType
 
@@ -74,6 +74,43 @@ def _location_job_stub(location_text: str | None) -> RawJob:
     )
 
 
+def _apply_location_alias(location_text: str, aliases: dict[str, str]) -> str:
+    """Substring, case-insensitive. Returns the mapped city, or the
+    original text unchanged if no alias matches."""
+    if not location_text:
+        return location_text
+    lowered = location_text.lower()
+    for substring, city in aliases.items():
+        if substring.lower() in lowered:
+            return city
+    return location_text
+
+
+def _resolve_location(
+    location_text: str, location_filter: LocationFilterSettings, aliases: dict[str, str], rejects: list[str]
+) -> tuple[bool, bool]:
+    """Returns (keep, location_verified).
+
+    - A known, explicitly out-of-area facility name (location_rejects)
+      is dropped outright -- never tagged unverified.
+    - Otherwise resolve through location_aliases, then the normal
+      matches_location check -- pass means keep, verified.
+    - Otherwise, if the (alias-resolved) text names an explicit *other*
+      state, drop (confidently a different place, not ambiguous).
+    - Otherwise keep anyway, unverified -- a genuinely unresolvable
+      facility name/blank should be visible, not silently dropped or
+      silently trusted."""
+    lowered = (location_text or "").lower()
+    if any(substr.lower() in lowered for substr in rejects):
+        return False, False
+    resolved = _apply_location_alias(location_text, aliases)
+    if matches_location(_location_job_stub(resolved), location_filter):
+        return True, True
+    if _mentions_other_state(resolved.lower()):
+        return False, False
+    return True, False
+
+
 class WorkdayFetcher(SourceFetcher):
     def __init__(
         self,
@@ -91,30 +128,34 @@ class WorkdayFetcher(SourceFetcher):
         base_url = source_cfg["board_token"]
         company = source_cfg.get("name", base_url)
         keywords = source_cfg.get("keywords", [])
+        aliases = source_cfg.get("location_aliases", {})
+        rejects = source_cfg.get("location_rejects", [])
         host, site, cxs_base = _parse_workday_base_url(base_url)
 
-        listings = self._list_postings(cxs_base)
-
-        candidates: list[dict] = []
-        for posting in listings:
+        # bool | None: None means "multi-location placeholder, can't
+        # decide until the detail call resolves a real location text".
+        candidates: list[tuple[dict, bool | None]] = []
+        for posting in self._list_postings(cxs_base):
             if not _title_matches_keywords(posting["title"], keywords):
                 continue
             locations_text = posting.get("locationsText", "")
             if _is_location_placeholder(locations_text):
-                candidates.append(posting)
+                candidates.append((posting, None))
                 continue
-            if matches_location(_location_job_stub(locations_text), self._location_filter):
-                candidates.append(posting)
+            keep, verified = _resolve_location(locations_text, self._location_filter, aliases, rejects)
+            if keep:
+                candidates.append((posting, verified))
 
         raw_jobs: list[RawJob] = []
-        for posting in candidates:
+        for posting, verified in candidates:
             detail = self._fetch_detail(cxs_base, posting["externalPath"])
             if detail is None:
                 continue
             info = detail.get("jobPostingInfo", {})
             location_text = info.get("location") or posting.get("locationsText")
-            if _is_location_placeholder(posting.get("locationsText", "")):
-                if not matches_location(_location_job_stub(location_text), self._location_filter):
+            if verified is None:
+                keep, verified = _resolve_location(location_text, self._location_filter, aliases, rejects)
+                if not keep:
                     continue
             raw_jobs.append(
                 RawJob(
@@ -126,6 +167,7 @@ class WorkdayFetcher(SourceFetcher):
                     location=location_text,
                     remote=_is_remote_text(location_text or ""),
                     description_raw=strip_html(info.get("jobDescription", "")),
+                    location_verified=verified,
                 )
             )
             time.sleep(_DETAIL_PAUSE_SECONDS)
@@ -142,6 +184,7 @@ class WorkdayFetcher(SourceFetcher):
         base_url = source_cfg["board_token"]
         company = source_cfg.get("name", base_url)
         keywords = source_cfg.get("keywords", [])
+        aliases = source_cfg.get("location_aliases", {})
         host, _site, cxs_base = _parse_workday_base_url(base_url)
 
         candidates: list[dict] = []
@@ -152,9 +195,10 @@ class WorkdayFetcher(SourceFetcher):
             if _is_location_placeholder(locations_text):
                 location_display = "multi-location"
             else:
-                if not matches_location(_location_job_stub(locations_text), self._location_filter):
+                resolved = _apply_location_alias(locations_text, aliases)
+                if not matches_location(_location_job_stub(resolved), self._location_filter):
                     continue
-                location_display = locations_text
+                location_display = resolved
             candidates.append(
                 {
                     "title": posting["title"],

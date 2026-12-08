@@ -23,6 +23,9 @@ venv/
 *.db
 *.db-journal
 
+# Local DB backups made before schema migrations
+backups/
+
 # Generated per-job artifacts
 output/
 

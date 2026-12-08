@@ -18,6 +18,7 @@ class RawJob:
     description_raw: str
     apply_mode: ApplyMode = ApplyMode.AUTOMATED
     manual_apply_reason: str | None = None
+    location_verified: bool = True
 
 
 class SourceFetcher(ABC):

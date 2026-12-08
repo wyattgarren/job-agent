@@ -177,6 +177,90 @@ def test_location_placeholder_dropped_when_detail_location_out_of_area():
     assert raw_jobs == []
 
 
+def test_location_alias_resolves_facility_name_to_verified_city():
+    page = {
+        "total": 1,
+        "jobPostings": [
+            _listing("IT Support Technician", "/job/x/IT-Support_JR-1", "Kennestone Hospital")
+        ],
+    }
+    detail = _detail_fixture("workday_detail_it_support.json")
+    transport = RecordingTransport([page], {"/job/x/IT-Support_JR-1": detail})
+    fetcher = WorkdayFetcher(client=_client(transport), location_filter=DEFAULT_LOCATION_FILTER)
+
+    raw_jobs = fetcher.fetch_jobs(
+        {
+            "board_token": BASE_URL,
+            "name": "Wellstar",
+            "keywords": KEYWORDS,
+            "location_aliases": {"kennestone": "Marietta, GA"},
+        }
+    )
+
+    assert len(raw_jobs) == 1
+    assert raw_jobs[0].location_verified is True
+
+
+def test_location_rejects_drops_posting_outright_not_unverified():
+    page = {
+        "total": 1,
+        "jobPostings": [
+            _listing("IT Support Technician", "/job/x/IT-Support_JR-1", "AU Medical Center, Inc.")
+        ],
+    }
+    transport = RecordingTransport([page], {})
+    fetcher = WorkdayFetcher(client=_client(transport), location_filter=DEFAULT_LOCATION_FILTER)
+
+    raw_jobs = fetcher.fetch_jobs(
+        {
+            "board_token": BASE_URL,
+            "name": "Wellstar",
+            "keywords": KEYWORDS,
+            "location_rejects": ["AU Medical"],
+        }
+    )
+
+    assert raw_jobs == []
+    assert len(transport.detail_calls) == 0  # rejected before ever needing a detail call
+
+
+def test_unresolvable_facility_name_kept_as_unverified():
+    page = {
+        "total": 1,
+        "jobPostings": [
+            _listing(
+                "IT Support Technician",
+                "/job/x/IT-Support_JR-1",
+                "WAB - Wellstar Administrative Building",
+            )
+        ],
+    }
+    detail = _detail_fixture("workday_detail_it_support.json")
+    transport = RecordingTransport([page], {"/job/x/IT-Support_JR-1": detail})
+    fetcher = WorkdayFetcher(client=_client(transport), location_filter=DEFAULT_LOCATION_FILTER)
+
+    raw_jobs = fetcher.fetch_jobs({"board_token": BASE_URL, "name": "Wellstar", "keywords": KEYWORDS})
+
+    assert len(raw_jobs) == 1
+    assert raw_jobs[0].location_verified is False
+
+
+def test_other_state_location_dropped_not_unverified():
+    page = {
+        "total": 1,
+        "jobPostings": [
+            _listing("IT Support Technician", "/job/x/IT-Support_JR-1", "Smyrna, TN")
+        ],
+    }
+    transport = RecordingTransport([page], {})
+    fetcher = WorkdayFetcher(client=_client(transport), location_filter=DEFAULT_LOCATION_FILTER)
+
+    raw_jobs = fetcher.fetch_jobs({"board_token": BASE_URL, "name": "Wellstar", "keywords": KEYWORDS})
+
+    assert raw_jobs == []
+    assert len(transport.detail_calls) == 0
+
+
 def test_list_candidates_never_makes_a_detail_call():
     page = {
         "total": 2,

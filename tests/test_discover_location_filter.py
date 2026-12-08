@@ -81,6 +81,28 @@ def test_remote_non_us_does_not_match_on_remote_alone():
     assert not matches_location(job, _filter())
 
 
+def test_virtual_alone_matches_like_remote():
+    # Workday's own remoteType facet uses "Virtual" as its fully-remote
+    # label -- treat it the same as "remote".
+    assert matches_location(_job("Virtual", remote=True), _filter())
+
+
+def test_virtual_ga_matches_via_bare_georgia():
+    # Real case: a Wellstar posting's locationsText was literally
+    # "VIRTUAL-GA" and was wrongly rejected because "virtual" wasn't
+    # recognized as a generic/remote-equivalent word.
+    assert matches_location(_job("VIRTUAL-GA"), _filter())
+
+
+def test_virtual_usa_matches():
+    assert matches_location(_job("Virtual, USA", remote=True), _filter())
+
+
+def test_virtual_non_us_does_not_match_on_virtual_alone():
+    job = _job("Virtual, Canada", remote=True)
+    assert not matches_location(job, _filter())
+
+
 def test_remote_us_does_not_match_when_disabled():
     job = _job("Remote, United States", remote=True)
     assert not matches_location(job, _filter(accept_remote_us=False))

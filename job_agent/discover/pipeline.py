@@ -66,6 +66,7 @@ def _upsert_job(session: Session, raw: RawJob) -> Job:
         url=raw.url,
         location=raw.location,
         remote=raw.remote,
+        location_verified=raw.location_verified,
         description_raw=raw.description_raw,
         apply_mode=raw.apply_mode,
         manual_apply_reason=raw.manual_apply_reason,

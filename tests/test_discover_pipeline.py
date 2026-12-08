@@ -134,6 +134,24 @@ def test_run_discovery_stamps_apply_mode_and_reason_from_source_cfg(session, mon
     assert job.manual_apply_reason == "Workday requires an account"
 
 
+def test_run_discovery_persists_location_verified_from_raw_job(session, monkeypatch):
+    pipeline_module.reset_backoff()
+    raw = _raw_job("1")
+    raw.location_verified = False
+    monkeypatch.setattr(pipeline_module, "FETCHERS", {ATSType.WORKDAY: lambda: FakeFetcher([raw])})
+    monkeypatch.setattr(
+        pipeline_module,
+        "load_sources",
+        lambda: {"sources": [{"ats": "workday", "name": "Wellstar", "keywords": []}]},
+    )
+    settings = Settings(rate_limit_seconds=0)
+
+    pipeline_module.run_discovery(session, settings)
+
+    job = session.exec(select(Job)).all()[0]
+    assert job.location_verified is False
+
+
 def test_run_discovery_defaults_apply_mode_to_automated(session, monkeypatch):
     pipeline_module.reset_backoff()
     jobs = [_raw_job("1")]

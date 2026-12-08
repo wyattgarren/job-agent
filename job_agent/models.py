@@ -46,6 +46,7 @@ class Job(SQLModel, table=True):
     url: str = Field(unique=True, index=True)
     location: str | None = None
     remote: bool = False
+    location_verified: bool = True
     description_raw: str = ""
     keywords_matched: str = "[]"
     state: JobState = Field(default=JobState.DISCOVERED, index=True)

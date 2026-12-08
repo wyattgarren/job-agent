@@ -7,7 +7,7 @@ from job_agent.discover.base import RawJob
 
 # Word-boundary so "Gary, IN" or "Georgian cuisine" never match.
 _GA_STATE_RE = re.compile(r"\bga\.?\b|\bgeorgia\b")
-_GENERIC_LOCATION_WORDS = {"remote", "hybrid", "onsite", "on-site", "office", "us"}
+_GENERIC_LOCATION_WORDS = {"remote", "virtual", "hybrid", "onsite", "on-site", "office", "us"}
 
 _US_STATE_ABBREVIATIONS = {
     "al", "ak", "az", "ar", "ca", "co", "ct", "de", "fl", "ga", "hi", "id", "il", "in", "ia",
@@ -58,11 +58,13 @@ def _mentions_city(location_lower: str, cities: list[str]) -> bool:
 
 
 def _is_remote_us(location_lower: str) -> bool:
+    # "virtual" is treated the same as "remote" -- Workday's own
+    # remoteType facet uses "Virtual" as its fully-remote label.
     if not location_lower:
         return True
-    if location_lower.strip() == "remote":
+    if location_lower.strip() in {"remote", "virtual"}:
         return True
-    if "remote" in location_lower and (
+    if ("remote" in location_lower or "virtual" in location_lower) and (
         "united states" in location_lower
         or re.search(r"\busa?\b", location_lower)
     ):
