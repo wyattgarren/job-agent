@@ -128,6 +128,33 @@ def resume_form(
     return RedirectResponse(url=f"/jobs/{job_id}", status_code=303)
 
 
+def _state_before_expiry(session: Session, job_id: int) -> JobState | None:
+    transition = session.exec(
+        select(StateTransition)
+        .where(StateTransition.job_id == job_id, StateTransition.to_state == JobState.EXPIRED)
+        .order_by(StateTransition.id.desc())
+    ).first()
+    return transition.from_state if transition else None
+
+
+@router.post("/jobs/{job_id}/restore")
+def restore_job(
+    job_id: int,
+    session: Session = Depends(session_dependency),
+    settings: Settings = Depends(settings_dependency),
+):
+    job = _get_job_or_404(session, job_id)
+    if job.state != JobState.EXPIRED:
+        raise HTTPException(status_code=409, detail=f"cannot restore from state {job.state.value}")
+
+    prior_state = _state_before_expiry(session, job_id)
+    if prior_state is None:
+        raise HTTPException(status_code=400, detail="No prior state found to restore to")
+
+    _transition(session, job, prior_state, "restored: false expiry", settings)
+    return RedirectResponse(url=f"/jobs/{job_id}", status_code=303)
+
+
 @router.post("/jobs/{job_id}/mark_expired")
 def mark_expired(
     job_id: int,

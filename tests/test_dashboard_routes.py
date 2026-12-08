@@ -436,6 +436,83 @@ def test_mark_expired_rejects_applied_and_already_expired(client, state):
         assert job.state == state
 
 
+def test_restore_puts_job_back_in_its_pre_expiry_state(client):
+    test_client, db_path = client
+    job_id = _seed_job(db_path, state=JobState.NEEDS_HUMAN)
+    with get_session(db_path) as session:
+        job = session.get(Job, job_id)
+        job.state = JobState.EXPIRED
+        session.add(job)
+        session.add(
+            StateTransition(
+                job_id=job_id, from_state=JobState.NEEDS_HUMAN, to_state=JobState.EXPIRED,
+                reason="no longer listed on GitLab",
+            )
+        )
+        session.commit()
+
+    response = test_client.post(f"/jobs/{job_id}/restore", follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == f"/jobs/{job_id}"
+    with get_session(db_path) as session:
+        job = session.get(Job, job_id)
+        assert job.state == JobState.NEEDS_HUMAN
+        transitions = session.exec(
+            select(StateTransition).where(StateTransition.job_id == job_id).order_by(StateTransition.id)
+        ).all()
+        assert transitions[-1].from_state == JobState.EXPIRED
+        assert transitions[-1].to_state == JobState.NEEDS_HUMAN
+        assert transitions[-1].reason == "restored: false expiry"
+
+
+def test_restore_uses_the_state_immediately_before_the_most_recent_expiry(client):
+    # A job can cycle: expired, restored, expired again -- restore must
+    # use the state before the LATEST expiry, not an earlier one.
+    test_client, db_path = client
+    job_id = _seed_job(db_path, state=JobState.PENDING_APPROVAL)
+    with get_session(db_path) as session:
+        job = session.get(Job, job_id)
+        job.state = JobState.EXPIRED
+        session.add(job)
+        session.add_all(
+            [
+                StateTransition(
+                    job_id=job_id, from_state=JobState.PENDING_APPROVAL, to_state=JobState.EXPIRED,
+                    reason="no longer listed on GitLab",
+                ),
+                StateTransition(
+                    job_id=job_id, from_state=JobState.EXPIRED, to_state=JobState.NEEDS_HUMAN,
+                    reason="restored: false expiry",
+                ),
+                StateTransition(
+                    job_id=job_id, from_state=JobState.NEEDS_HUMAN, to_state=JobState.EXPIRED,
+                    reason="no longer listed on GitLab",
+                ),
+            ]
+        )
+        session.commit()
+
+    response = test_client.post(f"/jobs/{job_id}/restore", follow_redirects=False)
+
+    assert response.status_code == 303
+    with get_session(db_path) as session:
+        job = session.get(Job, job_id)
+        assert job.state == JobState.NEEDS_HUMAN  # the state before the SECOND expiry, not the first
+
+
+def test_restore_rejects_non_expired_job(client):
+    test_client, db_path = client
+    job_id = _seed_job(db_path, state=JobState.PENDING_APPROVAL)
+
+    response = test_client.post(f"/jobs/{job_id}/restore", follow_redirects=False)
+
+    assert response.status_code == 409
+    with get_session(db_path) as session:
+        job = session.get(Job, job_id)
+        assert job.state == JobState.PENDING_APPROVAL
+
+
 def test_resume_form_short_circuits_when_posting_confirmed_dead(client, monkeypatch):
     test_client, db_path = client
     job_id = _seed_job(db_path, state=JobState.NEEDS_HUMAN)

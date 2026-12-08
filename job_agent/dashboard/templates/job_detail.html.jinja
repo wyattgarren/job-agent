@@ -56,6 +56,12 @@
 {% endif %}
 {% elif job.state.value == "EXPIRED" %}
 <p class="empty-state">This posting is no longer available: {{ last_transition_reason }}</p>
+<div class="actions">
+  <form method="post" action="/jobs/{{ job.id }}/restore">
+    <button type="submit">Restore</button>
+  </form>
+</div>
+<p class="empty-state">If this was expired by mistake, Restore puts it back in the state it was in right before expiring.</p>
 {% endif %}
 
 {% if validator_report and not validator_report.passed %}
