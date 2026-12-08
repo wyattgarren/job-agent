@@ -155,6 +155,15 @@ def check_capitalized_terms(
                 continue
             if normalized_term in master_words or normalized_term in master_skills:
                 continue
+            if "/" in normalized_term:
+                # A slash-joined compound like "Python/JavaScript" is one
+                # token to this regex, but the master corpus lists each
+                # word separately (space-joined, not slash-joined) -- if
+                # every individual part is independently a real fact,
+                # restating them together isn't fabricating anything new.
+                parts = [p for p in normalized_term.split("/") if p]
+                if parts and all(p in master_words or p in master_skills for p in parts):
+                    continue
             flags.append(FlagItem(category="capitalized_term", token=term, field=field_name))
     return flags
 

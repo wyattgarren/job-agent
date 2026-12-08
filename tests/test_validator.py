@@ -206,6 +206,39 @@ def test_real_employer_abbreviation_with_period_does_not_false_positive():
     assert report.passed, report.flags
 
 
+def test_slash_joined_compound_of_two_real_skills_does_not_false_positive():
+    # Regression: the master resume lists "Python" and "JavaScript" as
+    # separate skills (space-joined in the corpus text), but a tailored
+    # summary restating them together as "Python/JavaScript" is one
+    # token to the capitalized-term regex (it allows "/" as a
+    # continuation char) -- neither individually nor as a compound did
+    # the old code recognize it, even though both halves are real.
+    master = dict(MASTER)
+    master["skills"] = MASTER["skills"] + ["JavaScript"]
+    tailored = {
+        "summary": "Built a game in Python/JavaScript with a teammate.",
+        "skills": [],
+        "experience": [],
+        "cover_letter": "",
+    }
+    report = validate_tailored_content(tailored, master)
+    assert report.passed, report.flags
+
+
+def test_slash_joined_compound_with_one_fabricated_half_still_flagged():
+    # The fix must not let an entirely fabricated skill ride through
+    # just because it's slash-joined with a real one.
+    tailored = {
+        "summary": "Built a game in Python/Rust with a teammate.",
+        "skills": [],
+        "experience": [],
+        "cover_letter": "",
+    }
+    report = validate_tailored_content(tailored, MASTER)
+    assert not report.passed
+    assert any(f.token == "Python/Rust" for f in report.flags)
+
+
 def test_fabricated_company_ending_in_abbreviation_still_flagged():
     # The org-name scoping for "Co."/"Inc." must not let a totally
     # different, invented employer through just because it ends in the
