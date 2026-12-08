@@ -5,6 +5,30 @@
 <div id="queue-rows">
   {% include "_queue_rows.html.jinja" %}
 </div>
+
+<section id="needs-human">
+  <h2>Needs you ({{ needs_human_entries|length }})</h2>
+  {% if needs_human_entries %}
+  <table>
+    <thead>
+      <tr><th>Score</th><th>Title</th><th>Company</th><th>Why it stopped</th></tr>
+    </thead>
+    <tbody>
+      {% for entry in needs_human_entries %}
+      <tr>
+        <td class="score">{{ entry.job.score }}</td>
+        <td><a href="/jobs/{{ entry.job.id }}">{{ entry.job.title }}</a></td>
+        <td>{{ entry.job.company }}</td>
+        <td>{{ entry.reason }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty-state">Nothing needs you right now.</p>
+  {% endif %}
+</section>
+
 <script>
   // Simple polling refresh so the queue updates while you're away, without
   // pulling in a JS framework/CDN dependency for one dashboard page.

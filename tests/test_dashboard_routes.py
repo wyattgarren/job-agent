@@ -134,6 +134,51 @@ def test_queue_excludes_non_tailored_jobs(client):
     assert "No jobs waiting" in response.text
 
 
+def test_queue_shows_needs_human_section(client):
+    test_client, db_path = client
+    job_id = _seed_job(db_path, state=JobState.NEEDS_HUMAN, score=55)
+    with get_session(db_path) as session:
+        session.add(
+            StateTransition(
+                job_id=job_id,
+                from_state=JobState.TAILORED,
+                to_state=JobState.NEEDS_HUMAN,
+                reason="CAPTCHA detected (recaptcha)",
+            )
+        )
+        session.commit()
+
+    response = test_client.get("/queue")
+
+    assert response.status_code == 200
+    assert "Needs you (1)" in response.text
+    assert "IT Support Technician" in response.text
+    assert "GitLab" in response.text
+    assert "55" in response.text
+    assert "CAPTCHA detected (recaptcha)" in response.text
+    assert f'href="/jobs/{job_id}"' in response.text
+
+
+def test_queue_needs_human_section_empty_state(client):
+    test_client, _ = client
+
+    response = test_client.get("/queue")
+
+    assert response.status_code == 200
+    assert "Needs you (0)" in response.text
+    assert "Nothing needs you right now." in response.text
+
+
+def test_needs_human_badge_links_to_queue_section(client):
+    test_client, db_path = client
+    _seed_job(db_path, state=JobState.NEEDS_HUMAN)
+
+    response = test_client.get("/queue")
+
+    assert response.status_code == 200
+    assert 'href="/queue#needs-human"' in response.text
+
+
 def test_job_detail_shows_score_and_diff(client):
     test_client, db_path = client
     job_id = _seed_job(db_path)

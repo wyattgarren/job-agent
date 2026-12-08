@@ -35,7 +35,13 @@ def index(request: Request, session: Session = Depends(session_dependency)):
 def queue(request: Request, session: Session = Depends(session_dependency)):
     jobs = _queue_jobs(session)
     return templates.TemplateResponse(
-        request, "queue.html.jinja", {"jobs": jobs, "needs_human_count": _needs_human_count(session)}
+        request,
+        "queue.html.jinja",
+        {
+            "jobs": jobs,
+            "needs_human_count": _needs_human_count(session),
+            "needs_human_entries": _needs_human_entries(session),
+        },
     )
 
 
@@ -47,6 +53,31 @@ def queue_partial(request: Request, session: Session = Depends(session_dependenc
 
 def _needs_human_count(session: Session) -> int:
     return len(session.exec(select(Job).where(Job.state == JobState.NEEDS_HUMAN)).all())
+
+
+def _last_transition(session: Session, job_id: int) -> StateTransition | None:
+    # Order by id, not timestamp: timestamp is stored as a string and a
+    # naive vs timezone-aware datetime mix (or any clock skew) can sort
+    # incorrectly as text, while id is a reliable monotonic insertion order.
+    return session.exec(
+        select(StateTransition)
+        .where(StateTransition.job_id == job_id)
+        .order_by(StateTransition.id.desc())
+    ).first()
+
+
+def _needs_human_jobs(session: Session) -> list[Job]:
+    return session.exec(
+        select(Job).where(Job.state == JobState.NEEDS_HUMAN).order_by(Job.score.desc())
+    ).all()
+
+
+def _needs_human_entries(session: Session) -> list[dict]:
+    entries = []
+    for job in _needs_human_jobs(session):
+        last_transition = _last_transition(session, job.id)
+        entries.append({"job": job, "reason": last_transition.reason if last_transition else None})
+    return entries
 
 
 def _latest_application(session: Session, job_id: int) -> Application | None:
@@ -79,14 +110,7 @@ def job_detail(request: Request, job_id: int, session: Session = Depends(session
         else None
     )
     screenshot_names = _screenshot_names(application)
-    # Order by id, not timestamp: timestamp is stored as a string and a
-    # naive vs timezone-aware datetime mix (or any clock skew) can sort
-    # incorrectly as text, while id is a reliable monotonic insertion order.
-    last_transition = session.exec(
-        select(StateTransition)
-        .where(StateTransition.job_id == job_id)
-        .order_by(StateTransition.id.desc())
-    ).first()
+    last_transition = _last_transition(session, job_id)
 
     return templates.TemplateResponse(
         request,
