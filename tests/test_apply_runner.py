@@ -15,9 +15,11 @@ class FakePage:
     def __init__(self, blocked: bool = False):
         self.blocked = blocked
         self.screenshots = []
+        self.goto_calls = []
+        self.wait_for_load_state_calls = []
 
     def goto(self, url, wait_until=None, timeout=None):
-        pass
+        self.goto_calls.append(wait_until)
 
     def screenshot(self, path, full_page=True):
         self.screenshots.append(path)
@@ -25,7 +27,7 @@ class FakePage:
             f.write(b"fake-png-bytes")
 
     def wait_for_load_state(self, state=None, timeout=None):
-        pass
+        self.wait_for_load_state_calls.append(state)
 
 
 class FakeBrowser:
@@ -137,6 +139,10 @@ def test_prefill_job_success_moves_to_pending_approval(session, monkeypatch, tmp
     saved_questions = json.loads(app.screening_answers_json)
     assert saved_questions[0]["question_text"] == "LinkedIn?"
     assert app.screenshots_dir
+    # Regression: "networkidle" never settles on boards with a persistent
+    # background connection (chat widget, analytics beacon), which
+    # misroutes real, submittable applications to NEEDS_HUMAN.
+    assert page.goto_calls == ["load"]
 
 
 def test_prefill_job_unexpected_error_moves_to_needs_human(session, monkeypatch, tmp_path):
@@ -247,6 +253,8 @@ def test_submit_job_success_moves_to_applied(session, monkeypatch, tmp_path):
     app = session.exec(select(Application).where(Application.job_id == job.id)).all()[0]
     assert app.submitted_at is not None
     assert app.confirmation_screenshot_path
+    assert page.goto_calls == ["load"]
+    assert page.wait_for_load_state_calls == ["load"]
 
 
 def test_submit_job_captcha_blocks_submit(session, monkeypatch, tmp_path):

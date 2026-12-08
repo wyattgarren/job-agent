@@ -65,7 +65,13 @@ def prefill_job(session: Session, settings: Settings, job: Job, headless: bool =
         browser = p.chromium.launch(headless=headless)
         page = browser.new_page(user_agent=USER_AGENT)
         try:
-            page.goto(job.url, wait_until="networkidle", timeout=30000)
+            # "networkidle" is unreliable here -- some boards keep a
+            # persistent background connection (chat widget, analytics
+            # beacon) open indefinitely, so networkidle never fires even
+            # though the page and form are fully usable within a second.
+            # Confirmed live against a real board: load fires in <1s while
+            # networkidle still hadn't fired 10s later.
+            page.goto(job.url, wait_until="load", timeout=30000)
 
             blocking_reason = detect_blocking_obstacle(page)
             if blocking_reason:
@@ -157,7 +163,7 @@ def submit_job(session: Session, settings: Settings, job: Job) -> Job:
         browser = p.chromium.launch(headless=False)
         page = browser.new_page(user_agent=USER_AGENT)
         try:
-            page.goto(job.url, wait_until="networkidle", timeout=30000)
+            page.goto(job.url, wait_until="load", timeout=30000)
 
             blocking_reason = detect_blocking_obstacle(page)
             if blocking_reason:
@@ -176,7 +182,7 @@ def submit_job(session: Session, settings: Settings, job: Job) -> Job:
             page.screenshot(path=str(screenshots_dir / "pre_submit.png"), full_page=True)
 
             form_filler.submit(page, job)
-            page.wait_for_load_state("networkidle", timeout=30000)
+            page.wait_for_load_state("load", timeout=30000)
 
             confirmation_path = screenshots_dir / "confirmation.png"
             page.screenshot(path=str(confirmation_path), full_page=True)
