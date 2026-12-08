@@ -90,6 +90,50 @@ def test_prefill_fills_contact_fields_and_classifies_questions(page):
     assert multiple_choice.answer is None
 
 
+def test_prefill_fills_matched_radio_question_from_standard_answer_without_llm_call(browser):
+    # Regression: Lever's non-free-text custom fields render as a radio
+    # group (confirmed in the fixture -- type="radio", one input per
+    # option sharing the field name), not a native <select>.
+    pg = browser.new_page()
+    pg.goto(f"file://{FIXTURE_PATH}")
+
+    from job_agent.llm.base import LLMResponse
+
+    class FakeLLM:
+        def __init__(self):
+            self.calls = []
+
+        def complete(self, prompt, *a, **k):
+            self.calls.append(prompt)
+            return LLMResponse(
+                text="", parsed={"answer": "Looking for an entry-level IT role."}, raw={},
+                model="test", cost_info=None,
+            )
+
+    llm = FakeLLM()
+    filler = LeverFormFiller()
+    result = filler.prefill(
+        pg, job=None, master_resume=MASTER, resume_pdf_path=None,
+        cover_letter_pdf_path=None, llm=llm,
+        standard_answers={"work_authorization": "Yes"},
+    )
+
+    by_text = {q.question_text: q for q in result.screening_questions}
+    matched = by_text["Are you authorized to work in the US?"]
+    assert matched.answer == "Yes"
+    assert matched.answered_by == "standard_answer"
+    assert matched.requires_human is False
+    # The other card's genuinely-freeform question still drafts via the
+    # LLM as before -- only the matched question must skip it.
+    assert not any("authorized to work" in call.lower() for call in llm.calls)
+
+    fields = dict(_card_fields(pg))
+    multiple_choice_field = next(n for n in fields if "2c9277a4" in n)
+    assert pg.locator(f'input[name="{multiple_choice_field}"][value="Yes"]').is_checked()
+
+    pg.close()
+
+
 def test_refill_from_saved_fills_profile_fields_and_saved_answers(browser):
     pg = browser.new_page()
     pg.goto(f"file://{FIXTURE_PATH}")

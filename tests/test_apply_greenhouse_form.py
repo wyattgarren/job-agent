@@ -192,3 +192,118 @@ def test_prefill_fills_known_fields_and_classifies_questions(page):
     dropdown_questions = [q for q in result.screening_questions if q.requires_human]
     assert len(dropdown_questions) > 0
     assert all(q.answer is None for q in dropdown_questions)
+
+
+def test_prefill_fills_matched_combobox_question_from_standard_answer(page):
+    # Regression: the real fixture's eligibility questions are all
+    # react-select comboboxes with no live React behind this static
+    # snapshot, so fill_combobox can't confirm a real selection here --
+    # it must fall back to requires_human=True rather than silently
+    # leaving an unconfirmed value. question_39294400002 is the real
+    # "...employment agreements and/or post-employment restrictions..."
+    # question, which matches the non_compete category.
+    from job_agent.llm.base import LLMResponse
+
+    filler = GreenhouseFormFiller()
+
+    class FakeLLM:
+        def complete(self, *a, **k):
+            return LLMResponse(text="", parsed={"answer": ""}, raw={}, model="test", cost_info=None)
+
+    result = filler.prefill(
+        page, job=None, master_resume=MASTER, resume_pdf_path=None,
+        cover_letter_pdf_path=None, llm=FakeLLM(),
+        standard_answers={"non_compete": "No"},
+    )
+    by_id = {q.field_id: q for q in result.screening_questions}
+    non_compete_q = by_id["question_39294400002"]
+    assert non_compete_q.requires_human is True
+    assert non_compete_q.answer is None
+
+
+def test_prefill_matched_free_text_question_fills_from_standard_answer_without_llm_call(browser):
+    # Uses the module-scoped `browser` fixture rather than a fresh
+    # sync_playwright() instance -- Playwright's sync API doesn't support
+    # a second nested `with sync_playwright()` while the module fixture's
+    # instance is still open.
+    from job_agent.llm.base import LLMResponse
+
+    html = """
+    <html><body><form>
+      <label id="question_900-label" for="question_900">Have you previously worked at or
+        consulted for this company?</label>
+      <input id="question_900" type="text">
+      <input id="veteran_status" type="text">
+    </form></body></html>
+    """
+
+    class FakeLLM:
+        def __init__(self):
+            self.calls = []
+
+        def complete(self, prompt, *a, **k):
+            self.calls.append(prompt)
+            return LLMResponse(text="", parsed={"answer": "n/a"}, raw={}, model="test", cost_info=None)
+
+    pg = browser.new_page()
+    pg.set_content(html)
+
+    filler = GreenhouseFormFiller()
+    llm = FakeLLM()
+    result = filler.prefill(
+        pg, job=None, master_resume=MASTER, resume_pdf_path=None,
+        cover_letter_pdf_path=None, llm=llm,
+        standard_answers={"prior_employment": "No"},
+    )
+
+    by_id = {q.field_id: q for q in result.screening_questions}
+    matched = by_id["question_900"]
+    assert matched.answer == "No"
+    assert matched.answered_by == "standard_answer"
+    assert pg.input_value("#question_900") == "No"
+    assert len(llm.calls) == 0
+
+    # EEO self-identification field must never be touched, even
+    # though a "veteran_status" standard answer isn't even saved
+    # here -- question_field_ids() never surfaces this id at all, so
+    # there's no path by which standard_answers could reach it.
+    assert pg.input_value("#veteran_status") == ""
+
+    pg.close()
+
+
+def test_prefill_standard_answer_never_fills_eeo_veteran_field(browser):
+    from job_agent.llm.base import LLMResponse
+
+    html = """
+    <html><body><form>
+      <label id="question_901-label" for="question_901">Are you a veteran?</label>
+      <input id="question_901" type="text">
+      <input id="veteran_status" type="text">
+    </form></body></html>
+    """
+
+    class FakeLLM:
+        def complete(self, *a, **k):
+            return LLMResponse(text="", parsed={"answer": ""}, raw={}, model="test", cost_info=None)
+
+    pg = browser.new_page()
+    pg.set_content(html)
+
+    filler = GreenhouseFormFiller()
+    result = filler.prefill(
+        pg, job=None, master_resume=MASTER, resume_pdf_path=None,
+        cover_letter_pdf_path=None, llm=FakeLLM(),
+        standard_answers={"veteran_status": "No"},
+    )
+
+    by_id = {q.field_id: q for q in result.screening_questions}
+    assert by_id["question_901"].answer == "No"
+    assert by_id["question_901"].answered_by == "standard_answer"
+    assert pg.input_value("#question_901") == "No"
+    # The bare EEO field is never in the screening-question loop at
+    # all, so the saved veteran_status answer can never reach it.
+    assert "veteran_status" not in by_id
+    assert pg.input_value("#veteran_status") == ""
+
+    pg.close()

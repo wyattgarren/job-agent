@@ -14,7 +14,7 @@ from job_agent.apply.greenhouse_form import GreenhouseFormFiller
 from job_agent.apply.lever_form import LeverFormFiller
 from job_agent.config import Settings
 from job_agent.llm import get_llm_client
-from job_agent.models import Application, ATSType, Job, JobState, StateTransition
+from job_agent.models import Application, ATSType, Job, JobState, StandardAnswer, StateTransition
 from job_agent.resume import load_master_resume
 
 logger = logging.getLogger(__name__)
@@ -37,6 +37,11 @@ def _transition(session: Session, job: Job, new_state: JobState, reason: str) ->
     session.commit()
 
 
+def _load_standard_answers(session: Session) -> dict[str, str]:
+    rows = session.exec(select(StandardAnswer)).all()
+    return {row.category: row.value for row in rows if row.value}
+
+
 def _latest_application(session: Session, job_id: int) -> Application | None:
     apps = session.exec(
         select(Application).where(Application.job_id == job_id).order_by(Application.created_at.desc())
@@ -57,6 +62,7 @@ def prefill_job(session: Session, settings: Settings, job: Job, headless: bool =
 
     master_resume = load_master_resume()
     llm = get_llm_client(settings)
+    standard_answers = _load_standard_answers(session)
 
     screenshots_dir = settings.output_dir / str(job.id) / "screenshots"
     screenshots_dir.mkdir(parents=True, exist_ok=True)
@@ -89,6 +95,7 @@ def prefill_job(session: Session, settings: Settings, job: Job, headless: bool =
                 application.resume_pdf_path,
                 application.cover_letter_pdf_path,
                 llm,
+                standard_answers,
             )
 
             page.screenshot(path=str(screenshots_dir / "prefilled.png"), full_page=True)

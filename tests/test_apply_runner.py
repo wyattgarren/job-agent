@@ -68,7 +68,11 @@ class FakeFormFiller(FormFiller):
         self.submit_called = False
         self.refill_called_with = None
 
-    def prefill(self, page, job, master_resume, resume_pdf_path, cover_letter_pdf_path, llm):
+    def prefill(
+        self, page, job, master_resume, resume_pdf_path, cover_letter_pdf_path, llm,
+        standard_answers=None,
+    ):
+        self.standard_answers_received = standard_answers
         if self._raise_error:
             raise RuntimeError("selector not found")
         return PrefillResult(screening_questions=self._questions)

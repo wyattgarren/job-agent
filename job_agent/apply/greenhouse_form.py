@@ -6,6 +6,7 @@ import time
 from playwright.sync_api import Page
 
 from job_agent.apply.base import FormFiller, PrefillResult, ScreeningQuestion
+from job_agent.apply.standard_answers import fill_combobox, match_category
 from job_agent.llm.base import LLMClient, LLMError
 from job_agent.models import Job
 from job_agent.tailor.tailor import draft_screening_answer
@@ -93,7 +94,9 @@ class GreenhouseFormFiller(FormFiller):
         resume_pdf_path: str | None,
         cover_letter_pdf_path: str | None,
         llm: LLMClient,
+        standard_answers: dict[str, str] | None = None,
     ) -> PrefillResult:
+        standard_answers = standard_answers or {}
         contact = master_resume.get("contact", {}) or {}
         first_name, last_name = split_name(contact.get("name", ""))
 
@@ -110,6 +113,39 @@ class GreenhouseFormFiller(FormFiller):
         screening_questions: list[ScreeningQuestion] = []
         for field_id in question_field_ids(page):
             question_text = label_text(page, field_id)
+
+            # question_field_ids() already excludes every EEO
+            # self-identification id -- standard_answers is only ever
+            # consulted here, inside that same filtered loop, so it can
+            # never reach gender/ethnicity/veteran_status/disability.
+            category = match_category(question_text)
+            saved_value = standard_answers.get(category) if category else None
+            if saved_value:
+                if is_combobox(page, field_id):
+                    if fill_combobox(page, field_id, saved_value):
+                        screening_questions.append(
+                            ScreeningQuestion(
+                                field_id=field_id,
+                                question_text=question_text,
+                                answer=saved_value,
+                                answered_by="standard_answer",
+                            )
+                        )
+                        continue
+                    # couldn't confirm the combobox selection took --
+                    # fall through to the existing requires_human path
+                    # rather than silently leaving a wrong value typed in.
+                else:
+                    self._fill_if_present(page, f"#{field_id}", saved_value)
+                    screening_questions.append(
+                        ScreeningQuestion(
+                            field_id=field_id,
+                            question_text=question_text,
+                            answer=saved_value,
+                            answered_by="standard_answer",
+                        )
+                    )
+                    continue
 
             if is_combobox(page, field_id):
                 screening_questions.append(

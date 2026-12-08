@@ -1,0 +1,18 @@
+{% extends "base.html.jinja" %}
+{% block title %}Standard Answers -- job-agent{% endblock %}
+{% block content %}
+<h1>Standard Answers</h1>
+<p>Saved answers to common eligibility/screening questions. During prefill, a question that
+confidently matches one of these is filled only from the saved value here -- never from the LLM.
+Leave a field blank to leave that question for prefill to handle as before (LLM draft, or left for
+you if it's a dropdown).</p>
+<form method="post" action="/settings/standard-answers">
+  {% for key, label in categories.items() %}
+  <div style="margin-bottom: 1rem;">
+    <label for="{{ key }}" style="display:block; font-weight:600;">{{ label }}</label>
+    <input type="text" id="{{ key }}" name="{{ key }}" value="{{ saved.get(key, '') }}" style="width:100%; padding:0.4rem;">
+  </div>
+  {% endfor %}
+  <button type="submit" class="approve">Save</button>
+</form>
+{% endblock %}

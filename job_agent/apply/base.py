@@ -33,11 +33,17 @@ class FormFiller(ABC):
         resume_pdf_path: str | None,
         cover_letter_pdf_path: str | None,
         llm: LLMClient,
+        standard_answers: dict[str, str] | None = None,
     ) -> PrefillResult:
         """Fill known contact fields, upload resume/cover letter, and draft
         answers for freeform screening questions. Never touches EEO
-        self-identification fields or dropdown/select-style questions
-        (those are always left for a human)."""
+        self-identification fields. `standard_answers` (category -> saved
+        value) is checked before any LLM drafting or combobox short
+        circuit -- a matched question is filled only from that saved
+        value and the LLM is never called for it. Anything else that
+        can't be confidently matched (skill questions, company-specific
+        ones, or an unmatched dropdown/select) is still left for a
+        human."""
 
     @abstractmethod
     def refill_from_saved(

@@ -7,6 +7,7 @@ import time
 from playwright.sync_api import Page
 
 from job_agent.apply.base import FormFiller, PrefillResult, ScreeningQuestion
+from job_agent.apply.standard_answers import match_category
 from job_agent.llm.base import LLMClient, LLMError
 from job_agent.models import Job
 from job_agent.tailor.tailor import draft_screening_answer
@@ -53,12 +54,37 @@ class LeverFormFiller(FormFiller):
         resume_pdf_path: str | None,
         cover_letter_pdf_path: str | None,
         llm: LLMClient,
+        standard_answers: dict[str, str] | None = None,
     ) -> PrefillResult:
+        standard_answers = standard_answers or {}
         self._fill_contact_fields(page, master_resume, resume_pdf_path)
 
         screening_questions: list[ScreeningQuestion] = []
         for field_name, field_def in _card_fields(page):
             question_text = field_def.get("text", "")
+
+            category = match_category(question_text)
+            saved_value = standard_answers.get(category) if category else None
+            if saved_value:
+                # Lever's non-free-text custom fields render as a radio
+                # group (confirmed in tests/fixtures/lever_application_form.html
+                # -- `type="radio"`, one input per option, sharing the
+                # field name), not a native <select>. Not yet
+                # live-verified against a real Lever posting this
+                # session (no live Lever job has been exercised) --
+                # smoke-test before trusting this unattended.
+                option = page.locator(f'input[name="{field_name}"][value="{saved_value}"]')
+                if option.count() > 0:
+                    option.first.check()
+                    screening_questions.append(
+                        ScreeningQuestion(
+                            field_id=field_name,
+                            question_text=question_text,
+                            answer=saved_value,
+                            answered_by="standard_answer",
+                        )
+                    )
+                    continue
 
             if field_def.get("type") not in _FREE_TEXT_FIELD_TYPES:
                 screening_questions.append(

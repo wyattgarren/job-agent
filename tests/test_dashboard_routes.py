@@ -432,3 +432,37 @@ def test_edit_updates_tailored_content_and_regenerates_pdfs(client):
         assert content["experience"][0]["bullets"] == ["Edited bullet about Active Directory."]
         assert Path(app.resume_pdf_path).exists()
         assert Path(app.cover_letter_pdf_path).exists()
+
+
+def test_standard_answers_settings_page_round_trip(client):
+    test_client, db_path = client
+
+    get_response = test_client.get("/settings/standard-answers")
+    assert get_response.status_code == 200
+    assert 'name="work_authorization"' in get_response.text
+
+    post_response = test_client.post(
+        "/settings/standard-answers",
+        data={"work_authorization": "Yes", "home_state": "GA"},
+        follow_redirects=False,
+    )
+    assert post_response.status_code == 303
+
+    with get_session(db_path) as session:
+        from job_agent.models import StandardAnswer
+
+        saved = {row.category: row.value for row in session.exec(select(StandardAnswer)).all()}
+        assert saved["work_authorization"] == "Yes"
+        assert saved["home_state"] == "GA"
+
+    get_response_after = test_client.get("/settings/standard-answers")
+    assert 'value="Yes"' in get_response_after.text
+
+    # Blanking a field out removes the saved row rather than persisting
+    # an empty string.
+    test_client.post("/settings/standard-answers", data={}, follow_redirects=False)
+    with get_session(db_path) as session:
+        from job_agent.models import StandardAnswer
+
+        remaining = session.exec(select(StandardAnswer)).all()
+        assert remaining == []
