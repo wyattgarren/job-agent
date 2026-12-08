@@ -6,13 +6,23 @@ from pathlib import Path
 import httpx
 import pytest
 
-from job_agent.config import LocationFilterSettings
+from job_agent.config import DEFAULT_AMBIGUOUS_TITLES, DEFAULT_TITLE_EXCLUDE, LocationFilterSettings
 from job_agent.discover.filters import filter_jobs
 from job_agent.discover.greenhouse import GreenhouseFetcher, strip_html
 from job_agent.models import ATSType
 
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "greenhouse_gitlab_jobs.json"
 DEFAULT_LOCATION_FILTER = LocationFilterSettings()
+
+
+def _filter(raw_jobs, keywords):
+    return filter_jobs(
+        raw_jobs,
+        keywords=keywords,
+        location_filter=DEFAULT_LOCATION_FILTER,
+        ambiguous_titles=DEFAULT_AMBIGUOUS_TITLES,
+        title_exclude=DEFAULT_TITLE_EXCLUDE,
+    )
 
 
 @pytest.fixture
@@ -55,9 +65,9 @@ def test_fetch_and_filter_by_keyword(fixture_payload):
     raw_jobs = fetcher.fetch_jobs({"board_token": "gitlab", "name": "GitLab"})
 
     # the fixture's only "support" titles are senior/manager-level, so they're
-    # excluded by the seniority filter -- use a keyword that also has a
+    # excluded by the title-exclude filter -- use a keyword that also has a
     # non-senior match to prove keyword filtering itself works.
-    filtered = filter_jobs(raw_jobs, keywords=["backend engineer"], location_filter=DEFAULT_LOCATION_FILTER)
+    filtered = _filter(raw_jobs, keywords=["backend engineer"])
 
     assert len(filtered) > 0
     assert all("backend engineer" in job.title.lower() for job in filtered)
@@ -68,7 +78,7 @@ def test_filter_excludes_senior_titles(fixture_payload):
     fetcher = GreenhouseFetcher(client=client)
     raw_jobs = fetcher.fetch_jobs({"board_token": "gitlab", "name": "GitLab"})
 
-    filtered = filter_jobs(raw_jobs, keywords=["support"], location_filter=DEFAULT_LOCATION_FILTER)
+    filtered = _filter(raw_jobs, keywords=["support"])
 
     assert all("senior" not in job.title.lower() for job in filtered)
     assert all("manager" not in job.title.lower() for job in filtered)

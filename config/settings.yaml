@@ -33,7 +33,40 @@ paths:
   output_dir: "output"
 
 filters:
-  seniority: ["entry", "associate", "junior", "new grad"]
+  # Titles containing any of these are never a fit regardless of keyword
+  # match, no matter what the description says. Edit this list to add/
+  # remove exclusions.
+  title_exclude:
+    - "Senior"
+    - "Sr."
+    - "Staff"
+    - "Lead"
+    - "Principal"
+    - "Manager"
+    - "Director"
+    - "VP"
+    - "Head of"
+    - "Architect"
+    - "Attorney"
+    - "Counsel"
+    - "Legal"
+    - "Paralegal"
+    - "SME"
+    - "Developer"
+    - "Engineer III"
+    - "Engineer IV"
+  # Generic titles that don't say by themselves whether a role is IT
+  # support -- only these fall back to checking the job description before
+  # being ruled out. Everything else is decided by title alone, to avoid
+  # an LLM scoring call on jobs that only incidentally mention a keyword
+  # somewhere in a large description.
+  ambiguous_titles:
+    - "Analyst"
+    - "Specialist"
+    - "Associate"
+    - "Coordinator"
+    - "Representative"
+    - "Intern"
   location:
     accept_remote_us: true
     accept_bare_georgia: true

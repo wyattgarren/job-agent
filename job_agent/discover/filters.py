@@ -5,27 +5,26 @@ import re
 from job_agent.config import LocationFilterSettings
 from job_agent.discover.base import RawJob
 
-SENIORITY_EXCLUDE_HINTS = [
-    "senior",
-    "staff",
-    "principal",
-    "lead",
-    "director",
-    "manager",
-    "vp",
-    "head of",
-]
-
 # Word-boundary so "Gary, IN" or "Georgian cuisine" never match.
 _GA_STATE_RE = re.compile(r"\bga\.?\b|\bgeorgia\b")
 _GENERIC_LOCATION_WORDS = {"remote", "hybrid", "onsite", "on-site", "office", "us"}
 
 
-def matches_keywords(job: RawJob, keywords: list[str]) -> bool:
+def matches_keywords(job: RawJob, keywords: list[str], ambiguous_titles: list[str]) -> bool:
+    """Match against the TITLE first -- this avoids an LLM scoring call on
+    jobs that only incidentally mention a keyword somewhere in a large JD
+    body (e.g. a Drupal Developer posting that happens to say "technical
+    support" once). Only fall back to the description when the title
+    itself doesn't rule the role in or out (e.g. "Systems Analyst" could
+    be anything)."""
     if not keywords:
         return True
-    haystack = f"{job.title} {job.description_raw}".lower()
-    return any(kw.lower() in haystack for kw in keywords)
+    title_lower = job.title.lower()
+    if any(kw.lower() in title_lower for kw in keywords):
+        return True
+    if any(amb.lower() in title_lower for amb in ambiguous_titles):
+        return any(kw.lower() in job.description_raw.lower() for kw in keywords)
+    return False
 
 
 def _flatten_cities(georgia_cities: dict[str, list[str]]) -> list[str]:
@@ -80,9 +79,9 @@ def matches_location(job: RawJob, location_filter: LocationFilterSettings) -> bo
     return location_filter.accept_bare_georgia and _is_bare_georgia(location_lower, has_ga)
 
 
-def matches_seniority(job: RawJob) -> bool:
+def matches_title_exclude(job: RawJob, title_exclude: list[str]) -> bool:
     title_lower = job.title.lower()
-    return not any(hint in title_lower for hint in SENIORITY_EXCLUDE_HINTS)
+    return not any(term.lower() in title_lower for term in title_exclude)
 
 
 def filter_jobs(
@@ -90,13 +89,15 @@ def filter_jobs(
     *,
     keywords: list[str],
     location_filter: LocationFilterSettings,
+    ambiguous_titles: list[str],
+    title_exclude: list[str],
 ) -> list[RawJob]:
     return [
         job
         for job in jobs
-        if matches_keywords(job, keywords)
+        if matches_keywords(job, keywords, ambiguous_titles)
         and matches_location(job, location_filter)
-        and matches_seniority(job)
+        and matches_title_exclude(job, title_exclude)
     ]
 
 

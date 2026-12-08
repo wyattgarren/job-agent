@@ -105,6 +105,8 @@ def run_discovery(session: Session, settings: Settings) -> list[Job]:
             raw_jobs,
             keywords=source_cfg.get("keywords", []),
             location_filter=settings.filters.location,
+            ambiguous_titles=settings.filters.ambiguous_titles,
+            title_exclude=settings.filters.title_exclude,
         )
 
         new_jobs = [j for j in filtered if j.url not in _existing_urls(session)]

@@ -30,8 +30,46 @@ class LocationFilterSettings(BaseModel):
     georgia_cities: dict[str, list[str]] = {}
 
 
+# Titles containing any of these are never a fit regardless of keyword
+# match -- seniority tiers, legal/credentialed roles, and specialized
+# engineering/dev roles this candidate's resume can't honestly support.
+DEFAULT_TITLE_EXCLUDE = [
+    "Senior",
+    "Sr.",
+    "Staff",
+    "Lead",
+    "Principal",
+    "Manager",
+    "Director",
+    "VP",
+    "Head of",
+    "Architect",
+    "Attorney",
+    "Counsel",
+    "Legal",
+    "Paralegal",
+    "SME",
+    "Developer",
+    "Engineer III",
+    "Engineer IV",
+]
+
+# Generic titles that don't by themselves say whether the role is IT
+# support -- these fall back to checking the job description before being
+# rejected outright.
+DEFAULT_AMBIGUOUS_TITLES = [
+    "Analyst",
+    "Specialist",
+    "Associate",
+    "Coordinator",
+    "Representative",
+    "Intern",
+]
+
+
 class FilterSettings(BaseModel):
-    seniority: list[str] = []
+    title_exclude: list[str] = list(DEFAULT_TITLE_EXCLUDE)
+    ambiguous_titles: list[str] = list(DEFAULT_AMBIGUOUS_TITLES)
     location: LocationFilterSettings = LocationFilterSettings()
 
 
