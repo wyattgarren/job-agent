@@ -9,6 +9,7 @@ from playwright.sync_api import sync_playwright
 from sqlmodel import Session, select
 
 from job_agent.apply.base import FormFiller, ScreeningQuestion
+from job_agent.apply.browser_env import launch_env
 from job_agent.apply.detection import detect_blocking_obstacle
 from job_agent.apply.greenhouse_form import GreenhouseFormFiller
 from job_agent.apply.hold_open import open_and_hold
@@ -67,6 +68,8 @@ def _hold_open_for_job(
         application.cover_letter_pdf_path,
         screening_questions,
         session_factory=lambda: get_session(settings.database_path),
+        timeout_seconds=settings.held_sessions.idle_timeout_minutes * 60,
+        max_concurrent=settings.held_sessions.max_concurrent,
     )
 
 
@@ -89,7 +92,7 @@ def prefill_job(session: Session, settings: Settings, job: Job, headless: bool =
     screenshots_dir.mkdir(parents=True, exist_ok=True)
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=headless)
+        browser = p.chromium.launch(headless=headless, env=launch_env())
         page = browser.new_page(user_agent=USER_AGENT)
         try:
             # "networkidle" is unreliable here -- some boards keep a
@@ -199,7 +202,7 @@ def submit_job(session: Session, settings: Settings, job: Job) -> Job:
     # Submit must always run headed per the hard rule: the final click
     # happens in a visible browser, never silently in the background.
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=False)
+        browser = p.chromium.launch(headless=False, env=launch_env())
         page = browser.new_page(user_agent=USER_AGENT)
         try:
             page.goto(job.url, wait_until="load", timeout=30000)

@@ -26,6 +26,16 @@ application_cap:
   max_per_company: 2
   window_days: 30
 
+# NEEDS_HUMAN sessions held open for you to finish by hand (prefill/submit
+# hitting a CAPTCHA or unanswered required questions, or "Resume form").
+held_sessions:
+  # Opening more than this many at once closes the oldest, saving
+  # whatever was typed into it first.
+  max_concurrent: 2
+  # How long a held session waits with nothing happening before it
+  # closes itself (saving whatever was typed first).
+  idle_timeout_minutes: 30.0
+
 # llm.model: null means "let the claude CLI use its own default model".
 # Set to a specific alias (e.g. "sonnet") to pin it.
 llm:

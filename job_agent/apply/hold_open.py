@@ -10,12 +10,14 @@ from playwright.sync_api import Page
 from sqlmodel import Session, select
 
 from job_agent.apply.base import FormFiller, ScreeningQuestion
+from job_agent.apply.browser_env import launch_env
 from job_agent.models import Application
 
 logger = logging.getLogger(__name__)
 
 HIGHLIGHT_OUTLINE = "3px solid #c0392b"
 DEFAULT_TIMEOUT_SECONDS = 1800
+DEFAULT_MAX_CONCURRENT = 2
 DEFAULT_USER_AGENT = "job-agent/0.1 (personal job search tool; contact: wyattgarren@proton.me)"
 
 
@@ -55,6 +57,23 @@ def request_close(job_id: int) -> None:
     held = _held.get(job_id)
     if held:
         held.close_event.set()
+
+
+def _evict_oldest_if_at_capacity(job_id: int, max_concurrent: int) -> None:
+    """Keeps at most `max_concurrent` sessions open at once. Replacing an
+    already-held session for the same job doesn't need a slot freed --
+    only opening a session for a job that isn't already held does. `_held`
+    is a plain dict, so insertion order (Python 3.7+ guarantee) is enough
+    to pick the oldest surviving session to evict -- no separate
+    timestamp bookkeeping needed."""
+    if job_id in _held:
+        return
+    while len(_held) >= max_concurrent:
+        oldest_job_id = next(iter(_held))
+        oldest = _held[oldest_job_id]
+        oldest.close_event.set()
+        oldest.thread.join(timeout=10)
+        _held.pop(oldest_job_id, None)
 
 
 def _persist_live_values(
@@ -140,7 +159,7 @@ def _launch_held_page(user_agent: str, headless: bool):
     last_exc: Exception | None = None
     for _attempt in range(2):
         try:
-            browser = playwright.chromium.launch(headless=headless)
+            browser = playwright.chromium.launch(headless=headless, env=launch_env())
             page = browser.new_page(user_agent=user_agent)
             return playwright, browser, page
         except Exception as exc:  # noqa: BLE001
@@ -208,17 +227,22 @@ def open_and_hold(
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
     user_agent: str = DEFAULT_USER_AGENT,
     headless: bool = False,
+    max_concurrent: int = DEFAULT_MAX_CONCURRENT,
 ) -> None:
     """Opens a headed browser on a background thread and hands off
     immediately -- the caller (prefill_job, or the "Resume form" dashboard
     action) returns right away, so a held-open tab never blocks the
     autonomous loop from processing other jobs. `headless` is a test seam
     only (defaults to False, i.e. a real visible window) -- production
-    never overrides it."""
+    never overrides it. At most `max_concurrent` sessions stay open at
+    once; opening one more closes the oldest, saving whatever was typed
+    into it first (same persist-before-close path as an idle timeout)."""
     existing = _held.get(job_id)
     if existing:
         existing.close_event.set()
         existing.thread.join(timeout=5)
+
+    _evict_oldest_if_at_capacity(job_id, max_concurrent)
 
     close_event = threading.Event()
     thread = threading.Thread(

@@ -117,6 +117,8 @@ def resume_form(
         application.cover_letter_pdf_path,
         screening_questions,
         session_factory=lambda: get_session(settings.database_path),
+        timeout_seconds=settings.held_sessions.idle_timeout_minutes * 60,
+        max_concurrent=settings.held_sessions.max_concurrent,
     )
     return RedirectResponse(url=f"/jobs/{job_id}", status_code=303)
 

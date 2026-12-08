@@ -86,6 +86,16 @@ class ApplicationCapSettings(BaseModel):
     window_days: int = 30
 
 
+class HeldSessionSettings(BaseModel):
+    # How many NEEDS_HUMAN browser sessions (held open for you to finish
+    # by hand) can be open at once -- opening one more than this closes
+    # the oldest, saving whatever was typed into it first.
+    max_concurrent: int = 2
+    # How long a held session waits with nothing happening before it
+    # closes itself (saving whatever was typed first).
+    idle_timeout_minutes: float = 30.0
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -97,6 +107,7 @@ class Settings(BaseSettings):
     filters: FilterSettings = FilterSettings()
     hard_blockers: HardBlockerSettings = HardBlockerSettings()
     application_cap: ApplicationCapSettings = ApplicationCapSettings()
+    held_sessions: HeldSessionSettings = HeldSessionSettings()
 
     ntfy_topic: str | None = None
 

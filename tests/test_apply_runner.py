@@ -45,7 +45,7 @@ class FakeChromium:
     def __init__(self, page):
         self._page = page
 
-    def launch(self, headless=True):
+    def launch(self, headless=True, env=None):
         return FakeBrowser(self._page)
 
 

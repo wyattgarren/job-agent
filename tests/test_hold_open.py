@@ -215,3 +215,91 @@ def test_open_and_hold_replaces_existing_session_for_same_job(tmp_path):
     assert not first_thread.is_alive()
 
     second_thread.join(timeout=5)
+
+
+def test_open_and_hold_caps_concurrent_sessions_and_evicts_oldest(tmp_path):
+    db_path = tmp_path / "test.db"
+    init_db(db_path)
+    fixture_path = tmp_path / "form.html"
+    fixture_path.write_text(FIXTURE_HTML)
+    url = f"file://{fixture_path}"
+
+    job_a = _seed_job_with_application(db_path, url + "#a")
+    job_b = _seed_job_with_application(db_path, url + "#b")
+    job_c = _seed_job_with_application(db_path, url + "#c")
+    filler = FakeFormFiller()
+    questions = [ScreeningQuestion(field_id="q1", question_text="Q1", requires_human=True)]
+
+    from job_agent.apply.hold_open import _held
+
+    open_and_hold(
+        job_a, url, filler, {}, None, None, questions,
+        session_factory=lambda: get_session(db_path), timeout_seconds=30,
+        headless=True, max_concurrent=2,
+    )
+    open_and_hold(
+        job_b, url, filler, {}, None, None, questions,
+        session_factory=lambda: get_session(db_path), timeout_seconds=30,
+        headless=True, max_concurrent=2,
+    )
+    assert set(_held) == {job_a, job_b}
+
+    # A third session, with the cap still at 2, must evict the oldest
+    # (job_a) rather than just piling on a third open window.
+    open_and_hold(
+        job_c, url, filler, {}, None, None, questions,
+        session_factory=lambda: get_session(db_path), timeout_seconds=0.2,
+        headless=True, max_concurrent=2,
+    )
+    assert job_a not in _held
+    assert set(_held) == {job_b, job_c}
+
+    _held[job_b].close_event.set()
+    _held[job_b].thread.join(timeout=5)
+    _held[job_c].thread.join(timeout=5)
+
+
+def test_open_and_hold_eviction_persists_the_evicted_sessions_values(tmp_path):
+    db_path = tmp_path / "test.db"
+    init_db(db_path)
+    fixture_path = tmp_path / "form.html"
+    fixture_path.write_text(FIXTURE_HTML)
+    url = f"file://{fixture_path}"
+
+    job_a = _seed_job_with_application(db_path, url + "#a")
+    job_b = _seed_job_with_application(db_path, url + "#b")
+
+    class FillerThatTypesAnAnswer(FakeFormFiller):
+        def refill_from_saved(self, page, job, master_resume, resume_pdf_path, cover_letter_pdf_path, screening_questions):
+            page.fill("#q1", "Yes")
+
+    questions = [ScreeningQuestion(field_id="q1", question_text="Q1", requires_human=True)]
+
+    open_and_hold(
+        job_a, url, FillerThatTypesAnAnswer(), {}, None, None, questions,
+        session_factory=lambda: get_session(db_path), timeout_seconds=30,
+        headless=True, max_concurrent=1,
+    )
+
+    # Opening a second session with a cap of 1 must evict job_a, saving
+    # whatever was typed into it first (same as a normal idle timeout).
+    open_and_hold(
+        job_b, url, FakeFormFiller(), {}, None, None, questions,
+        session_factory=lambda: get_session(db_path), timeout_seconds=0.2,
+        headless=True, max_concurrent=1,
+    )
+
+    from job_agent.apply.hold_open import _held
+
+    assert job_a not in _held
+    held_b = _held.get(job_b)
+    if held_b is not None:
+        held_b.thread.join(timeout=5)
+
+    with get_session(db_path) as session:
+        application = session.exec(
+            select(Application).where(Application.job_id == job_a)
+        ).all()[0]
+        saved = json.loads(application.screening_answers_json)
+        assert saved[0]["answer"] == "Yes"
+        assert saved[0]["answered_by"] == "human_partial"
