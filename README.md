@@ -114,10 +114,11 @@ if `NTFY_TOPIC` is set, pushed to your phone via [ntfy.sh](https://ntfy.sh).
 pytest
 ```
 
-78 tests, no live network/LLM/browser calls in the suite — external interactions (the Greenhouse
-API, the `claude` CLI, a real application form) were verified by hand during development and are
-then exercised in tests against saved fixtures or mocks. See `tests/fixtures/` for the saved
-Greenhouse API response and the real application-form HTML used to build the field-detection logic.
+189 tests, no live network/LLM/browser calls in the suite — external interactions (the Greenhouse,
+Lever, and Workday APIs, the `claude` CLI, a real application form) were verified by hand during
+development and are then exercised in tests against saved fixtures or mocks. See `tests/fixtures/`
+for the saved API responses and the real application-form HTML used to build the field-detection
+logic.
 
 ## Generating the demo assets
 
