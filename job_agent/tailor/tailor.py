@@ -133,13 +133,35 @@ def tailor_with_retry(
     return TailorResult(content=content, report=report, attempts=2)
 
 
+def _unwrap_json_answer(answer: str) -> str:
+    """The LLM sometimes wraps its answer in an extra JSON layer (e.g.
+    '{"screening_answer": "..."}') instead of plain text. Unwrap one
+    level if the whole answer parses as a JSON object with exactly one
+    string value; otherwise leave it unchanged (check_not_json_object in
+    validator.py is the backstop if this doesn't catch it)."""
+    stripped = answer.strip()
+    if not (stripped.startswith("{") and stripped.endswith("}")):
+        return answer
+    try:
+        parsed = json.loads(stripped)
+    except ValueError:
+        return answer
+    if isinstance(parsed, dict):
+        string_values = [v for v in parsed.values() if isinstance(v, str)]
+        if len(string_values) == 1:
+            return string_values[0]
+    return answer
+
+
 def draft_screening_answer(llm: LLMClient, master_resume: dict, question: str) -> TailorResult:
     prompt = (
         "Draft a short, honest answer to this job application screening "
         "question, using only facts/skills/experience already present in "
         "the candidate's master resume JSON below. If the master resume "
         "doesn't support a good answer, write a brief, generic, truthful "
-        "answer rather than inventing anything.\n\n"
+        "answer rather than inventing anything. Respond with the answer as "
+        "plain text in the `answer` field -- never as a nested JSON object "
+        "or another JSON string.\n\n"
         f"MASTER RESUME (JSON):\n{json.dumps(master_resume)}\n\n"
         f"QUESTION:\n{question}\n"
     )
@@ -159,6 +181,7 @@ def draft_screening_answer(llm: LLMClient, master_resume: dict, question: str) -
         if not content or "answer" not in content:
             return TailorResult(content=None, report=None, attempts=attempt)
 
+        content["answer"] = _unwrap_json_answer(content["answer"])
         report = validate_free_text(content["answer"], master_resume, field_name="screening_answer")
         if report.passed:
             return TailorResult(content=content, report=report, attempts=attempt)

@@ -206,6 +206,26 @@ def test_real_employer_abbreviation_with_period_does_not_false_positive():
     assert report.passed, report.flags
 
 
+def test_validate_free_text_rejects_json_object_shaped_answer():
+    # Regression: a real screening-answer draft was saved as the literal
+    # string '{"screening_answer": "..."}' instead of plain text and
+    # passed validation since it didn't fabricate any fact -- it was
+    # just malformed. check_not_json_object is the backstop.
+    report = validate_free_text(
+        '{"screening_answer": "I worked with Active Directory at Acme Corp."}', MASTER
+    )
+    assert not report.passed
+    assert any(f.category == "malformed_json" for f in report.flags)
+
+
+def test_validate_free_text_allows_prose_that_happens_to_start_and_end_with_braces():
+    # Text that starts with "{" and ends with "}" but isn't actually
+    # valid JSON (just happens to use the characters) must not be
+    # mistaken for the malformed-JSON case.
+    report = validate_free_text("{This is just a sentence in braces}", MASTER)
+    assert report.passed
+
+
 def test_slash_joined_compound_of_two_real_skills_does_not_false_positive():
     # Regression: the master resume lists "Python" and "JavaScript" as
     # separate skills (space-joined in the corpus text), but a tailored

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 
@@ -206,6 +207,23 @@ def _extra_allowed_word_set(extra_allowed_terms: list[str] | None) -> set[str]:
     return words
 
 
+def check_not_json_object(text: str, field_name: str) -> list[FlagItem]:
+    """Catches an LLM answer that's still JSON-object-shaped (e.g.
+    '{"screening_answer": "..."}') instead of plain text -- a real
+    screening-question answer should never look like this, whether or
+    not an unwrap attempt already ran upstream."""
+    stripped = text.strip()
+    if not (stripped.startswith("{") and stripped.endswith("}")):
+        return []
+    try:
+        parsed = json.loads(stripped)
+    except ValueError:
+        return []
+    if isinstance(parsed, dict):
+        return [FlagItem(category="malformed_json", token=stripped[:60], field=field_name)]
+    return []
+
+
 def validate_free_text(
     text: str, master: dict, field_name: str = "text", extra_allowed_terms: list[str] | None = None
 ) -> ValidationReport:
@@ -221,8 +239,10 @@ def validate_free_text(
     )
     master_skills = _master_skill_set(master)
 
-    flags = check_numbers(text, field_name, master_numbers) + check_capitalized_terms(
-        text, field_name, master_words, master_skills
+    flags = (
+        check_numbers(text, field_name, master_numbers)
+        + check_capitalized_terms(text, field_name, master_words, master_skills)
+        + check_not_json_object(text, field_name)
     )
     return ValidationReport(passed=len(flags) == 0, flags=flags)
 

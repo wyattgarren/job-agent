@@ -81,6 +81,21 @@ def test_question_field_ids_excludes_eeo_fields(page):
     assert "veteran_status" not in ids
 
 
+def test_question_field_ids_excludes_label_and_description_elements(page):
+    # Regression: Greenhouse gives each question's <label> (and
+    # sometimes a help-text element) an id with the same "question_<id>"
+    # prefix (e.g. "question_39294397002-label") -- the real fixture has
+    # one for every question. The old bare `[id^="question_"]` selector
+    # matched those too, treating each as its own phantom question with
+    # no real label text, wasting an LLM call per field in production.
+    ids = question_field_ids(page)
+    assert not any(i.endswith("-label") for i in ids)
+    assert not any(i.endswith("-description") for i in ids)
+    # The real fixture has exactly 10 distinct real question fields --
+    # with the bug, this would be ~20 (each one doubled by its label).
+    assert len(ids) == len(set(ids)) == 10
+
+
 def test_label_text_known_fields(page):
     assert label_text(page, "question_39294397002") == "LinkedIn Profile"
     assert "visa" in label_text(page, "question_39294402002").lower()

@@ -103,3 +103,32 @@ def test_draft_screening_answer_retries_on_fabrication():
     result = draft_screening_answer(llm, MASTER, "What relevant experience do you have?")
     assert result.report.passed
     assert len(llm.calls) == 2
+
+
+def test_draft_screening_answer_unwraps_json_wrapped_response():
+    # Regression: a real DLH prefill run saved an answer that was
+    # literally the string '{"screening_answer": "..."}' instead of
+    # plain text -- the LLM nested its answer in an extra JSON layer.
+    llm = FakeLLMClient(
+        [{"answer": '{"screening_answer": "I worked with Active Directory at Acme Corp."}'}]
+    )
+    result = draft_screening_answer(llm, MASTER, "What relevant experience do you have?")
+    assert result.report.passed
+    assert result.content["answer"] == "I worked with Active Directory at Acme Corp."
+    assert len(llm.calls) == 1  # unwrapped cleanly, no retry needed
+
+
+def test_draft_screening_answer_rejects_answer_that_is_still_json_after_unwrap():
+    # If unwrapping doesn't produce a single plain string (e.g. multiple
+    # keys, or nested further), the validator backstop must still catch
+    # it and force a retry rather than silently saving malformed JSON.
+    llm = FakeLLMClient(
+        [
+            {"answer": '{"question": "x", "screening_answer": "y"}'},
+            {"answer": "I worked with Active Directory at Acme Corp."},
+        ]
+    )
+    result = draft_screening_answer(llm, MASTER, "What relevant experience do you have?")
+    assert result.report.passed
+    assert len(llm.calls) == 2
+    assert result.content["answer"] == "I worked with Active Directory at Acme Corp."

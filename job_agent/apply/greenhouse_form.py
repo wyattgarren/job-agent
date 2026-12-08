@@ -36,8 +36,23 @@ def split_name(full_name: str) -> tuple[str, str]:
 
 
 def question_field_ids(page: Page) -> list[str]:
-    ids = page.locator('[id^="question_"]').evaluate_all("els => els.map(e => e.id)")
-    return [i for i in ids if i and i not in _EEO_FIELD_IDS]
+    # Only real form controls -- Greenhouse also gives the <label> (and
+    # sometimes a help-text <div>) for each question an id with the same
+    # "question_<id>" prefix (e.g. "question_123-label",
+    # "question_123-description"), and the old bare `[id^="question_"]`
+    # selector matched those too, treating each one as its own phantom
+    # extra question with no real label, wasting an LLM call per field.
+    ids = page.locator(
+        'input[id^="question_"], textarea[id^="question_"], select[id^="question_"]'
+    ).evaluate_all("els => els.map(e => e.id)")
+    return [
+        i
+        for i in ids
+        if i
+        and i not in _EEO_FIELD_IDS
+        and not i.endswith("-label")
+        and not i.endswith("-description")
+    ]
 
 
 def label_text(page: Page, field_id: str) -> str:
