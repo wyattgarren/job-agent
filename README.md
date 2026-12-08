@@ -108,13 +108,37 @@ python -m job_agent run --hours 3     # the whole loop, on a schedule, for N hou
 failures, and ends with a summary: *"X ready for approval, Y need you, Z failed."* — printed and,
 if `NTFY_TOPIC` is set, pushed to your phone via [ntfy.sh](https://ntfy.sh).
 
+## Scheduling (macOS, optional)
+
+Two [launchd](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/Introduction.html)
+LaunchAgents, instead of leaving a terminal running:
+
+```bash
+python -m job_agent schedule install              # twice-daily discover -> score -> tailor
+python -m job_agent schedule status               # is it loaded? when does it next run?
+python -m job_agent schedule uninstall
+
+python -m job_agent schedule install-dashboard     # dashboard always reachable at :8000
+python -m job_agent schedule uninstall-dashboard
+```
+
+The scheduled run (times set in `config/settings.yaml`'s `schedule:` block, 7:30 AM / 6:00 PM by
+default) does **discover → score → tailor only — never prefill, never opens a browser.** Jobs that
+reach `TAILORED` just wait for you in the dashboard's "Ready to prefill" section; nothing more
+automated than that happens unattended. It waits for internet on startup (retrying for up to
+`internet_wait_minutes`) and skips cleanly — no job states touched — if it's still offline, or if a
+manual `run --hours` is already in progress (both share one lock file, so they can never overlap).
+Logs to `logs/scheduled.log`; the dashboard agent logs to `logs/dashboard.log` (both rotated,
+gitignored). Installing either writes a plist to `~/Library/LaunchAgents/` with this machine's
+resolved `.venv` and `claude` CLI paths baked in — nothing machine-specific is committed to the repo.
+
 ## Tests
 
 ```bash
 pytest
 ```
 
-241 tests, no live network/LLM calls in the suite, and no real external browser calls (automated
+344 tests, no live network/LLM calls in the suite, and no real external browser calls (automated
 fixtures navigate to local files only) — external interactions (the Greenhouse,
 Lever, and Workday APIs, the `claude` CLI, a real application form) were verified by hand during
 development and are then exercised in tests against saved fixtures or mocks. See `tests/fixtures/`
