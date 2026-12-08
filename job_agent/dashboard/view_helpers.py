@@ -1,5 +1,15 @@
 from __future__ import annotations
 
+from sqlmodel import Session, func, select
+
+from job_agent.models import Job, JobState
+
+
+def applied_count(session: Session) -> int:
+    return session.exec(
+        select(func.count()).select_from(Job).where(Job.state == JobState.APPLIED)
+    ).one()
+
 
 def build_resume_diff(tailored_content: dict, master_resume: dict) -> dict:
     master_skills = master_resume.get("skills", []) or []

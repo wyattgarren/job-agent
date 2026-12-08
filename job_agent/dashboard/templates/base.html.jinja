@@ -11,6 +11,7 @@
   .badge { background: #c0392b; color: white; border-radius: 1rem; padding: 0.1rem 0.6rem; font-size: 0.8rem; }
   .badge-stretch { background: #b7791f; }
   .badge-unverified { background: #6b7280; }
+  .badge-applied { background: #2e7d32; }
   table { width: 100%; border-collapse: collapse; }
   th, td { text-align: left; padding: 0.5rem; border-bottom: 1px solid #ccc; vertical-align: top; }
   .score { font-weight: bold; }
@@ -30,7 +31,9 @@
 <body>
   <nav>
     <a href="/queue">job-agent</a>
+    <a href="/applications">Applications</a>
     <a href="/settings/standard-answers">Standard Answers</a>
+    <a href="/applications"><span class="badge badge-applied">Applied: {{ applied_count or 0 }}</span></a>
     {% if needs_human_count %}
     <a href="/queue#needs-human"><span class="badge">{{ needs_human_count }} need{{ "s" if needs_human_count == 1 else "" }} you</span></a>
     {% endif %}

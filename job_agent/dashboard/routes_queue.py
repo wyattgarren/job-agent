@@ -9,7 +9,7 @@ from fastapi.templating import Jinja2Templates
 from sqlmodel import Session, select
 
 from job_agent.dashboard.deps import session_dependency
-from job_agent.dashboard.view_helpers import build_resume_diff
+from job_agent.dashboard.view_helpers import applied_count, build_resume_diff
 from job_agent.models import Application, Job, JobState, StateTransition
 from job_agent.resume import load_master_resume
 
@@ -41,6 +41,7 @@ def queue(request: Request, session: Session = Depends(session_dependency)):
             "jobs": jobs,
             "needs_human_count": _needs_human_count(session),
             "needs_human_entries": _needs_human_entries(session),
+            "applied_count": applied_count(session),
         },
     )
 
@@ -126,6 +127,7 @@ def job_detail(request: Request, job_id: int, session: Session = Depends(session
             "needs_human_count": _needs_human_count(session),
             "last_transition_reason": last_transition.reason if last_transition else None,
             "last_transition_at": last_transition.timestamp if last_transition else None,
+            "applied_count": applied_count(session),
         },
     )
 

@@ -1,0 +1,65 @@
+{% extends "base.html.jinja" %}
+{% block title %}Applications -- job-agent{% endblock %}
+{% block content %}
+<h1>Applications</h1>
+
+<section>
+  <p><strong>{{ total_applied }}</strong> total applied &middot;
+     <strong>{{ this_week }}</strong> this week &middot;
+     <strong>{{ this_month }}</strong> this month</p>
+  {% if other_status_counts %}
+  <p>
+    {% for row in other_status_counts %}
+    {{ row.state }}: {{ row.count }}{% if not loop.last %} &middot; {% endif %}
+    {% endfor %}
+  </p>
+  {% endif %}
+</section>
+
+<section>
+  {% if entries %}
+  <table>
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Company</th>
+        <th>Title</th>
+        <th>Location</th>
+        <th>Tier</th>
+        <th>Date applied</th>
+        <th>Links</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for entry in entries %}
+      <tr>
+        <td>{{ entry.order_number }}</td>
+        <td>{{ entry.job.company }}</td>
+        <td>{{ entry.job.title }}</td>
+        <td>{{ entry.job.location or ("Remote" if entry.job.remote else "") }}</td>
+        <td>
+          {% if entry.job.fit_tier and entry.job.fit_tier.value == "stretch" %}
+          <span class="badge badge-stretch">STRETCH</span>
+          {% else %}
+          Good fit
+          {% endif %}
+        </td>
+        <td>{{ entry.applied_at.strftime('%b %d, %Y') if entry.applied_at else "-" }}</td>
+        <td>
+          <a href="{{ entry.job.url }}" target="_blank" rel="noopener">posting</a>
+          {% if entry.application and entry.application.resume_pdf_path %}
+          &middot; <a href="/jobs/{{ entry.job.id }}/resume.pdf" target="_blank" rel="noopener">resume</a>
+          {% endif %}
+          {% if entry.application and entry.application.cover_letter_pdf_path %}
+          &middot; <a href="/jobs/{{ entry.job.id }}/cover_letter.pdf" target="_blank" rel="noopener">cover letter</a>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty-state">No applications yet.</p>
+  {% endif %}
+</section>
+{% endblock %}
