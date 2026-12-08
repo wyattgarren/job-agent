@@ -34,10 +34,14 @@
 <p class="empty-state">Stopped for a human: {{ last_transition_reason }}</p>
 <p><a href="{{ job.url }}" target="_blank" rel="noopener">Open the original posting to apply manually &rarr;</a></p>
 <div class="actions">
+  <form method="post" action="/jobs/{{ job.id }}/resume_form">
+    <button type="submit">Resume form</button>
+  </form>
   <form method="post" action="/jobs/{{ job.id }}/mark_applied">
     <button class="approve" type="submit">Mark applied</button>
   </form>
 </div>
+<p class="empty-state">Resume form reopens the posting in a visible browser, re-fills everything already known, and highlights what's left -- it never submits on its own.</p>
 {% elif job.state.value == "APPLIED" %}
 {% if application and application.submitted_at %}
 <p>Submitted at {{ application.submitted_at.strftime('%b %d, %Y %I:%M %p UTC') }}. Confirmation screenshot is below.</p>

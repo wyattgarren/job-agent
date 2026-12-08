@@ -8,26 +8,20 @@ from fastapi import APIRouter, Depends, Form, HTTPException
 from fastapi.responses import RedirectResponse
 from sqlmodel import Session, select
 
-from job_agent.apply.runner import submit_job
+from job_agent.apply.base import ScreeningQuestion
+from job_agent.apply.hold_open import open_and_hold
+from job_agent.apply.runner import FORM_FILLERS, submit_job
 from job_agent.config import Settings
 from job_agent.dashboard.deps import session_dependency, settings_dependency
+from job_agent.db import get_session
 from job_agent.models import Application, Job, JobState, StateTransition
 from job_agent.resume import load_master_resume
 from job_agent.tailor.render_pdf import render_cover_letter_pdf, render_resume_pdf
+from job_agent.transitions import transition as _transition
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
-
-
-def _transition(session: Session, job: Job, new_state: JobState, reason: str) -> None:
-    old_state = job.state
-    job.state = new_state
-    session.add(job)
-    session.add(
-        StateTransition(job_id=job.id, from_state=old_state, to_state=new_state, reason=reason)
-    )
-    session.commit()
 
 
 def _get_job_or_404(session: Session, job_id: int) -> Job:
@@ -51,7 +45,7 @@ def approve_job(
     settings: Settings = Depends(settings_dependency),
 ):
     job = _get_job_or_404(session, job_id)
-    _transition(session, job, JobState.APPROVED, "approved via dashboard")
+    _transition(session, job, JobState.APPROVED, "approved via dashboard", settings)
     # Per the hard rule that nothing submits without a visible browser:
     # Approve directly launches the headed submit flow inline, rather
     # than silently submitting in the background.
@@ -83,6 +77,47 @@ def mark_applied(
         session.add(application)
         session.commit()
     _transition(session, job, JobState.APPLIED, reason or "marked applied manually via dashboard")
+    return RedirectResponse(url=f"/jobs/{job_id}", status_code=303)
+
+
+@router.post("/jobs/{job_id}/resume_form")
+def resume_form(
+    job_id: int,
+    session: Session = Depends(session_dependency),
+    settings: Settings = Depends(settings_dependency),
+):
+    job = _get_job_or_404(session, job_id)
+    if job.state != JobState.NEEDS_HUMAN:
+        raise HTTPException(
+            status_code=409, detail=f"cannot resume form from state {job.state.value}"
+        )
+    application = _latest_application(session, job_id)
+    if application is None:
+        raise HTTPException(status_code=400, detail="No application to resume")
+
+    form_filler = FORM_FILLERS.get(job.ats_type)
+    if form_filler is None:
+        raise HTTPException(status_code=400, detail=f"No form filler for ATS type {job.ats_type}")
+
+    master_resume = load_master_resume()
+    screening_questions = [
+        ScreeningQuestion(**q) for q in json.loads(application.screening_answers_json or "[]")
+    ]
+
+    # Reopens the posting in a fresh headed session, re-fills everything
+    # already known, and highlights what's left -- never auto-submits.
+    # Non-blocking: hands off to a background thread immediately, same
+    # mechanism prefill/submit use when they hit NEEDS_HUMAN.
+    open_and_hold(
+        job.id,
+        job.url,
+        form_filler,
+        master_resume,
+        application.resume_pdf_path,
+        application.cover_letter_pdf_path,
+        screening_questions,
+        session_factory=lambda: get_session(settings.database_path),
+    )
     return RedirectResponse(url=f"/jobs/{job_id}", status_code=303)
 
 

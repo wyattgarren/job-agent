@@ -11,11 +11,14 @@ from sqlmodel import Session, select
 from job_agent.apply.base import FormFiller, ScreeningQuestion
 from job_agent.apply.detection import detect_blocking_obstacle
 from job_agent.apply.greenhouse_form import GreenhouseFormFiller
+from job_agent.apply.hold_open import open_and_hold
 from job_agent.apply.lever_form import LeverFormFiller
 from job_agent.config import Settings
+from job_agent.db import get_session
 from job_agent.llm import get_llm_client
-from job_agent.models import Application, ATSType, Job, JobState, StandardAnswer, StateTransition
+from job_agent.models import Application, ATSType, Job, JobState, StandardAnswer
 from job_agent.resume import load_master_resume
+from job_agent.transitions import transition as _transition
 
 logger = logging.getLogger(__name__)
 
@@ -25,16 +28,6 @@ FORM_FILLERS: dict[ATSType, FormFiller] = {
     ATSType.GREENHOUSE: GreenhouseFormFiller(),
     ATSType.LEVER: LeverFormFiller(),
 }
-
-
-def _transition(session: Session, job: Job, new_state: JobState, reason: str) -> None:
-    old_state = job.state
-    job.state = new_state
-    session.add(job)
-    session.add(
-        StateTransition(job_id=job.id, from_state=old_state, to_state=new_state, reason=reason)
-    )
-    session.commit()
 
 
 def _load_standard_answers(session: Session) -> dict[str, str]:
@@ -49,15 +42,43 @@ def _latest_application(session: Session, job_id: int) -> Application | None:
     return apps[0] if apps else None
 
 
+def _hold_open_for_job(
+    settings: Settings,
+    job: Job,
+    form_filler: FormFiller,
+    master_resume: dict,
+    application: Application,
+    screening_questions: list[ScreeningQuestion],
+) -> None:
+    """Relaunches a fresh headed session on a background thread and hands
+    off immediately, instead of just closing the browser on NEEDS_HUMAN --
+    keeps the form open, filled with everything already known, highlighted
+    at what's left, and never auto-submits. A fresh session rather than
+    the exact tab that was just open: Playwright's sync API ties a
+    page/browser to the thread that created it, so handing the literal
+    object to a background thread isn't supported -- re-navigating is the
+    safe way to show a live, interactive window on its own thread."""
+    open_and_hold(
+        job.id,
+        job.url,
+        form_filler,
+        master_resume,
+        application.resume_pdf_path,
+        application.cover_letter_pdf_path,
+        screening_questions,
+        session_factory=lambda: get_session(settings.database_path),
+    )
+
+
 def prefill_job(session: Session, settings: Settings, job: Job, headless: bool = True) -> Job:
     application = _latest_application(session, job.id)
     if application is None:
-        _transition(session, job, JobState.NEEDS_HUMAN, "no tailored application to prefill")
+        _transition(session, job, JobState.NEEDS_HUMAN, "no tailored application to prefill", settings)
         return job
 
     form_filler = FORM_FILLERS.get(job.ats_type)
     if form_filler is None:
-        _transition(session, job, JobState.NEEDS_HUMAN, f"no form filler for ATS type {job.ats_type}")
+        _transition(session, job, JobState.NEEDS_HUMAN, f"no form filler for ATS type {job.ats_type}", settings)
         return job
 
     master_resume = load_master_resume()
@@ -85,7 +106,9 @@ def prefill_job(session: Session, settings: Settings, job: Job, headless: bool =
                 application.screenshots_dir = str(screenshots_dir)
                 session.add(application)
                 session.commit()
-                _transition(session, job, JobState.NEEDS_HUMAN, blocking_reason)
+                _transition(session, job, JobState.NEEDS_HUMAN, blocking_reason, settings)
+                if not headless:
+                    _hold_open_for_job(settings, job, form_filler, master_resume, application, [])
                 return job
 
             result = form_filler.prefill(
@@ -107,7 +130,7 @@ def prefill_job(session: Session, settings: Settings, job: Job, headless: bool =
             session.add(application)
             session.commit()
 
-            _transition(session, job, JobState.PENDING_APPROVAL, "prefilled, awaiting approval")
+            _transition(session, job, JobState.PENDING_APPROVAL, "prefilled, awaiting approval", settings)
             return job
         except Exception as exc:  # noqa: BLE001 -- any unexpected automation failure is "unexpected"
             logger.error("Prefill failed for job %s: %s", job.id, exc)
@@ -115,7 +138,9 @@ def prefill_job(session: Session, settings: Settings, job: Job, headless: bool =
                 page.screenshot(path=str(screenshots_dir / "error.png"), full_page=True)
             except Exception:
                 logger.debug("Could not capture error screenshot for job %s", job.id)
-            _transition(session, job, JobState.NEEDS_HUMAN, f"unexpected error during prefill: {exc}")
+            _transition(session, job, JobState.NEEDS_HUMAN, f"unexpected error during prefill: {exc}", settings)
+            if not headless:
+                _hold_open_for_job(settings, job, form_filler, master_resume, application, [])
             return job
         finally:
             browser.close()
@@ -135,31 +160,38 @@ def _unanswered_required_questions(application: Application) -> list[dict]:
 
 def submit_job(session: Session, settings: Settings, job: Job) -> Job:
     if job.state != JobState.APPROVED:
-        _transition(session, job, JobState.NEEDS_HUMAN, f"cannot submit job in state {job.state}")
+        _transition(session, job, JobState.NEEDS_HUMAN, f"cannot submit job in state {job.state}", settings)
         return job
 
     application = _latest_application(session, job.id)
     if application is None:
-        _transition(session, job, JobState.NEEDS_HUMAN, "no application to submit")
-        return job
-
-    outstanding = _unanswered_required_questions(application)
-    if outstanding:
-        reason = "unanswered required question(s): " + "; ".join(
-            q.get("question_text", q.get("field_id", "")) for q in outstanding
-        )
-        _transition(session, job, JobState.NEEDS_HUMAN, reason)
+        _transition(session, job, JobState.NEEDS_HUMAN, "no application to submit", settings)
         return job
 
     form_filler = FORM_FILLERS.get(job.ats_type)
     if form_filler is None:
-        _transition(session, job, JobState.NEEDS_HUMAN, f"no form filler for ATS type {job.ats_type}")
+        _transition(session, job, JobState.NEEDS_HUMAN, f"no form filler for ATS type {job.ats_type}", settings)
         return job
 
     master_resume = load_master_resume()
     screening_questions = [
         ScreeningQuestion(**q) for q in json.loads(application.screening_answers_json or "[]")
     ]
+
+    outstanding = _unanswered_required_questions(application)
+    if outstanding:
+        reason = "unanswered required question(s): " + "; ".join(
+            q.get("question_text", q.get("field_id", "")) for q in outstanding
+        )
+        _transition(session, job, JobState.NEEDS_HUMAN, reason, settings)
+        # Open a fresh headed session filled with everything already
+        # known and highlight what's left, instead of leaving the human
+        # with nothing but the dashboard's text summary of what's
+        # missing -- this is the real case that motivated holding forms
+        # open: Approve already runs this inline and used to just vanish
+        # the window the moment it found something unanswered.
+        _hold_open_for_job(settings, job, form_filler, master_resume, application, screening_questions)
+        return job
 
     screenshots_dir = settings.output_dir / str(job.id) / "screenshots"
     screenshots_dir.mkdir(parents=True, exist_ok=True)
@@ -175,7 +207,8 @@ def submit_job(session: Session, settings: Settings, job: Job) -> Job:
             blocking_reason = detect_blocking_obstacle(page)
             if blocking_reason:
                 page.screenshot(path=str(screenshots_dir / "submit_blocked.png"), full_page=True)
-                _transition(session, job, JobState.NEEDS_HUMAN, blocking_reason)
+                _transition(session, job, JobState.NEEDS_HUMAN, blocking_reason, settings)
+                _hold_open_for_job(settings, job, form_filler, master_resume, application, screening_questions)
                 return job
 
             form_filler.refill_from_saved(
@@ -199,7 +232,7 @@ def submit_job(session: Session, settings: Settings, job: Job) -> Job:
             session.add(application)
             session.commit()
 
-            _transition(session, job, JobState.APPLIED, "submitted")
+            _transition(session, job, JobState.APPLIED, "submitted", settings)
             return job
         except Exception as exc:  # noqa: BLE001
             logger.error("Submit failed for job %s: %s", job.id, exc)
@@ -207,7 +240,7 @@ def submit_job(session: Session, settings: Settings, job: Job) -> Job:
                 page.screenshot(path=str(screenshots_dir / "submit_error.png"), full_page=True)
             except Exception:
                 logger.debug("Could not capture error screenshot for job %s", job.id)
-            _transition(session, job, JobState.FAILED, f"submit error: {exc}")
+            _transition(session, job, JobState.FAILED, f"submit error: {exc}", settings)
             return job
         finally:
             browser.close()

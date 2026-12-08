@@ -167,6 +167,70 @@ def test_prefill_job_unexpected_error_moves_to_needs_human(session, monkeypatch,
     assert result.state == JobState.NEEDS_HUMAN
 
 
+def test_prefill_job_headless_captcha_does_not_hold_session_open(session, monkeypatch, tmp_path):
+    # The normal autonomous loop always runs prefill headless -- there's
+    # no visible window to hold open, so it must close immediately like
+    # before and never spin up a held session.
+    held_calls = []
+    monkeypatch.setattr(runner_module, "open_and_hold", lambda *a, **k: held_calls.append((a, k)))
+    job = _make_job(session)
+    page = FakePage(blocked=True)
+    monkeypatch.setattr(runner_module, "sync_playwright", lambda: FakePlaywrightContext(page))
+    monkeypatch.setattr(runner_module, "detect_blocking_obstacle", lambda p: "CAPTCHA detected (recaptcha)")
+    monkeypatch.setattr(runner_module, "load_master_resume", lambda: MASTER)
+    monkeypatch.setattr(runner_module, "get_llm_client", lambda settings: object())
+    settings = Settings()
+    settings.paths.output_dir = str(tmp_path)
+
+    result = runner_module.prefill_job(session, settings, job, headless=True)
+
+    assert result.state == JobState.NEEDS_HUMAN
+    assert held_calls == []
+
+
+def test_prefill_job_headed_captcha_holds_session_open(session, monkeypatch, tmp_path):
+    # A manual `--headed` prefill run (or a future headed single-job
+    # action) genuinely has a visible window -- CAPTCHA/"any other
+    # error" must hold it open rather than closing it.
+    held_calls = []
+    monkeypatch.setattr(runner_module, "open_and_hold", lambda *a, **k: held_calls.append((a, k)))
+    job = _make_job(session)
+    page = FakePage(blocked=True)
+    monkeypatch.setattr(runner_module, "sync_playwright", lambda: FakePlaywrightContext(page))
+    monkeypatch.setattr(runner_module, "detect_blocking_obstacle", lambda p: "CAPTCHA detected (recaptcha)")
+    monkeypatch.setattr(runner_module, "load_master_resume", lambda: MASTER)
+    monkeypatch.setattr(runner_module, "get_llm_client", lambda settings: object())
+    settings = Settings()
+    settings.paths.output_dir = str(tmp_path)
+
+    result = runner_module.prefill_job(session, settings, job, headless=False)
+
+    assert result.state == JobState.NEEDS_HUMAN
+    assert len(held_calls) == 1
+    assert held_calls[0][0][0] == job.id
+
+
+def test_prefill_job_headed_unexpected_error_holds_session_open(session, monkeypatch, tmp_path):
+    held_calls = []
+    monkeypatch.setattr(runner_module, "open_and_hold", lambda *a, **k: held_calls.append((a, k)))
+    job = _make_job(session)
+    page = FakePage()
+    monkeypatch.setattr(runner_module, "sync_playwright", lambda: FakePlaywrightContext(page))
+    monkeypatch.setattr(runner_module, "detect_blocking_obstacle", lambda p: None)
+    monkeypatch.setattr(runner_module, "load_master_resume", lambda: MASTER)
+    monkeypatch.setattr(runner_module, "get_llm_client", lambda settings: object())
+    monkeypatch.setitem(
+        runner_module.FORM_FILLERS, ATSType.GREENHOUSE, FakeFormFiller(raise_error=True)
+    )
+    settings = Settings()
+    settings.paths.output_dir = str(tmp_path)
+
+    result = runner_module.prefill_job(session, settings, job, headless=False)
+
+    assert result.state == JobState.NEEDS_HUMAN
+    assert len(held_calls) == 1
+
+
 def test_prefill_job_no_application_moves_to_needs_human(session, monkeypatch, tmp_path):
     job = Job(
         ats_type=ATSType.GREENHOUSE,
@@ -226,6 +290,13 @@ def test_submit_job_rejects_non_approved_job(session, monkeypatch, tmp_path):
 
 
 def test_submit_job_blocks_on_unanswered_required_question(session, monkeypatch, tmp_path):
+    # Submit always runs headed, so the NEEDS_HUMAN branches here must
+    # hold a fresh session open rather than just closing -- spy on
+    # open_and_hold (never launch a real browser from the test suite).
+    held_calls = []
+    monkeypatch.setattr(
+        runner_module, "open_and_hold", lambda *a, **k: held_calls.append((a, k))
+    )
     questions = [ScreeningQuestion(field_id="q1", question_text="Visa sponsorship?", requires_human=True)]
     job = _make_approved_job(session, screening_questions=questions)
     settings = Settings()
@@ -234,6 +305,10 @@ def test_submit_job_blocks_on_unanswered_required_question(session, monkeypatch,
     result = runner_module.submit_job(session, settings, job)
 
     assert result.state == JobState.NEEDS_HUMAN
+    assert len(held_calls) == 1
+    held_args = held_calls[0][0]
+    assert held_args[0] == job.id
+    assert held_args[1] == job.url
 
 
 def test_submit_job_success_moves_to_applied(session, monkeypatch, tmp_path):
@@ -262,6 +337,10 @@ def test_submit_job_success_moves_to_applied(session, monkeypatch, tmp_path):
 
 
 def test_submit_job_captcha_blocks_submit(session, monkeypatch, tmp_path):
+    held_calls = []
+    monkeypatch.setattr(
+        runner_module, "open_and_hold", lambda *a, **k: held_calls.append((a, k))
+    )
     job = _make_approved_job(session)
     page = FakePage()
     monkeypatch.setattr(runner_module, "sync_playwright", lambda: FakePlaywrightContext(page))
@@ -276,6 +355,7 @@ def test_submit_job_captcha_blocks_submit(session, monkeypatch, tmp_path):
 
     assert result.state == JobState.NEEDS_HUMAN
     assert not filler.submit_called
+    assert len(held_calls) == 1
 
 
 def test_submit_job_unexpected_error_moves_to_failed(session, monkeypatch, tmp_path):
