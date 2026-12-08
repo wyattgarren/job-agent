@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import argparse
 import logging
+import time
 
 from job_agent.apply.runner import prefill_tailored_jobs, submit_approved_jobs
 from job_agent.config import PROJECT_ROOT, get_settings
 from job_agent.db import get_session, init_db
 from job_agent.discover.pipeline import run_discovery
+from job_agent.llm import get_llm_client
+from job_agent.llm.base import LLMError
 from job_agent.logging_conf import configure_logging
 from job_agent.notify.ntfy import send_notification
 from job_agent.runner.loop import run_cycle, run_for_duration
@@ -114,6 +117,27 @@ def cmd_scheduled_run(args: argparse.Namespace) -> None:
             )
             send_notification(settings, "skipped: no internet")
             return
+
+        llm = get_llm_client(settings)
+        health_check_passed = False
+        for attempt in range(2):
+            try:
+                llm.complete("Reply with exactly the word: OK", timeout_s=60)
+                health_check_passed = True
+                break
+            except LLMError as exc:
+                if attempt == 0:
+                    logger.warning(
+                        "Claude CLI health check failed (attempt 1/2): %s -- retrying in 15s", exc
+                    )
+                    time.sleep(15)
+                else:
+                    logger.error("Claude CLI health check failed: %s", exc)
+
+        if not health_check_passed:
+            send_notification(settings, "scheduled run failed: claude CLI not working (check login)")
+            return
+        logger.info("Claude CLI health check passed.")
 
         init_db(settings.database_path)
         with get_session(settings.database_path) as session:

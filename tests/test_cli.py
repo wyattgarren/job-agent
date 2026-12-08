@@ -108,6 +108,22 @@ def test_cmd_scheduled_run_skips_and_notifies_when_offline(tmp_path, monkeypatch
     assert notified == ["skipped: no internet"]
 
 
+class _FakeLLMClient:
+    """Tracks every complete() call; each entry in `behaviors` is either
+    an exception instance to raise or a plain value to return."""
+
+    def __init__(self, *behaviors):
+        self._behaviors = list(behaviors)
+        self.calls = 0
+
+    def complete(self, prompt, *, timeout_s=120, **kwargs):
+        self.calls += 1
+        behavior = self._behaviors.pop(0)
+        if isinstance(behavior, Exception):
+            raise behavior
+        return behavior
+
+
 def test_cmd_scheduled_run_runs_one_cycle_and_sends_summary(tmp_path, monkeypatch):
     settings = Settings()
     settings.paths.database = str(tmp_path / "scheduled_test.db")
@@ -115,6 +131,8 @@ def test_cmd_scheduled_run_runs_one_cycle_and_sends_summary(tmp_path, monkeypatc
     monkeypatch.setattr(cli_module, "RUN_LOCK_PATH", tmp_path / "run.lock")
     monkeypatch.setattr(cli_module, "configure_logging", lambda *a, **k: None)
     monkeypatch.setattr(cli_module, "wait_for_internet", lambda **k: True)
+    monkeypatch.setattr(cli_module, "get_llm_client", lambda settings: _FakeLLMClient("OK"))
+    monkeypatch.setattr(cli_module.time, "sleep", lambda s: None)
 
     calls = []
     monkeypatch.setattr(
@@ -127,6 +145,68 @@ def test_cmd_scheduled_run_runs_one_cycle_and_sends_summary(tmp_path, monkeypatc
 
     assert calls == [False]
     assert len(notified) == 1
+
+
+def test_cmd_scheduled_run_skips_and_alerts_when_claude_health_check_fails(tmp_path, monkeypatch):
+    from job_agent.llm.base import LLMError
+
+    settings = Settings()
+    settings.paths.database = str(tmp_path / "scheduled_test.db")
+    monkeypatch.setattr(cli_module, "get_settings", lambda: settings)
+    monkeypatch.setattr(cli_module, "RUN_LOCK_PATH", tmp_path / "run.lock")
+    monkeypatch.setattr(cli_module, "configure_logging", lambda *a, **k: None)
+    monkeypatch.setattr(cli_module, "wait_for_internet", lambda **k: True)
+
+    fake_client = _FakeLLMClient(LLMError("not logged in"), LLMError("not logged in"))
+    monkeypatch.setattr(cli_module, "get_llm_client", lambda settings: fake_client)
+    sleeps = []
+    monkeypatch.setattr(cli_module.time, "sleep", lambda s: sleeps.append(s))
+
+    init_db_calls = []
+    monkeypatch.setattr(cli_module, "init_db", lambda path: init_db_calls.append(path))
+    run_cycle_calls = []
+    monkeypatch.setattr(cli_module, "run_cycle", lambda *a, **k: run_cycle_calls.append(1))
+    notified = []
+    monkeypatch.setattr(cli_module, "send_notification", lambda settings, text: notified.append(text))
+
+    cli_module.cmd_scheduled_run(argparse.Namespace())
+
+    assert fake_client.calls == 2  # one retry, then gave up
+    assert sleeps == [15]
+    assert init_db_calls == []
+    assert run_cycle_calls == []
+    assert notified == ["scheduled run failed: claude CLI not working (check login)"]
+
+
+def test_cmd_scheduled_run_proceeds_after_one_failed_health_check_attempt(tmp_path, monkeypatch):
+    from job_agent.llm.base import LLMError
+
+    settings = Settings()
+    settings.paths.database = str(tmp_path / "scheduled_test.db")
+    monkeypatch.setattr(cli_module, "get_settings", lambda: settings)
+    monkeypatch.setattr(cli_module, "RUN_LOCK_PATH", tmp_path / "run.lock")
+    monkeypatch.setattr(cli_module, "configure_logging", lambda *a, **k: None)
+    monkeypatch.setattr(cli_module, "wait_for_internet", lambda **k: True)
+
+    fake_client = _FakeLLMClient(LLMError("still starting up"), "OK")
+    monkeypatch.setattr(cli_module, "get_llm_client", lambda settings: fake_client)
+    sleeps = []
+    monkeypatch.setattr(cli_module.time, "sleep", lambda s: sleeps.append(s))
+
+    run_cycle_calls = []
+    monkeypatch.setattr(
+        cli_module, "run_cycle", lambda settings, include_prefill=True: run_cycle_calls.append(include_prefill)
+    )
+    notified = []
+    monkeypatch.setattr(cli_module, "send_notification", lambda settings, text: notified.append(text))
+
+    cli_module.cmd_scheduled_run(argparse.Namespace())
+
+    assert fake_client.calls == 2  # failed once, retried once, succeeded
+    assert sleeps == [15]
+    assert run_cycle_calls == [False]
+    assert len(notified) == 1
+    assert notified[0] != "scheduled run failed: claude CLI not working (check login)"
     assert "new jobs ready" in notified[0]
 
 

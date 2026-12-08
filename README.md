@@ -128,6 +128,9 @@ reach `TAILORED` just wait for you in the dashboard's "Ready to prefill" section
 automated than that happens unattended. It waits for internet on startup (retrying for up to
 `internet_wait_minutes`) and skips cleanly — no job states touched — if it's still offline, or if a
 manual `run --hours` is already in progress (both share one lock file, so they can never overlap).
+It then sends one tiny prompt through the `claude` CLI as a health check (one retry after 15s, since
+`claude` can be slow to start right after the Mac wakes) — if that still fails, it alerts via ntfy
+("scheduled run failed: claude CLI not working (check login)") and stops before touching anything.
 Logs to `logs/scheduled.log`; the dashboard agent logs to `logs/dashboard.log` (both rotated,
 gitignored). Installing either writes a plist to `~/Library/LaunchAgents/` with this machine's
 resolved `.venv` and `claude` CLI paths baked in — nothing machine-specific is committed to the repo.
@@ -138,7 +141,7 @@ resolved `.venv` and `claude` CLI paths baked in — nothing machine-specific is
 pytest
 ```
 
-344 tests, no live network/LLM calls in the suite, and no real external browser calls (automated
+346 tests, no live network/LLM calls in the suite, and no real external browser calls (automated
 fixtures navigate to local files only) — external interactions (the Greenhouse,
 Lever, and Workday APIs, the `claude` CLI, a real application form) were verified by hand during
 development and are then exercised in tests against saved fixtures or mocks. See `tests/fixtures/`
