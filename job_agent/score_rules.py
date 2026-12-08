@@ -62,6 +62,13 @@ def check_hard_blockers(parsed: dict, settings: Settings, master_resume: dict) -
             if missing:
                 return f"requires certification(s) not held: {', '.join(missing)}"
 
+    if (
+        blockers.reject_internship_requiring_enrollment
+        and parsed.get("is_internship")
+        and parsed.get("requires_current_enrollment")
+    ):
+        return "requires current student enrollment"
+
     return None
 
 

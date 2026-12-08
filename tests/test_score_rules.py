@@ -21,6 +21,8 @@ def _parsed(**overrides) -> dict:
         "requires_clearance": False,
         "required_min_years_experience": None,
         "required_certifications": [],
+        "is_internship": False,
+        "requires_current_enrollment": False,
     }
     base.update(overrides)
     return base
@@ -86,6 +88,46 @@ def test_required_cert_not_in_resume_at_all_blocks():
 
 def test_no_required_certifications_does_not_block():
     assert check_hard_blockers(_parsed(required_certifications=[]), SETTINGS, MASTER) is None
+
+
+def test_internship_requiring_enrollment_blocks():
+    reason = check_hard_blockers(
+        _parsed(is_internship=True, requires_current_enrollment=True), SETTINGS, MASTER
+    )
+    assert reason is not None
+    assert "enrollment" in reason
+
+
+def test_internship_not_requiring_enrollment_does_not_block():
+    # Real case: DLH's posting accepts "current enrollment in, OR
+    # demonstrated interest in pursuing" a degree -- not an absolute
+    # enrollment requirement, so this must not block.
+    reason = check_hard_blockers(
+        _parsed(is_internship=True, requires_current_enrollment=False), SETTINGS, MASTER
+    )
+    assert reason is None
+
+
+def test_non_internship_requiring_enrollment_does_not_block():
+    # The rule is specifically about internships -- a non-internship
+    # posting that happened to get requires_current_enrollment=True
+    # (shouldn't normally happen, but guard it) must not block.
+    reason = check_hard_blockers(
+        _parsed(is_internship=False, requires_current_enrollment=True), SETTINGS, MASTER
+    )
+    assert reason is None
+
+
+def test_enrollment_blocker_disabled_in_settings_never_blocks():
+    settings = Settings(
+        score_threshold=65,
+        stretch_threshold=40,
+        hard_blockers={"reject_internship_requiring_enrollment": False},
+    )
+    reason = check_hard_blockers(
+        _parsed(is_internship=True, requires_current_enrollment=True), settings, MASTER
+    )
+    assert reason is None
 
 
 def test_cert_blocker_disabled_in_settings_never_blocks():

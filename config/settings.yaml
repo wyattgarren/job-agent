@@ -14,6 +14,9 @@ hard_blockers:
   max_required_years_experience: 4
   # a required cert you don't hold (see data/master_resume.yaml cert status) is a blocker
   require_held_certifications: true
+  # an internship that REQUIRES current enrollment (not just "preferred" or
+  # "or demonstrated interest") is a blocker once you've graduated
+  reject_internship_requiring_enrollment: true
 
 # Across SCORED/TAILORED/PENDING_APPROVAL/APPROVED/APPLIED jobs, never let more
 # than max_per_company qualify within window_days of being scored. When a

@@ -19,6 +19,8 @@ def _score_response(**overrides) -> LLMResponse:
         "required_min_years_experience": None,
         "required_certifications": [],
         "gap_note": "",
+        "is_internship": False,
+        "requires_current_enrollment": False,
     }
     parsed.update(overrides)
     return LLMResponse(text="", parsed=parsed, raw={}, model="test", cost_info=None)
@@ -109,6 +111,24 @@ def test_score_job_blocked_by_clearance_rejects_regardless_of_score(session, mon
 
     assert result.state == JobState.REJECTED
     assert "clearance" in result.score_reason
+    assert result.fit_tier is None
+
+
+def test_score_job_blocked_by_internship_enrollment_requirement(session, monkeypatch):
+    job = _make_job(session)
+    monkeypatch.setattr(
+        score_module,
+        "get_llm_client",
+        lambda settings: FakeLLMClient(
+            _score_response(score=90, is_internship=True, requires_current_enrollment=True)
+        ),
+    )
+    settings = Settings(score_threshold=65, stretch_threshold=40)
+
+    result = score_module.score_job(session, settings, job, "skills: python", MASTER)
+
+    assert result.state == JobState.REJECTED
+    assert "enrollment" in result.score_reason
     assert result.fit_tier is None
 
 

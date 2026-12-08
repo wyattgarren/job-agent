@@ -46,6 +46,21 @@ SCORE_RESPONSE_SCHEMA = {
                 "there's no real gap worth naming."
             ),
         },
+        "is_internship": {
+            "type": "boolean",
+            "description": "True if this posting is for an internship/co-op position.",
+        },
+        "requires_current_enrollment": {
+            "type": "boolean",
+            "description": (
+                "True only if the posting states, as an actual REQUIREMENT, "
+                "that the candidate must be currently enrolled in a degree "
+                "program. False if enrollment is merely preferred, if the "
+                "posting accepts recent graduates or 'interest in pursuing' "
+                "a degree as an alternative, or if the posting isn't an "
+                "internship at all."
+            ),
+        },
     },
     "required": [
         "score",
@@ -54,6 +69,8 @@ SCORE_RESPONSE_SCHEMA = {
         "required_min_years_experience",
         "required_certifications",
         "gap_note",
+        "is_internship",
+        "requires_current_enrollment",
     ],
     "additionalProperties": False,
 }
@@ -69,7 +86,11 @@ def build_score_prompt(resume_summary: str, job_title: str, job_company: str, jo
         "(never from 'preferred'/'nice to have'/'a plus' language): whether "
         "an active security clearance is required, the minimum years of "
         "experience required (null if none stated as required), and any "
-        "required certification names. Finally, write a one-sentence "
+        "required certification names. Also determine whether this is an "
+        "internship/co-op posting, and whether it REQUIRES current "
+        "enrollment in a degree program (not merely preferred, and not if "
+        "the posting accepts 'interest in pursuing' a degree or recent "
+        "graduates as an alternative). Finally, write a one-sentence "
         "gap_note naming the single biggest honest gap, if any.\n\n"
         f"CANDIDATE RESUME SUMMARY:\n{resume_summary}\n\n"
         f"JOB: {job_title} at {job_company}\n\n"

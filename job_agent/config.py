@@ -77,6 +77,7 @@ class HardBlockerSettings(BaseModel):
     reject_if_clearance_required: bool = True
     max_required_years_experience: int = 4
     require_held_certifications: bool = True
+    reject_internship_requiring_enrollment: bool = True
 
 
 class ApplicationCapSettings(BaseModel):
