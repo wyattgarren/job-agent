@@ -303,3 +303,34 @@ def test_open_and_hold_eviction_persists_the_evicted_sessions_values(tmp_path):
         saved = json.loads(application.screening_answers_json)
         assert saved[0]["answer"] == "Yes"
         assert saved[0]["answered_by"] == "human_partial"
+
+
+def test_close_all_held_sessions_closes_every_open_session(tmp_path):
+    from job_agent.apply.hold_open import _held, close_all_held_sessions
+
+    db_path = tmp_path / "test.db"
+    init_db(db_path)
+    fixture_path = tmp_path / "form.html"
+    fixture_path.write_text(FIXTURE_HTML)
+    url = f"file://{fixture_path}"
+
+    job_a = _seed_job_with_application(db_path, url + "#a")
+    job_b = _seed_job_with_application(db_path, url + "#b")
+    filler = FakeFormFiller()
+    questions = [ScreeningQuestion(field_id="q1", question_text="Q1", requires_human=True)]
+
+    open_and_hold(
+        job_a, url, filler, {}, None, None, questions,
+        session_factory=lambda: get_session(db_path), timeout_seconds=30,
+        headless=True, max_concurrent=2,
+    )
+    open_and_hold(
+        job_b, url, filler, {}, None, None, questions,
+        session_factory=lambda: get_session(db_path), timeout_seconds=30,
+        headless=True, max_concurrent=2,
+    )
+    assert set(_held) == {job_a, job_b}
+
+    close_all_held_sessions(timeout_seconds=10)
+
+    assert _held == {}

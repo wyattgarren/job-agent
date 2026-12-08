@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Form, HTTPException
@@ -10,19 +11,30 @@ from sqlmodel import Session, select
 
 from job_agent.apply.base import ScreeningQuestion
 from job_agent.apply.hold_open import open_and_hold
-from job_agent.apply.runner import FORM_FILLERS, submit_job
+from job_agent.apply.runner import FORM_FILLERS, prefill_job, prefill_tailored_jobs, submit_job
 from job_agent.config import Settings
 from job_agent.dashboard.deps import session_dependency, settings_dependency
 from job_agent.db import get_session
 from job_agent.discover.liveness import expire_if_dead
 from job_agent.models import Application, Job, JobState, StateTransition
 from job_agent.resume import load_master_resume
+from job_agent.runner.lock import RUN_LOCK_PATH, release_run_lock, run_lock, try_acquire_run_lock
 from job_agent.tailor.render_pdf import render_cover_letter_pdf, render_resume_pdf
 from job_agent.transitions import transition as _transition
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+# Guards _prefill_all_status, touched by both the request thread (start)
+# and the background worker thread (progress/completion).
+_prefill_all_lock = threading.Lock()
+_prefill_all_status: dict = {"running": False, "total": 0, "done": 0}
+
+
+def get_prefill_all_status() -> dict:
+    with _prefill_all_lock:
+        return dict(_prefill_all_status)
 
 
 def _get_job_or_404(session: Session, job_id: int) -> Job:
@@ -216,3 +228,61 @@ def edit_job(
     session.commit()
 
     return RedirectResponse(url=f"/jobs/{job_id}", status_code=303)
+
+
+@router.post("/jobs/{job_id}/prefill")
+def prefill_one(
+    job_id: int,
+    session: Session = Depends(session_dependency),
+    settings: Settings = Depends(settings_dependency),
+):
+    job = _get_job_or_404(session, job_id)
+    if job.state != JobState.TAILORED:
+        raise HTTPException(status_code=409, detail=f"cannot prefill from state {job.state.value}")
+
+    with run_lock(RUN_LOCK_PATH) as acquired:
+        if not acquired:
+            return RedirectResponse(url="/queue?error=run_in_progress", status_code=303)
+        prefill_job(session, settings, job, headless=True)
+
+    return RedirectResponse(url="/queue", status_code=303)
+
+
+def _run_prefill_all_in_background(run_lock_fd, settings: Settings) -> None:
+    try:
+        with get_session(settings.database_path) as session:
+            jobs = session.exec(select(Job).where(Job.state == JobState.TAILORED)).all()
+            with _prefill_all_lock:
+                _prefill_all_status["total"] = len(jobs)
+            for job in jobs:
+                try:
+                    prefill_job(session, settings, job, headless=True)
+                except Exception as exc:  # noqa: BLE001 -- one bad job must not stop the rest
+                    logger.error("Prefill failed for job %s during prefill-all: %s", job.id, exc)
+                with _prefill_all_lock:
+                    _prefill_all_status["done"] += 1
+    finally:
+        release_run_lock(run_lock_fd)
+        with _prefill_all_lock:
+            _prefill_all_status["running"] = False
+
+
+@router.post("/queue/prefill_all")
+def prefill_all(settings: Settings = Depends(settings_dependency)):
+    with _prefill_all_lock:
+        if _prefill_all_status["running"]:
+            return RedirectResponse(url="/queue", status_code=303)
+
+    run_lock_fd = try_acquire_run_lock(RUN_LOCK_PATH)
+    if run_lock_fd is None:
+        return RedirectResponse(url="/queue?error=run_in_progress", status_code=303)
+
+    with _prefill_all_lock:
+        _prefill_all_status.update(running=True, total=0, done=0)
+
+    thread = threading.Thread(
+        target=_run_prefill_all_in_background, args=(run_lock_fd, settings), daemon=True
+    )
+    thread.start()
+
+    return RedirectResponse(url="/queue", status_code=303)

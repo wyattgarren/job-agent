@@ -11,6 +11,12 @@ def applied_count(session: Session) -> int:
     ).one()
 
 
+def ready_to_prefill_count(session: Session) -> int:
+    return session.exec(
+        select(func.count()).select_from(Job).where(Job.state == JobState.TAILORED)
+    ).one()
+
+
 def build_resume_diff(tailored_content: dict, master_resume: dict) -> dict:
     master_skills = master_resume.get("skills", []) or []
     tailored_skills = set(tailored_content.get("skills", []) or [])

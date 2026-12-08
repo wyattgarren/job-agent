@@ -4,15 +4,31 @@ import argparse
 import logging
 
 from job_agent.apply.runner import prefill_tailored_jobs, submit_approved_jobs
-from job_agent.config import get_settings
+from job_agent.config import PROJECT_ROOT, get_settings
 from job_agent.db import get_session, init_db
 from job_agent.discover.pipeline import run_discovery
 from job_agent.logging_conf import configure_logging
-from job_agent.runner.loop import run_for_duration
+from job_agent.notify.ntfy import send_notification
+from job_agent.runner.loop import run_cycle, run_for_duration
+from job_agent.runner.lock import RUN_LOCK_PATH, run_lock
+from job_agent.runner.network import wait_for_internet
+from job_agent.runner.summary import build_scheduled_run_summary
 from job_agent.score import score_pending_jobs
+from job_agent.scheduling.launchd import (
+    DASHBOARD_LABEL,
+    SCHEDULED_LABEL,
+    install,
+    render_dashboard_plist,
+    render_scheduled_plist,
+    status,
+    uninstall,
+)
 from job_agent.tailor.pipeline import tailor_scored_jobs
 
 logger = logging.getLogger(__name__)
+
+SCHEDULED_LOG_PATH = PROJECT_ROOT / "logs" / "scheduled.log"
+DASHBOARD_LOG_PATH = PROJECT_ROOT / "logs" / "dashboard.log"
 
 
 def cmd_init_db(args: argparse.Namespace) -> None:
@@ -64,21 +80,82 @@ def cmd_submit(args: argparse.Namespace) -> None:
 def cmd_run(args: argparse.Namespace) -> None:
     settings = get_settings()
     init_db(settings.database_path)
-    with get_session(settings.database_path) as session:
-        # run_for_duration already logs the summary internally before
-        # returning; don't touch run_log's attributes here -- the session
-        # that loaded it is closed by this point, and SQLAlchemy expires
-        # attributes on commit, so any access would try (and fail) to
-        # lazily reload from a session that's no longer open.
-        run_for_duration(session, settings, hours=args.hours)
+    with run_lock(RUN_LOCK_PATH) as acquired:
+        if not acquired:
+            logger.warning("Another run is already in progress -- skipping this one.")
+            return
+        with get_session(settings.database_path) as session:
+            # run_for_duration already logs the summary internally before
+            # returning; don't touch run_log's attributes here -- the session
+            # that loaded it is closed by this point, and SQLAlchemy expires
+            # attributes on commit, so any access would try (and fail) to
+            # lazily reload from a session that's no longer open.
+            run_for_duration(session, settings, hours=args.hours, include_prefill=not args.no_prefill)
+
+
+def cmd_scheduled_run(args: argparse.Namespace) -> None:
+    # File-based logging first, before anything else can log or fail --
+    # nobody is watching a terminal for this invocation.
+    configure_logging(log_file=SCHEDULED_LOG_PATH)
+    settings = get_settings()
+
+    with run_lock(RUN_LOCK_PATH) as acquired:
+        if not acquired:
+            logger.warning("Another run is already in progress -- skipping this scheduled run.")
+            return
+
+        if not wait_for_internet(
+            max_wait_seconds=settings.schedule.internet_wait_minutes * 60,
+            check_interval_seconds=settings.schedule.internet_check_interval_seconds,
+        ):
+            logger.warning(
+                "No internet after waiting %.0f minutes -- skipping this scheduled run.",
+                settings.schedule.internet_wait_minutes,
+            )
+            send_notification(settings, "skipped: no internet")
+            return
+
+        init_db(settings.database_path)
+        with get_session(settings.database_path) as session:
+            run_cycle(settings, include_prefill=False)
+            summary = build_scheduled_run_summary(session)
+        logger.info(summary)
+        send_notification(settings, summary)
 
 
 def cmd_dashboard(args: argparse.Namespace) -> None:
     import uvicorn
 
+    configure_logging(log_file=DASHBOARD_LOG_PATH)
     settings = get_settings()
     init_db(settings.database_path)
     uvicorn.run("job_agent.dashboard.app:app", host=args.host, port=args.port, reload=False)
+
+
+def cmd_schedule_install(args: argparse.Namespace) -> None:
+    settings = get_settings()
+    install(SCHEDULED_LABEL, render_scheduled_plist(settings))
+    logger.info("Installed %s", SCHEDULED_LABEL)
+
+
+def cmd_schedule_uninstall(args: argparse.Namespace) -> None:
+    uninstall(SCHEDULED_LABEL)
+    logger.info("Uninstalled %s", SCHEDULED_LABEL)
+
+
+def cmd_schedule_status(args: argparse.Namespace) -> None:
+    print(status(SCHEDULED_LABEL))
+
+
+def cmd_schedule_install_dashboard(args: argparse.Namespace) -> None:
+    settings = get_settings()
+    install(DASHBOARD_LABEL, render_dashboard_plist(settings))
+    logger.info("Installed %s", DASHBOARD_LABEL)
+
+
+def cmd_schedule_uninstall_dashboard(args: argparse.Namespace) -> None:
+    uninstall(DASHBOARD_LABEL)
+    logger.info("Uninstalled %s", DASHBOARD_LABEL)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -120,12 +197,41 @@ def build_parser() -> argparse.ArgumentParser:
         "run", help="Run discover->score->tailor->prefill in a loop for N hours."
     )
     run_parser.add_argument("--hours", type=float, required=True)
+    run_parser.add_argument(
+        "--no-prefill", action="store_true", help="Skip prefill -- discover/score/tailor only."
+    )
     run_parser.set_defaults(func=cmd_run)
+
+    scheduled_run_parser = subparsers.add_parser(
+        "scheduled-run",
+        help="One discover->score->tailor pass (no prefill), for the launchd schedule. "
+        "Skips cleanly if another run is in progress or there's no internet.",
+    )
+    scheduled_run_parser.set_defaults(func=cmd_scheduled_run)
 
     dashboard_parser = subparsers.add_parser("dashboard", help="Run the approval dashboard web server.")
     dashboard_parser.add_argument("--host", default="127.0.0.1")
     dashboard_parser.add_argument("--port", type=int, default=8000)
     dashboard_parser.set_defaults(func=cmd_dashboard)
+
+    schedule_parser = subparsers.add_parser("schedule", help="Manage the launchd schedule.")
+    schedule_subparsers = schedule_parser.add_subparsers(dest="schedule_action", required=True)
+
+    schedule_subparsers.add_parser(
+        "install", help="Install the twice-daily discover/score/tailor LaunchAgent."
+    ).set_defaults(func=cmd_schedule_install)
+    schedule_subparsers.add_parser(
+        "uninstall", help="Uninstall the twice-daily LaunchAgent."
+    ).set_defaults(func=cmd_schedule_uninstall)
+    schedule_subparsers.add_parser(
+        "status", help="Show whether the twice-daily LaunchAgent is loaded."
+    ).set_defaults(func=cmd_schedule_status)
+    schedule_subparsers.add_parser(
+        "install-dashboard", help="Install the always-on dashboard LaunchAgent."
+    ).set_defaults(func=cmd_schedule_install_dashboard)
+    schedule_subparsers.add_parser(
+        "uninstall-dashboard", help="Uninstall the always-on dashboard LaunchAgent."
+    ).set_defaults(func=cmd_schedule_uninstall_dashboard)
 
     return parser
 

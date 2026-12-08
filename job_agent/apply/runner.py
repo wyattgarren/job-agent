@@ -9,7 +9,6 @@ from playwright.sync_api import sync_playwright
 from sqlmodel import Session, select
 
 from job_agent.apply.base import FormFiller, ScreeningQuestion
-from job_agent.apply.browser_env import launch_env
 from job_agent.apply.detection import detect_blocking_obstacle
 from job_agent.apply.greenhouse_form import GreenhouseFormFiller
 from job_agent.apply.hold_open import open_and_hold
@@ -17,6 +16,7 @@ from job_agent.apply.lever_form import LeverFormFiller
 from job_agent.config import Settings
 from job_agent.db import get_session
 from job_agent.discover.liveness import expire_if_dead
+from job_agent.env_utils import launch_env
 from job_agent.llm import get_llm_client
 from job_agent.models import Application, ATSType, Job, JobState, StandardAnswer
 from job_agent.resume import load_master_resume

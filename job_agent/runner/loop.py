@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_CYCLE_SECONDS = 300
 
 
-def run_cycle(settings: Settings) -> None:
+def run_cycle(settings: Settings, include_prefill: bool = True) -> None:
     # Opens its own short-lived session rather than taking one as a
     # parameter, so each cycle's DB work is fully self-contained.
     with get_session(settings.database_path) as session:
@@ -29,8 +29,9 @@ def run_cycle(settings: Settings) -> None:
             ("discover", lambda: run_discovery(session, settings)),
             ("score", lambda: score_pending_jobs(session, settings)),
             ("tailor", lambda: tailor_scored_jobs(session, settings)),
-            ("prefill", lambda: prefill_tailored_jobs(session, settings, headless=True)),
         ]
+        if include_prefill:
+            stages.append(("prefill", lambda: prefill_tailored_jobs(session, settings, headless=True)))
         for name, stage_fn in stages:
             try:
                 result = stage_fn()
@@ -44,6 +45,7 @@ def run_for_duration(
     settings: Settings,
     hours: float,
     cycle_seconds: int = DEFAULT_CYCLE_SECONDS,
+    include_prefill: bool = True,
 ) -> RunLog:
     run_log = RunLog(hours_requested=hours)
     session.add(run_log)
@@ -63,7 +65,7 @@ def run_for_duration(
 
     while datetime.now(UTC) < end_time:
         if datetime.now(UTC) >= next_cycle_at:
-            run_cycle(settings)
+            run_cycle(settings, include_prefill=include_prefill)
             next_cycle_at = datetime.now(UTC) + timedelta(seconds=cycle_seconds)
         sleep_until = min(next_cycle_at, end_time)
         remaining = (sleep_until - datetime.now(UTC)).total_seconds()

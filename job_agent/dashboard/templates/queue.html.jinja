@@ -2,6 +2,9 @@
 {% block title %}Approval queue - job-agent{% endblock %}
 {% block content %}
 <h1>Approval queue</h1>
+{% if request.query_params.get("error") == "run_in_progress" %}
+<p class="error" style="color: #c0392b;">A run is in progress, try again in a few minutes.</p>
+{% endif %}
 <div id="queue-rows">
   {% include "_queue_rows.html.jinja" %}
 </div>

@@ -46,6 +46,14 @@ expiry:
   safety_brake_fraction: 0.5
   safety_brake_min_count: 3
 
+# Twice-daily launchd schedule (see `python -m job_agent schedule install`).
+schedule:
+  morning_time: "07:30"
+  evening_time: "18:00"
+  dashboard_port: 8000
+  internet_wait_minutes: 10.0
+  internet_check_interval_seconds: 30.0
+
 # llm.model: null means "let the claude CLI use its own default model".
 # Set to a specific alias (e.g. "sonnet") to pin it.
 llm:

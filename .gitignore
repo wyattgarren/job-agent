@@ -22,12 +22,20 @@ venv/
 # SQLite database
 *.db
 *.db-journal
+*.db-wal
+*.db-shm
 
 # Local DB backups made before schema migrations
 backups/
 
 # Generated per-job artifacts
 output/
+
+# Scheduled-run / dashboard logs
+logs/
+
+# Run lock (prevents overlapping discover/score/tailor/prefill runs)
+run.lock
 
 # Playwright
 playwright-report/

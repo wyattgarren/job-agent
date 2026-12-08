@@ -9,7 +9,7 @@ from sqlmodel import Session, select
 
 from job_agent.apply.standard_answers import CATEGORIES
 from job_agent.dashboard.deps import session_dependency
-from job_agent.dashboard.view_helpers import applied_count
+from job_agent.dashboard.view_helpers import applied_count, ready_to_prefill_count
 from job_agent.models import StandardAnswer, utcnow
 
 router = APIRouter()
@@ -27,7 +27,12 @@ def standard_answers_page(request: Request, session: Session = Depends(session_d
     return templates.TemplateResponse(
         request,
         "standard_answers.html.jinja",
-        {"categories": CATEGORIES, "saved": saved, "applied_count": applied_count(session)},
+        {
+            "categories": CATEGORIES,
+            "saved": saved,
+            "applied_count": applied_count(session),
+            "ready_to_prefill_count": ready_to_prefill_count(session),
+        },
     )
 
 

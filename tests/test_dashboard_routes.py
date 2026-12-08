@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,7 @@ from job_agent.dashboard.app import create_app
 from job_agent.dashboard.deps import session_dependency, settings_dependency
 from job_agent.db import get_session, init_db
 from job_agent.models import Application, ATSType, FitTier, Job, JobState, StateTransition
+from job_agent.runner.lock import release_run_lock, try_acquire_run_lock
 
 MASTER = {
     "contact": {"name": "Wyatt Garren", "email": "w@example.com", "phone": "555", "location": "GA"},
@@ -511,6 +513,149 @@ def test_restore_rejects_non_expired_job(client):
     with get_session(db_path) as session:
         job = session.get(Job, job_id)
         assert job.state == JobState.PENDING_APPROVAL
+
+
+def test_queue_shows_ready_to_prefill_section(client):
+    test_client, db_path = client
+    _seed_job(db_path, state=JobState.TAILORED, score=70)
+
+    response = test_client.get("/queue")
+
+    assert response.status_code == 200
+    assert "Ready to prefill (1)" in response.text
+    assert "IT Support Technician" in response.text
+    assert "GitLab" in response.text
+    assert "1 ready to prefill" in response.text  # nav badge
+
+
+def test_queue_ready_to_prefill_empty_state(client):
+    test_client, _ = client
+    response = test_client.get("/queue")
+    assert "Nothing waiting to be prefilled right now." in response.text
+
+
+def test_prefill_one_calls_prefill_job_and_redirects(client, monkeypatch, tmp_path):
+    test_client, db_path = client
+    job_id = _seed_job(db_path, state=JobState.TAILORED)
+    monkeypatch.setattr(routes_actions, "RUN_LOCK_PATH", tmp_path / "run.lock")
+
+    calls = []
+    monkeypatch.setattr(
+        routes_actions, "prefill_job",
+        lambda session, settings, job, headless=True: calls.append(job.id),
+    )
+
+    response = test_client.post(f"/jobs/{job_id}/prefill", follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/queue"
+    assert calls == [job_id]
+
+
+def test_prefill_one_rejects_non_tailored_job(client, monkeypatch):
+    test_client, db_path = client
+    job_id = _seed_job(db_path, state=JobState.PENDING_APPROVAL)
+
+    calls = []
+    monkeypatch.setattr(
+        routes_actions, "prefill_job",
+        lambda session, settings, job, headless=True: calls.append(job.id),
+    )
+
+    response = test_client.post(f"/jobs/{job_id}/prefill", follow_redirects=False)
+
+    assert response.status_code == 409
+    assert calls == []
+
+
+def test_prefill_one_redirects_with_error_when_run_lock_held(client, monkeypatch, tmp_path):
+    test_client, db_path = client
+    job_id = _seed_job(db_path, state=JobState.TAILORED)
+
+    lock_path = tmp_path / "run.lock"
+    monkeypatch.setattr(routes_actions, "RUN_LOCK_PATH", lock_path)
+    held_fd = try_acquire_run_lock(lock_path)
+
+    calls = []
+    monkeypatch.setattr(
+        routes_actions, "prefill_job",
+        lambda session, settings, job, headless=True: calls.append(job.id),
+    )
+
+    response = test_client.post(f"/jobs/{job_id}/prefill", follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/queue?error=run_in_progress"
+    assert calls == []
+    release_run_lock(held_fd)
+
+
+def test_prefill_all_starts_background_thread_and_redirects_immediately(client, monkeypatch, tmp_path):
+    test_client, db_path = client
+    _seed_job(db_path, state=JobState.TAILORED)
+
+    lock_path = tmp_path / "run.lock"
+    monkeypatch.setattr(routes_actions, "RUN_LOCK_PATH", lock_path)
+
+    started = threading.Event()
+    finish = threading.Event()
+
+    def fake_prefill_job(session, settings, job, headless=True):
+        started.set()
+        finish.wait(timeout=5)
+
+    monkeypatch.setattr(routes_actions, "prefill_job", fake_prefill_job)
+    monkeypatch.setattr(routes_actions, "get_session", lambda db_path: get_session(db_path))
+
+    response = test_client.post("/queue/prefill_all", follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/queue"
+    assert started.wait(timeout=5)
+    assert routes_actions.get_prefill_all_status()["running"] is True
+
+    finish.set()
+    # give the background thread a moment to finish and release the lock
+    import time as _time
+
+    for _ in range(50):
+        if not routes_actions.get_prefill_all_status()["running"]:
+            break
+        _time.sleep(0.1)
+    assert routes_actions.get_prefill_all_status()["running"] is False
+
+
+def test_prefill_all_does_not_start_a_second_one_while_running(client, monkeypatch, tmp_path):
+    test_client, db_path = client
+    lock_path = tmp_path / "run.lock"
+    monkeypatch.setattr(routes_actions, "RUN_LOCK_PATH", lock_path)
+    monkeypatch.setattr(
+        routes_actions, "_prefill_all_status", {"running": True, "total": 5, "done": 2}
+    )
+
+    calls = []
+    monkeypatch.setattr(
+        routes_actions, "try_acquire_run_lock", lambda path: calls.append(1) or None
+    )
+
+    response = test_client.post("/queue/prefill_all", follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/queue"
+    assert calls == []  # never even tried to acquire the lock -- already running
+
+
+def test_prefill_all_redirects_with_error_when_run_lock_held(client, monkeypatch, tmp_path):
+    test_client, db_path = client
+    lock_path = tmp_path / "run.lock"
+    monkeypatch.setattr(routes_actions, "RUN_LOCK_PATH", lock_path)
+    held_fd = try_acquire_run_lock(lock_path)
+
+    response = test_client.post("/queue/prefill_all", follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/queue?error=run_in_progress"
+    release_run_lock(held_fd)
 
 
 def test_resume_form_short_circuits_when_posting_confirmed_dead(client, monkeypatch):

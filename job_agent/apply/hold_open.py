@@ -10,7 +10,7 @@ from playwright.sync_api import Page
 from sqlmodel import Session, select
 
 from job_agent.apply.base import FormFiller, ScreeningQuestion
-from job_agent.apply.browser_env import launch_env
+from job_agent.env_utils import launch_env
 from job_agent.models import Application
 
 logger = logging.getLogger(__name__)
@@ -57,6 +57,18 @@ def request_close(job_id: int) -> None:
     held = _held.get(job_id)
     if held:
         held.close_event.set()
+
+
+def close_all_held_sessions(timeout_seconds: float = 10) -> None:
+    """Closes every currently-held session cleanly -- same
+    persist-live-values-then-close path each one already uses on a normal
+    timeout/eviction, just triggered for all of them at once. Called when
+    the dashboard itself is shutting down, so a stopped dashboard can't
+    leave an orphaned headed browser with unsaved answers sitting open."""
+    for held in list(_held.values()):
+        held.close_event.set()
+    for held in list(_held.values()):
+        held.thread.join(timeout=timeout_seconds)
 
 
 def _evict_oldest_if_at_capacity(job_id: int, max_concurrent: int) -> None:

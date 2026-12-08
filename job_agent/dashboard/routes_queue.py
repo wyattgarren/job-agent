@@ -9,7 +9,7 @@ from fastapi.templating import Jinja2Templates
 from sqlmodel import Session, select
 
 from job_agent.dashboard.deps import session_dependency
-from job_agent.dashboard.view_helpers import applied_count, build_resume_diff
+from job_agent.dashboard.view_helpers import applied_count, build_resume_diff, ready_to_prefill_count
 from job_agent.models import Application, Job, JobState, StateTransition
 from job_agent.resume import load_master_resume
 
@@ -26,6 +26,26 @@ def _queue_jobs(session: Session) -> list[Job]:
     ).all()
 
 
+def _tailored_jobs(session: Session) -> list[Job]:
+    return session.exec(
+        select(Job).where(Job.state == JobState.TAILORED).order_by(Job.score.desc())
+    ).all()
+
+
+def _queue_live_context(session: Session) -> dict:
+    # Shared by the full page and the 10s-polled partial. Imported here
+    # rather than at module level purely to keep routes_actions's own
+    # prefill-all state as its own module's concern, not pulled into
+    # routes_queue's top-level namespace.
+    from job_agent.dashboard.routes_actions import get_prefill_all_status
+
+    return {
+        "jobs": _queue_jobs(session),
+        "tailored_jobs": _tailored_jobs(session),
+        "prefill_all_status": get_prefill_all_status(),
+    }
+
+
 @router.get("/", response_class=HTMLResponse)
 def index(request: Request, session: Session = Depends(session_dependency)):
     return queue(request, session)
@@ -33,23 +53,22 @@ def index(request: Request, session: Session = Depends(session_dependency)):
 
 @router.get("/queue", response_class=HTMLResponse)
 def queue(request: Request, session: Session = Depends(session_dependency)):
-    jobs = _queue_jobs(session)
     return templates.TemplateResponse(
         request,
         "queue.html.jinja",
         {
-            "jobs": jobs,
+            **_queue_live_context(session),
             "needs_human_count": _needs_human_count(session),
             "needs_human_entries": _needs_human_entries(session),
             "applied_count": applied_count(session),
+            "ready_to_prefill_count": ready_to_prefill_count(session),
         },
     )
 
 
 @router.get("/queue/partial", response_class=HTMLResponse)
 def queue_partial(request: Request, session: Session = Depends(session_dependency)):
-    jobs = _queue_jobs(session)
-    return templates.TemplateResponse(request, "_queue_rows.html.jinja", {"jobs": jobs})
+    return templates.TemplateResponse(request, "_queue_rows.html.jinja", _queue_live_context(session))
 
 
 def _needs_human_count(session: Session) -> int:
@@ -128,6 +147,7 @@ def job_detail(request: Request, job_id: int, session: Session = Depends(session
             "last_transition_reason": last_transition.reason if last_transition else None,
             "last_transition_at": last_transition.timestamp if last_transition else None,
             "applied_count": applied_count(session),
+            "ready_to_prefill_count": ready_to_prefill_count(session),
         },
     )
 

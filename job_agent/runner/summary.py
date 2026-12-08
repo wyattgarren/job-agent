@@ -17,6 +17,7 @@ def compute_counts(session: Session) -> dict:
         "failed": count(JobState.FAILED),
         "applied": count(JobState.APPLIED),
         "expired": count(JobState.EXPIRED),
+        "tailored": count(JobState.TAILORED),
     }
 
 
@@ -32,3 +33,17 @@ def build_summary(session: Session) -> tuple[str, dict]:
     if brake_events:
         text += " " + " ".join(brake_events)
     return text, counts
+
+
+def build_scheduled_run_summary(session: Session) -> str:
+    # "new jobs ready" is the same `tailored` count the dashboard's
+    # "Ready to prefill" section shows -- a scheduled run never prefills,
+    # so this is deliberately the current TAILORED backlog, not a
+    # this-run-only delta, matching how "need you"/"expired" are also
+    # snapshot totals rather than deltas.
+    counts = compute_counts(session)
+    return (
+        f"{counts['tailored']} new jobs ready, "
+        f"{counts['needs_human']} need you, "
+        f"{counts['expired']} expired."
+    )

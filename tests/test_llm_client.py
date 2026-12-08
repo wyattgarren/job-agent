@@ -87,3 +87,22 @@ def test_model_flag_passed_through(monkeypatch):
     assert "--model" in captured["argv"]
     assert "sonnet" in captured["argv"]
     assert "--system-prompt" in captured["argv"]
+
+
+def test_complete_strips_dyld_vars_from_subprocess_env(monkeypatch):
+    monkeypatch.setenv("DYLD_LIBRARY_PATH", "/usr/local/lib:/opt/homebrew/lib")
+    monkeypatch.setenv("PATH", "/opt/homebrew/bin:/usr/bin:/bin")
+    captured = {}
+
+    def fake_run(argv, **kwargs):
+        captured["env"] = kwargs.get("env")
+        return _completed(stdout=json.dumps({"is_error": False, "result": "ok"}))
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    client = ClaudeCodeLLMClient()
+    client.complete("hi")
+
+    assert captured["env"] is not None
+    assert not any(k.startswith("DYLD_") for k in captured["env"])
+    assert captured["env"]["PATH"] == "/opt/homebrew/bin:/usr/bin:/bin"

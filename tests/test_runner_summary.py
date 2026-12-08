@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import job_agent.discover.pipeline as pipeline_module
 from job_agent.models import ATSType, Job, JobState
-from job_agent.runner.summary import build_summary, compute_counts
+from job_agent.runner.summary import build_scheduled_run_summary, build_summary, compute_counts
 
 
 def _job(url: str, state: JobState) -> Job:
@@ -66,3 +66,29 @@ def test_build_summary_includes_pending_safety_brake_events(session, monkeypatch
     )
     text, _counts = build_summary(session)
     assert "Acme: safety brake tripped" in text
+
+
+def test_compute_counts_tallies_tailored(session):
+    session.add(_job("u1", JobState.TAILORED))
+    session.add(_job("u2", JobState.TAILORED))
+    session.add(_job("u3", JobState.SCORED))
+    session.commit()
+
+    counts = compute_counts(session)
+    assert counts["tailored"] == 2
+
+
+def test_build_scheduled_run_summary_matches_expected_phrasing(session):
+    session.add(_job("u1", JobState.TAILORED))
+    session.add(_job("u2", JobState.TAILORED))
+    session.add(_job("u3", JobState.NEEDS_HUMAN))
+    session.add(_job("u4", JobState.EXPIRED))
+    session.commit()
+
+    text = build_scheduled_run_summary(session)
+
+    assert text == "2 new jobs ready, 1 need you, 1 expired."
+
+
+def test_build_scheduled_run_summary_zero_counts(session):
+    assert build_scheduled_run_summary(session) == "0 new jobs ready, 0 need you, 0 expired."

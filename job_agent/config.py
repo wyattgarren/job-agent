@@ -107,8 +107,24 @@ class HeldSessionSettings(BaseModel):
     idle_timeout_minutes: float = 30.0
 
 
+class ScheduleSettings(BaseModel):
+    # Twice-daily launchd run times, "HH:MM" 24-hour.
+    morning_time: str = "07:30"
+    evening_time: str = "18:00"
+    dashboard_port: int = 8000
+    # How long a scheduled run waits for internet before giving up and
+    # skipping (never touching job state) for this run.
+    internet_wait_minutes: float = 10.0
+    internet_check_interval_seconds: float = 30.0
+
+
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    # Absolute, not ".env": pydantic-settings resolves a relative env_file
+    # against the process's current working directory, not this file's
+    # location -- under launchd (default WorkingDirectory "/" unless a
+    # plist sets one) a relative path would silently fail to load,
+    # leaving NTFY_TOPIC/etc. unset with no error.
+    model_config = SettingsConfigDict(env_file=str(PROJECT_ROOT / ".env"), extra="ignore")
 
     score_threshold: int = 65
     stretch_threshold: int = 40
@@ -120,6 +136,7 @@ class Settings(BaseSettings):
     application_cap: ApplicationCapSettings = ApplicationCapSettings()
     held_sessions: HeldSessionSettings = HeldSessionSettings()
     expiry: ExpirySettings = ExpirySettings()
+    schedule: ScheduleSettings = ScheduleSettings()
 
     ntfy_topic: str | None = None
 

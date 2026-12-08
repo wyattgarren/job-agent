@@ -33,3 +33,37 @@
 {% else %}
 <p class="empty-state">No jobs waiting for review right now.</p>
 {% endif %}
+
+<section id="ready-to-prefill">
+  <h2>Ready to prefill ({{ tailored_jobs|length }})</h2>
+  {% if prefill_all_status.running %}
+  <p class="empty-state">Prefilling {{ prefill_all_status.done }}/{{ prefill_all_status.total }} jobs&hellip;</p>
+  {% endif %}
+  {% if tailored_jobs %}
+  <form method="post" action="/queue/prefill_all" style="margin-bottom: 0.5rem;">
+    <button type="submit" {% if prefill_all_status.running %}disabled{% endif %}>Prefill all</button>
+  </form>
+  <table>
+    <thead>
+      <tr><th>Score</th><th>Title</th><th>Company</th><th>Tier</th><th>Actions</th></tr>
+    </thead>
+    <tbody>
+      {% for job in tailored_jobs %}
+      <tr>
+        <td class="score">{{ job.score }}</td>
+        <td><a href="/jobs/{{ job.id }}">{{ job.title }}</a></td>
+        <td>{{ job.company }}</td>
+        <td>{% if job.fit_tier and job.fit_tier.value == "stretch" %}<span class="badge badge-stretch">STRETCH</span>{% else %}Good fit{% endif %}</td>
+        <td class="actions">
+          <form method="post" action="/jobs/{{ job.id }}/prefill">
+            <button type="submit" {% if prefill_all_status.running %}disabled{% endif %}>Prefill</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty-state">Nothing waiting to be prefilled right now.</p>
+  {% endif %}
+</section>

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from job_agent.apply.browser_env import launch_env
+from job_agent.env_utils import launch_env
 
 
 def test_launch_env_strips_every_dyld_key(monkeypatch):

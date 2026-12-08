@@ -4,6 +4,7 @@ import json
 import logging
 import subprocess
 
+from job_agent.env_utils import launch_env
 from job_agent.llm.base import LLMClient, LLMError, LLMResponse
 
 logger = logging.getLogger(__name__)
@@ -55,6 +56,7 @@ class ClaudeCodeLLMClient(LLMClient):
                 capture_output=True,
                 text=True,
                 timeout=timeout_s,
+                env=launch_env(),
             )
         except subprocess.TimeoutExpired as exc:
             raise LLMError(f"claude CLI timed out after {timeout_s}s") from exc

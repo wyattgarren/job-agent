@@ -9,7 +9,7 @@ from fastapi.templating import Jinja2Templates
 from sqlmodel import Session, func, select
 
 from job_agent.dashboard.deps import session_dependency
-from job_agent.dashboard.view_helpers import applied_count
+from job_agent.dashboard.view_helpers import applied_count, ready_to_prefill_count
 from job_agent.models import Application, Job, JobState, StateTransition
 
 router = APIRouter()
@@ -87,5 +87,6 @@ def applications(request: Request, session: Session = Depends(session_dependency
             "this_month": this_month,
             "other_status_counts": _other_status_counts(session),
             "applied_count": applied_count(session),
+            "ready_to_prefill_count": ready_to_prefill_count(session),
         },
     )
