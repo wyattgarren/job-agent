@@ -177,6 +177,41 @@ def test_location_placeholder_dropped_when_detail_location_out_of_area():
     assert raw_jobs == []
 
 
+def test_list_candidates_never_makes_a_detail_call():
+    page = {
+        "total": 2,
+        "jobPostings": [
+            _listing("IT Support Technician", "/job/Marietta-GA/IT-Support_JR-1001", "Marietta, GA"),
+            _listing("Help Desk Technician", "/job/Multiple-Locations/Help-Desk_JR-1002", "2 Locations"),
+        ],
+    }
+    transport = RecordingTransport([page], {})
+    fetcher = WorkdayFetcher(client=_client(transport), location_filter=DEFAULT_LOCATION_FILTER)
+
+    candidates = fetcher.list_candidates({"board_token": BASE_URL, "name": "Wellstar", "keywords": KEYWORDS})
+
+    assert len(transport.detail_calls) == 0
+    assert len(candidates) == 2
+    by_title = {c["title"]: c for c in candidates}
+    assert by_title["IT Support Technician"]["location"] == "Marietta, GA"
+    assert by_title["IT Support Technician"]["company"] == "Wellstar"
+    assert by_title["Help Desk Technician"]["location"] == "multi-location"
+
+
+def test_list_candidates_skips_out_of_area_titles_without_detail_call():
+    page = {
+        "total": 1,
+        "jobPostings": [_listing("IT Support Specialist", "/job/Seattle-WA/IT-Support_JR-99", "Seattle, WA")],
+    }
+    transport = RecordingTransport([page], {})
+    fetcher = WorkdayFetcher(client=_client(transport), location_filter=DEFAULT_LOCATION_FILTER)
+
+    candidates = fetcher.list_candidates({"board_token": BASE_URL, "name": "Wellstar", "keywords": KEYWORDS})
+
+    assert candidates == []
+    assert len(transport.detail_calls) == 0
+
+
 def test_pagination_across_multiple_pages():
     # LIST_PAGE_SIZE is 20 (Workday's real max page size -- verified
     # live, limit=50 returns a 400). 30 total postings means 2 pages.

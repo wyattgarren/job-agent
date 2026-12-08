@@ -129,6 +129,39 @@ class WorkdayFetcher(SourceFetcher):
 
         return raw_jobs
 
+    def list_candidates(self, source_cfg: dict) -> list[dict]:
+        """List-endpoint-only scan: title + locationsText pre-filter,
+        no detail calls. A multi-location placeholder (e.g. "2
+        Locations") is reported as-is ("multi-location") rather than
+        resolved via a detail fetch -- for diagnostic/dry-run use where
+        the real description isn't needed and the detail-call cost
+        isn't worth paying."""
+        base_url = source_cfg["board_token"]
+        company = source_cfg.get("name", base_url)
+        keywords = source_cfg.get("keywords", [])
+        host, _site, cxs_base = _parse_workday_base_url(base_url)
+
+        candidates: list[dict] = []
+        for posting in self._list_postings(cxs_base):
+            if not _title_matches_keywords(posting["title"], keywords):
+                continue
+            locations_text = posting.get("locationsText", "")
+            if _is_location_placeholder(locations_text):
+                location_display = "multi-location"
+            else:
+                if not matches_location(_location_job_stub(locations_text), self._location_filter):
+                    continue
+                location_display = locations_text
+            candidates.append(
+                {
+                    "title": posting["title"],
+                    "company": company,
+                    "location": location_display,
+                    "url": f"https://{host}{posting['externalPath']}",
+                }
+            )
+        return candidates
+
     def _list_postings(self, cxs_base: str) -> list[dict]:
         postings: list[dict] = []
         offset = 0
