@@ -49,7 +49,13 @@ def render_scheduled_plist(settings: Settings) -> str:
     log_path = str(PROJECT_ROOT / "logs" / "scheduled.log")
     plist = {
         "Label": SCHEDULED_LABEL,
-        "ProgramArguments": [python_bin(), "-m", "job_agent", "scheduled-run"],
+        # caffeinate -i -s: hold an idle+system sleep assertion for the
+        # whole run -- evening scheduled-run failures looked like the Mac
+        # dozing off mid-run between sources, not just transient network
+        # blips.
+        "ProgramArguments": [
+            "/usr/bin/caffeinate", "-i", "-s", python_bin(), "-m", "job_agent", "scheduled-run",
+        ],
         "WorkingDirectory": str(PROJECT_ROOT),
         "StartCalendarInterval": [
             {"Hour": morning_hour, "Minute": morning_minute},

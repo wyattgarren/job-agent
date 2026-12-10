@@ -23,8 +23,9 @@ def test_render_scheduled_plist_has_expected_keys(monkeypatch):
     plist = plistlib.loads(xml.encode("utf-8"))
 
     assert plist["Label"] == SCHEDULED_LABEL
-    assert plist["ProgramArguments"][0] == str(PROJECT_ROOT / ".venv" / "bin" / "python3")
-    assert plist["ProgramArguments"][1:] == ["-m", "job_agent", "scheduled-run"]
+    assert plist["ProgramArguments"][:3] == ["/usr/bin/caffeinate", "-i", "-s"]
+    assert plist["ProgramArguments"][3] == str(PROJECT_ROOT / ".venv" / "bin" / "python3")
+    assert plist["ProgramArguments"][4:] == ["-m", "job_agent", "scheduled-run"]
     assert plist["WorkingDirectory"] == str(PROJECT_ROOT)
     assert plist["StartCalendarInterval"] == [
         {"Hour": 7, "Minute": 30},
