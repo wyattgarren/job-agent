@@ -34,12 +34,24 @@ def _latest_application(session: Session, job_id: int) -> Application | None:
 
 def _other_status_counts(session: Session) -> list[dict]:
     rows = session.exec(
-        select(Job.state, func.count()).where(Job.state != JobState.APPLIED).group_by(Job.state)
+        select(Job.state, func.count())
+        # APPLIED and REJECTED have their own counters at the top of the page.
+        .where(Job.state.not_in([JobState.APPLIED, JobState.REJECTED]))
+        .group_by(Job.state)
     ).all()
     return sorted(
         ({"state": state.value, "count": count} for state, count in rows),
         key=lambda r: r["state"],
     )
+
+
+def _rejected_count(session: Session) -> int:
+    # REJECTED = jobs the agent screened out (hard blocker, low score,
+    # per-company cap) or that were rejected by hand on the dashboard.
+    # The app doesn't track employer rejections, so this is the only kind.
+    return session.exec(
+        select(func.count()).select_from(Job).where(Job.state == JobState.REJECTED)
+    ).one()
 
 
 def _start_of_week(now: datetime) -> datetime:
@@ -85,6 +97,7 @@ def applications(request: Request, session: Session = Depends(session_dependency
             "total_applied": total_applied,
             "this_week": this_week,
             "this_month": this_month,
+            "total_rejected": _rejected_count(session),
             "other_status_counts": _other_status_counts(session),
             "applied_count": applied_count(session),
             "ready_to_prefill_count": ready_to_prefill_count(session),

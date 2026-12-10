@@ -189,3 +189,19 @@ def test_applications_empty_state(client):
     response = test_client.get("/applications")
     assert response.status_code == 200
     assert "No applications yet" in response.text
+
+
+def test_applications_total_rejected_counter(client):
+    test_client, db_path = client
+    _seed_applied_job(db_path, "Acme", "Role A", "https://x/1", datetime.now(UTC))
+    _seed_non_applied_job(db_path, JobState.REJECTED)
+    _seed_non_applied_job(db_path, JobState.EXPIRED)
+
+    response = test_client.get("/applications")
+    assert response.status_code == 200
+    text = response.text
+
+    assert "<strong>1</strong> total applied" in text
+    assert "<strong>1</strong> total rejected" in text
+    # Not repeated in the other-status line.
+    assert "REJECTED: 1" not in text
