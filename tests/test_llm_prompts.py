@@ -72,16 +72,15 @@ def test_build_score_prompt_omits_grade_note_when_no_grade_given():
     assert "LOWEST grade" not in prompt
 
 
-def test_build_score_prompt_uses_actual_pay_plan_not_hardcoded_gs():
-    # A U.S. Courts posting's pay plan is "CL" (Court Personnel System),
-    # not General Schedule -- labeling grade 25 "GS-25" would be wrong,
-    # since that grade doesn't exist on the GS scale at all.
-    prompt = build_score_prompt(
-        "resume", "IT Technician", "U.S. Courts", "job description text", grade_low="25", grade_high="25",
-        pay_plan="CL",
-    )
-    assert "CL-25" in prompt
-    assert "GS-25" not in prompt
+def test_build_score_prompt_applies_opm_rules_for_gs_and_gg_pay_plans():
+    for plan in ("GS", "GG"):
+        prompt = build_score_prompt(
+            "resume", "IT Specialist", "Dept of Example", "job description text",
+            grade_low="07", grade_high="07", pay_plan=plan,
+        )
+        assert f"{plan}-07" in prompt
+        assert "per the federal IT qualification standards above" in prompt
+        assert "do NOT apply" not in prompt
 
 
 def test_build_score_prompt_defaults_pay_plan_to_gs():
@@ -89,3 +88,18 @@ def test_build_score_prompt_defaults_pay_plan_to_gs():
         "resume", "IT Specialist", "Dept of Example", "job description text", grade_low="07", grade_high="07"
     )
     assert "GS-07" in prompt
+
+
+def test_build_score_prompt_does_not_apply_opm_gs_rules_to_non_gs_pay_plans():
+    # A U.S. Courts posting's pay plan is "CL" (Court Personnel System),
+    # not General Schedule -- its grade 25 doesn't exist on the GS scale,
+    # and its own stated years-of-experience requirement is real and must
+    # not be waived by the GS-5/GS-7 education exceptions.
+    prompt = build_score_prompt(
+        "resume", "IT Technician", "U.S. Courts", "job description text", grade_low="25", grade_high="25",
+        pay_plan="CL",
+    )
+    assert "GS-25" not in prompt
+    assert "CL" in prompt
+    assert "do NOT apply" in prompt
+    assert "per the federal IT qualification standards above" not in prompt

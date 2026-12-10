@@ -142,17 +142,32 @@ def build_score_prompt(
     # (grade 25 doesn't exist on the GS scale), so use whatever pay plan
     # code the posting actually reported.
     plan = pay_plan or "GS"
+    # The OPM 2210 rules above are specifically General Schedule standards
+    # (GG is the same schedule under a different pay-plan code, used by a
+    # few agencies e.g. DISA) -- they do not apply to other federal pay
+    # plans (CL, NH, FP, ZP, NF, ...), which have their own, different
+    # qualification requirements. Telling the model to apply GS-5/GS-7
+    # exceptions to e.g. a CL (Court Personnel System) posting would
+    # wrongly suppress a real years-of-experience requirement.
     grade_note = ""
-    if grade_low and grade_high and grade_low != grade_high:
-        grade_note = (
-            f"This posting spans {plan}-{grade_low} to {plan}-{grade_high}. Judge the "
-            f"candidate's fit against the LOWEST grade in that range, {plan}-{grade_low}, "
-            "per the federal IT qualification standards above.\n\n"
-        )
+    if grade_low and plan in ("GS", "GG"):
+        if grade_high and grade_high != grade_low:
+            grade_note = (
+                f"This posting spans {plan}-{grade_low} to {plan}-{grade_high}. Judge the "
+                f"candidate's fit against the LOWEST grade in that range, {plan}-{grade_low}, "
+                "per the federal IT qualification standards above.\n\n"
+            )
+        else:
+            grade_note = (
+                f"This posting is {plan}-{grade_low}. Judge the candidate's fit against "
+                "that grade per the federal IT qualification standards above.\n\n"
+            )
     elif grade_low:
         grade_note = (
-            f"This posting is {plan}-{grade_low}. Judge the candidate's fit against "
-            "that grade per the federal IT qualification standards above.\n\n"
+            f"This posting's pay plan is {plan}, not General Schedule/GG -- the OPM 2210 "
+            "GS-5/GS-7 qualification standards above do NOT apply to it. Judge required "
+            "experience and education normally, strictly from this posting's own stated "
+            "requirements, without those GS-5/GS-7 exceptions.\n\n"
         )
     return (
         grade_note +
