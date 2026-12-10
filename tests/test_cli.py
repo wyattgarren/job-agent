@@ -263,3 +263,35 @@ def test_cmd_schedule_install_dashboard_calls_launchd_install(monkeypatch):
 
     assert captured["label"] == cli_module.DASHBOARD_LABEL
     assert captured["xml"] == "<xml>fake-dash</xml>"
+
+
+def test_cmd_gaps_prints_ranked_report(tmp_path, monkeypatch, capsys):
+    import json
+
+    from job_agent.db import get_session, init_db
+    from job_agent.models import ATSType, Job, JobState, ScoreDetail
+
+    settings = Settings()
+    settings.paths.database = str(tmp_path / "gaps.db")
+    init_db(settings.database_path)
+    with get_session(settings.database_path) as session:
+        job = Job(ats_type=ATSType.GREENHOUSE, company="Acme", title="Network Admin",
+                  url="https://example.com/1", state=JobState.REJECTED,
+                  score_reason="Rejected: score 20 below stretch threshold 40")
+        session.add(job)
+        session.commit()
+        session.add(ScoreDetail(job_id=job.id, details_json=json.dumps({"required_certifications": ["CCNA"]})))
+        session.commit()
+
+    monkeypatch.setattr(cli_module, "get_settings", lambda: settings)
+    monkeypatch.setattr(cli_module, "load_master_resume", lambda: {})
+
+    cli_module.cmd_gaps(argparse.Namespace(days=None, limit=15))
+
+    assert "1. Cisco CCNA -- 1 job(s), 100%" in capsys.readouterr().out
+
+
+def test_build_parser_exposes_gaps_subcommand():
+    args = cli_module.build_parser().parse_args(["gaps", "--days", "30", "--limit", "5"])
+    assert args.func is cli_module.cmd_gaps
+    assert (args.days, args.limit) == (30, 5)

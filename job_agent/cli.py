@@ -8,15 +8,16 @@ from job_agent.apply.runner import prefill_tailored_jobs, submit_approved_jobs
 from job_agent.config import PROJECT_ROOT, get_settings
 from job_agent.db import get_session, init_db
 from job_agent.discover.pipeline import run_discovery
+from job_agent.gaps import build_gap_report, format_gap_report
 from job_agent.llm import get_llm_client
 from job_agent.llm.base import LLMError
 from job_agent.logging_conf import configure_logging
 from job_agent.notify.ntfy import send_notification
-from job_agent.runner.loop import run_cycle, run_for_duration
+from job_agent.resume import load_master_resume
 from job_agent.runner.lock import RUN_LOCK_PATH, run_lock
+from job_agent.runner.loop import run_cycle, run_for_duration
 from job_agent.runner.network import wait_for_internet
 from job_agent.runner.summary import build_scheduled_run_summary
-from job_agent.score import score_pending_jobs
 from job_agent.scheduling.launchd import (
     DASHBOARD_LABEL,
     SCHEDULED_LABEL,
@@ -26,6 +27,7 @@ from job_agent.scheduling.launchd import (
     status,
     uninstall,
 )
+from job_agent.score import score_pending_jobs
 from job_agent.tailor.pipeline import tailor_scored_jobs
 
 logger = logging.getLogger(__name__)
@@ -147,6 +149,14 @@ def cmd_scheduled_run(args: argparse.Namespace) -> None:
         send_notification(settings, summary)
 
 
+def cmd_gaps(args: argparse.Namespace) -> None:
+    settings = get_settings()
+    init_db(settings.database_path)
+    with get_session(settings.database_path) as session:
+        report = build_gap_report(session, load_master_resume(), days=args.days)
+    print(format_gap_report(report, limit=args.limit))
+
+
 def cmd_dashboard(args: argparse.Namespace) -> None:
     import uvicorn
 
@@ -232,6 +242,17 @@ def build_parser() -> argparse.ArgumentParser:
         "Skips cleanly if another run is in progress or there's no internet.",
     )
     scheduled_run_parser.set_defaults(func=cmd_scheduled_run)
+
+    gaps_parser = subparsers.add_parser(
+        "gaps",
+        help="Rank the certs/skills/experience most often missing from jobs rejected as "
+        "out of reach. No LLM calls.",
+    )
+    gaps_parser.add_argument("--limit", type=int, default=15, help="Rows per section (default 15).")
+    gaps_parser.add_argument(
+        "--days", type=int, default=None, help="Only jobs discovered in the last N days."
+    )
+    gaps_parser.set_defaults(func=cmd_gaps)
 
     dashboard_parser = subparsers.add_parser("dashboard", help="Run the approval dashboard web server.")
     dashboard_parser.add_argument("--host", default="127.0.0.1")

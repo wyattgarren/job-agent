@@ -1,0 +1,124 @@
+# Groups near-duplicate requirement names for the skill-gaps report
+# (`python -m job_agent gaps` and the dashboard's Skill gaps page), so
+# "AWS cert" and "AWS Certified Cloud Practitioner" count as one entry.
+#
+# Each entry:
+#   name:     what the report shows
+#   phrases:  specific wording. Used two ways: to group requirement names
+#             the scoring LLM extracted, AND to scan the saved descriptions
+#             of jobs rejected before that extraction was stored. Keep them
+#             specific enough that finding one anywhere in a job posting
+#             really means that thing.
+#   keywords: (certifications only, optional) looser words like "aws" that
+#             are only checked against text already known to be a cert
+#             name -- never scanned for in a whole description.
+#
+# Matching is case-insensitive on whole words. Earlier entries win, so put
+# a specific entry above a broader one. Anything that matches nothing is
+# still counted, under its own (cleaned-up) name -- add an entry here when
+# you see two rows in the report that should be one.
+
+certifications:
+  - name: CompTIA A+
+    phrases: ["comptia a+", "a+ certification", "a+ certified"]
+    keywords: ["a+"]
+  - name: CompTIA Network+
+    phrases: ["network+", "comptia network plus"]
+  - name: CompTIA Security+
+    phrases: ["security+", "comptia security plus", "sec+"]
+  - name: CompTIA Linux+
+    phrases: ["linux+"]
+  - name: CompTIA Server+
+    phrases: ["server+"]
+  - name: CompTIA Cloud+
+    phrases: ["cloud+"]
+  - name: CompTIA CySA+
+    phrases: ["cysa+"]
+  - name: Cisco CCNA
+    phrases: ["ccna", "cisco certified network associate"]
+  - name: Cisco CCNP
+    phrases: ["ccnp", "cisco certified network professional"]
+  - name: AWS certification
+    phrases: ["aws certified", "aws certification", "aws cloud practitioner", "aws solutions architect"]
+    keywords: ["aws", "amazon web services"]
+  - name: Microsoft Azure certification
+    phrases: ["az-900", "az-104", "az-500", "azure fundamentals", "azure administrator associate", "azure certification", "azure certified"]
+    keywords: ["azure"]
+  - name: Microsoft 365 / desktop certification
+    phrases: ["ms-900", "ms-102", "md-100", "md-102", "modern desktop administrator", "microsoft 365 certified"]
+    keywords: ["microsoft 365", "office 365", "mcsa", "mcse", "microsoft certified"]
+  - name: ITIL Foundation
+    phrases: ["itil foundation", "itil v4", "itil 4", "itil certification", "itil certified"]
+    keywords: ["itil"]
+  - name: CISSP
+    phrases: ["cissp"]
+  - name: CEH
+    phrases: ["certified ethical hacker"]
+    keywords: ["ceh"]
+  - name: GIAC certification
+    phrases: ["giac", "gsec"]
+  - name: Google IT Support Certificate
+    phrases: ["google it support"]
+  - name: PMP / CAPM
+    phrases: ["pmp", "capm", "project management professional"]
+  - name: VMware VCP
+    phrases: ["vmware certified", "vcp-dcv"]
+  - name: Red Hat RHCSA
+    phrases: ["rhcsa", "red hat certified"]
+  - name: Workday certification
+    phrases: ["workday certification", "workday certified"]
+    keywords: ["workday"]
+  - name: Salesforce Administrator
+    phrases: ["salesforce certified administrator", "salesforce administrator certification"]
+    keywords: ["salesforce"]
+  - name: Jamf certification
+    phrases: ["jamf certified", "jamf 100", "jamf 200"]
+    keywords: ["jamf"]
+
+skills:
+  - name: Active Directory
+    phrases: ["active directory"]
+  - name: Entra ID / Azure AD
+    phrases: ["entra id", "azure ad", "azure active directory"]
+  - name: Microsoft Intune
+    phrases: ["intune"]
+  - name: SCCM / MECM
+    phrases: ["sccm", "mecm", "configuration manager"]
+  - name: Microsoft 365 administration
+    phrases: ["microsoft 365", "office 365", "o365", "m365", "exchange online"]
+  - name: Windows Server
+    phrases: ["windows server"]
+  - name: Linux
+    phrases: ["linux"]
+  - name: macOS
+    phrases: ["macos", "mac os"]
+  - name: PowerShell
+    phrases: ["powershell"]
+  - name: Python
+    phrases: ["python"]
+  - name: SQL
+    phrases: ["sql"]
+  - name: ServiceNow
+    phrases: ["servicenow"]
+  - name: Networking (TCP/IP, DNS, DHCP)
+    phrases: ["tcp/ip", "tcp ip", "dns", "dhcp", "lan/wan", "networking"]
+  - name: Firewalls / VPN
+    phrases: ["firewall", "firewalls", "vpn"]
+  - name: Cisco networking gear
+    phrases: ["cisco"]
+  - name: VMware / virtualization
+    phrases: ["vmware", "hyper-v", "virtualization"]
+  - name: Cloud (AWS / Azure)
+    phrases: ["aws", "amazon web services", "azure", "cloud platforms"]
+  - name: Help desk experience
+    phrases: ["help desk", "helpdesk", "service desk", "desktop support", "technical support experience"]
+  - name: Hardware troubleshooting
+    phrases: ["hardware troubleshooting", "pc hardware", "hardware repair"]
+  - name: Backup / disaster recovery
+    phrases: ["backup and recovery", "disaster recovery"]
+  - name: Workday HCM
+    phrases: ["workday"]
+  - name: ERP systems
+    phrases: ["erp"]
+  - name: Scripting / automation
+    phrases: ["scripting", "bash"]
