@@ -1,0 +1,204 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import httpx
+import pytest
+
+from job_agent.config import LocationFilterSettings, Settings
+from job_agent.discover import usajobs as usajobs_module
+from job_agent.discover.usajobs import UsaJobsFetcher
+from job_agent.models import ATSType
+
+FIXTURE_PATH = Path(__file__).parent / "fixtures" / "usajobs_search_response.json"
+LOCATION_FILTER = LocationFilterSettings(georgia_cities={"metro_atlanta": ["Atlanta"]})
+
+MINIMAL_CFG = {"job_category_codes": ["2210"], "search_keywords": []}
+
+REAL_SETTINGS = Settings(usajobs_api_key="test-key", usajobs_email="tester@example.com")
+NO_CREDS_SETTINGS = Settings(usajobs_api_key=None, usajobs_email=None)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_pacing(monkeypatch):
+    monkeypatch.setattr(usajobs_module.time, "sleep", lambda seconds: None)
+
+
+@pytest.fixture
+def fixture_payload() -> dict:
+    return json.loads(FIXTURE_PATH.read_text())
+
+
+def _settings_patch(monkeypatch, settings: Settings) -> None:
+    monkeypatch.setattr(usajobs_module, "get_settings", lambda: settings)
+
+
+def _mock_client(handler) -> httpx.Client:
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_fetch_jobs_maps_fields_and_dedupes_across_passes(monkeypatch, fixture_payload):
+    _settings_patch(monkeypatch, REAL_SETTINGS)
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(200, json=fixture_payload)
+
+    fetcher = UsaJobsFetcher(client=_mock_client(handler), location_filter=LOCATION_FILTER)
+    raw_jobs = fetcher.fetch_jobs(MINIMAL_CFG)
+
+    # 1 term x 2 location modes x 2 hiring paths = 4 queries, every one
+    # returning the same 2 items -- must dedupe down to 2 unique jobs,
+    # not 8.
+    assert calls["n"] == 4
+    assert len(raw_jobs) == 2
+    assert {j.external_id for j in raw_jobs} == {"784512300", "784512399"}
+
+    job = next(j for j in raw_jobs if j.external_id == "784512300")
+    assert job.ats_type == ATSType.USAJOBS
+    assert job.company == "Department of Example Agency"
+    assert job.title == "IT Specialist (INFOSEC)"
+    assert job.url == "https://www.usajobs.gov/job/784512300"
+    assert job.location == "Atlanta, Georgia"
+    assert "network infrastructure" in job.description_raw
+    assert "<" not in job.description_raw
+
+
+def test_header_construction_from_settings(monkeypatch, fixture_payload):
+    _settings_patch(monkeypatch, REAL_SETTINGS)
+    seen_headers = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_headers.append(request.headers)
+        return httpx.Response(200, json=fixture_payload)
+
+    fetcher = UsaJobsFetcher(client=_mock_client(handler), location_filter=LOCATION_FILTER)
+    fetcher.fetch_jobs(MINIMAL_CFG)
+
+    assert seen_headers
+    for headers in seen_headers:
+        assert headers["Authorization-Key"] == "test-key"
+        assert headers["User-Agent"] == "tester@example.com"
+        assert headers["Host"] == "data.usajobs.gov"
+
+
+def test_missing_credentials_returns_empty_without_calling_api(monkeypatch):
+    _settings_patch(monkeypatch, NO_CREDS_SETTINGS)
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(200, json={})
+
+    fetcher = UsaJobsFetcher(client=_mock_client(handler), location_filter=LOCATION_FILTER)
+    raw_jobs = fetcher.fetch_jobs(MINIMAL_CFG)
+
+    assert raw_jobs == []
+    assert calls["n"] == 0
+    assert fetcher.truncated is True  # must not be treated as "nothing currently open"
+
+
+def test_retries_once_on_timeout_then_succeeds(monkeypatch, fixture_payload):
+    _settings_patch(monkeypatch, REAL_SETTINGS)
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise httpx.ReadTimeout("timed out")
+        return httpx.Response(200, json=fixture_payload)
+
+    fetcher = UsaJobsFetcher(client=_mock_client(handler), location_filter=LOCATION_FILTER)
+    raw_jobs = fetcher.fetch_jobs(MINIMAL_CFG)
+
+    assert calls["n"] == 5  # 4 queries + 1 retry for the one that failed first
+    assert len(raw_jobs) == 2
+
+
+def test_raises_and_returns_nothing_partial_when_a_query_fails_twice(monkeypatch, fixture_payload):
+    _settings_patch(monkeypatch, REAL_SETTINGS)
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        raise httpx.ReadTimeout("timed out")
+
+    fetcher = UsaJobsFetcher(client=_mock_client(handler), location_filter=LOCATION_FILTER)
+
+    with pytest.raises(httpx.ReadTimeout):
+        fetcher.fetch_jobs(MINIMAL_CFG)
+
+    # Aborted after exactly one retry of the first query -- never fell
+    # through to the remaining 3 queries and returned a partial result.
+    assert calls["n"] == 2
+
+
+def test_dedup_ors_pathways_remote_and_location_prefiltered_flags(monkeypatch):
+    _settings_patch(monkeypatch, REAL_SETTINGS)
+
+    def _single_item_payload() -> dict:
+        return {
+            "SearchResult": {
+                "SearchResultItems": [
+                    {
+                        "MatchedObjectId": "999",
+                        "MatchedObjectDescriptor": {
+                            "PositionTitle": "IT Specialist",
+                            "PositionURI": "https://www.usajobs.gov/job/999",
+                            "OrganizationName": "Department of Example",
+                            "PositionLocationDisplay": "Atlanta, Georgia",
+                        },
+                    }
+                ],
+                "UserArea": {"NumberOfPages": "1"},
+            }
+        }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=_single_item_payload())
+
+    fetcher = UsaJobsFetcher(client=_mock_client(handler), location_filter=LOCATION_FILTER)
+    raw_jobs = fetcher.fetch_jobs(MINIMAL_CFG)
+
+    # The same id "999" comes back from all 4 passes (area/remote x
+    # public/graduates) -- after OR-merging, it must carry every flag
+    # that was True in ANY of the passes it appeared in.
+    assert len(raw_jobs) == 1
+    job = raw_jobs[0]
+    assert job.is_pathways is True
+    assert job.remote is True
+    assert job.location_prefiltered is True
+
+
+def test_truncated_when_a_querys_page_cap_is_hit(monkeypatch):
+    _settings_patch(monkeypatch, REAL_SETTINGS)
+    monkeypatch.setattr(usajobs_module, "_MAX_PAGES", 1)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        # Always one item, always claims there are more pages than the
+        # (monkeypatched) cap allows.
+        return httpx.Response(
+            200,
+            json={
+                "SearchResult": {
+                    "SearchResultItems": [
+                        {
+                            "MatchedObjectId": "1",
+                            "MatchedObjectDescriptor": {
+                                "PositionTitle": "IT Specialist",
+                                "PositionURI": "https://www.usajobs.gov/job/1",
+                                "OrganizationName": "Department of Example",
+                            },
+                        }
+                    ],
+                    "UserArea": {"NumberOfPages": "5"},
+                }
+            },
+        )
+
+    fetcher = UsaJobsFetcher(client=_mock_client(handler), location_filter=LOCATION_FILTER)
+    fetcher.fetch_jobs(MINIMAL_CFG)
+
+    assert fetcher.truncated is True

@@ -18,7 +18,10 @@ logger = logging.getLogger(__name__)
 
 # Per-ATS fallback explanation when a manual-apply job has no explicit
 # sources.yaml manual_apply_reason set.
-_DEFAULT_MANUAL_APPLY_EXPLANATIONS = {ATSType.WORKDAY: "Workday requires an account"}
+_DEFAULT_MANUAL_APPLY_EXPLANATIONS = {
+    ATSType.WORKDAY: "Workday requires an account",
+    ATSType.USAJOBS: "USAJobs requires a login to apply",
+}
 
 
 def tailor_job(session: Session, settings: Settings, job: Job, master_resume: dict | None = None) -> Job:

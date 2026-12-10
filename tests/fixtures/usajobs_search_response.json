@@ -1,0 +1,58 @@
+{
+  "LanguageCode": "EN",
+  "SearchResult": {
+    "SearchResultCount": 2,
+    "SearchResultCountAll": 2,
+    "SearchResultItems": [
+      {
+        "MatchedObjectId": "784512300",
+        "MatchedObjectDescriptor": {
+          "PositionID": "DE-25-IT-0001",
+          "PositionTitle": "IT Specialist (INFOSEC)",
+          "PositionURI": "https://www.usajobs.gov/job/784512300",
+          "ApplyURI": ["https://www.usajobs.gov/job/784512300/apply"],
+          "PositionLocationDisplay": "Atlanta, Georgia",
+          "OrganizationName": "Department of Example Agency",
+          "DepartmentName": "Department of Example",
+          "ApplicationCloseDate": "2026-12-31",
+          "QualificationSummary": "One year of specialized experience administering networks.",
+          "UserArea": {
+            "Details": {
+              "JobSummary": "Support the agency's network infrastructure.",
+              "MajorDuties": "Administer servers, help desk escalations, and user accounts.",
+              "Requirements": "Must be able to obtain and maintain a Secret clearance.",
+              "LowGrade": "09",
+              "HighGrade": "09"
+            }
+          }
+        }
+      },
+      {
+        "MatchedObjectId": "784512399",
+        "MatchedObjectDescriptor": {
+          "PositionID": "DE-25-IT-0002",
+          "PositionTitle": "IT Specialist (CUSTSPT)",
+          "PositionURI": "https://www.usajobs.gov/job/784512399",
+          "ApplyURI": ["https://www.usajobs.gov/job/784512399/apply"],
+          "PositionLocationDisplay": "Warner Robins, Georgia",
+          "OrganizationName": "Department of Another Example Agency",
+          "DepartmentName": "Department of Another Example",
+          "ApplicationCloseDate": "2026-12-31",
+          "QualificationSummary": "One year of specialized experience in customer support.",
+          "UserArea": {
+            "Details": {
+              "JobSummary": "Provide help desk and desktop support to agency staff.",
+              "MajorDuties": "Resolve tickets, image workstations, support end users.",
+              "Requirements": "Active Secret clearance required at time of appointment.",
+              "LowGrade": "05",
+              "HighGrade": "07"
+            }
+          }
+        }
+      }
+    ],
+    "UserArea": {
+      "NumberOfPages": "1"
+    }
+  }
+}

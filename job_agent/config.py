@@ -176,6 +176,8 @@ class Settings(BaseSettings):
     schedule: ScheduleSettings = ScheduleSettings()
 
     ntfy_topic: str | None = None
+    usajobs_api_key: str | None = None
+    usajobs_email: str | None = None
 
     @property
     def database_path(self) -> Path:
