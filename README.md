@@ -1,6 +1,6 @@
 # job-agent
 
-A local app that discovers entry-level IT jobs from public Greenhouse, Lever, and Workday job boards,
+A local app that discovers entry-level IT jobs from public Greenhouse, Lever, Workday, and USAJobs job boards,
 scores them against your resume, and tailors a resume and cover letter per job. Where the application
 form itself can be automated, it prefills it with Playwright and queues it for your manual approval.
 **Nothing is ever submitted without an explicit click from you.**
@@ -8,8 +8,8 @@ form itself can be automated, it prefills it with Playwright and queues it for y
 Not every source gets that far, though. Many sources are discovery + scoring + tailoring only, ending
 at a manual-apply step in the dashboard instead of a prefilled form — for two concrete reasons: some
 application forms sit behind a CAPTCHA the agent won't attempt to bypass (see the hard rules below),
-and some ATSes (Workday, specifically) require creating a candidate account to apply at all, which the
-agent never does on your behalf. Either way, you still get a scored, tailored resume and cover letter
+and some ATSes (Workday and USAJobs, specifically) require creating/logging into an account to apply at
+all, which the agent never does on your behalf. Either way, you still get a scored, tailored resume and cover letter
 waiting for you — just with a link to the real posting instead of a filled-in form.
 
 ![Dashboard demo](docs/demo.gif)
@@ -32,8 +32,8 @@ These are enforced in code, not just in a prompt, and they don't have an overrid
 | **Never fabricate.** Tailoring may only reorder, reword, or emphasize content already in `data/master_resume.yaml`. No new skills, certs, titles, dates, or numbers. | [`tailor/validator.py`](job_agent/tailor/validator.py) — a deterministic checker, not an LLM judging another LLM. Flags any new number or capitalized term not traceable to the master resume; retries once with the LLM, then routes to `NEEDS_HUMAN` if it still fails. |
 | **Nothing submits without approval.** Every application stops at `PENDING_APPROVAL`; the final click only happens after you approve, in a visible browser. | [`apply/runner.py`](job_agent/apply/runner.py) `submit_job()` only runs from `APPROVED` and always launches headed (`headless=False`, no override flag); [`apply/greenhouse_form.py`](job_agent/apply/greenhouse_form.py)'s `submit()` pauses visibly before clicking so there's a real window to interrupt. |
 | **No CAPTCHA/bot-detection workarounds.** | [`apply/detection.py`](job_agent/apply/detection.py) detects reCAPTCHA/hCaptcha/Turnstile/login walls and aborts to `NEEDS_HUMAN` — verified for real against a live Greenhouse posting that runs reCAPTCHA Enterprise. |
-| **No LinkedIn/Indeed automation.** | Greenhouse, Lever, and Workday are implemented, all through the same `SourceFetcher`/`FormFiller` interfaces; Ashby follows the same pattern when added. |
-| **Never log in or create an account on your behalf.** | Workday requires a candidate account with no public anonymous apply form, so Workday sources are discovery + scoring + tailoring only (`apply_mode: manual` in `config/sources.yaml`) — a successfully tailored job goes straight to `NEEDS_HUMAN` for you to apply by hand, never through Playwright automation. |
+| **No LinkedIn/Indeed automation.** | Greenhouse, Lever, Workday, and USAJobs are implemented, all through the same `SourceFetcher`/`FormFiller` interfaces; Ashby follows the same pattern when added. |
+| **Never log in or create an account on your behalf.** | Workday requires a candidate account, and USAJobs requires a USAJOBS.gov login, with no public anonymous apply form for either — so both are discovery + scoring + tailoring only (`apply_mode: manual` in `config/sources.yaml`) — a successfully tailored job goes straight to `NEEDS_HUMAN` for you to apply by hand, never through Playwright automation. |
 | **Never let the LLM answer identity or eligibility questions.** | Common eligibility questions (work authorization, visa sponsorship, veteran status, non-compete, etc.) are filled only from your own saved **Standard Answers** (set on the dashboard's Standard Answers page) via [`apply/standard_answers.py`](job_agent/apply/standard_answers.py)'s conservative question-matching — never guessed and never drafted by the LLM. EEO self-identification fields (gender, ethnicity, veteran status, disability) are still never touched, by `apply/greenhouse_form.py`'s field selector. Anything that doesn't confidently match a saved answer is left for you, same as before; only genuine freeform text questions get an LLM-drafted, validator-checked answer. Everything — including which answers came from Standard Answers — is still visible on the approval screen before anything submits. |
 | **No secrets in code.** | `.env` is gitignored from the very first commit. |
 | **Be polite to sites.** | Rate-limited requests with a real User-Agent; per-source exponential backoff on repeated failures. |
@@ -45,7 +45,7 @@ DISCOVER  →  SCORE  →  TAILOR  →  PREFILL  →  (you: APPROVE / EDIT / REJ
                            ╲
                             ╲→  NEEDS_HUMAN  →  (you apply manually, then mark it applied)
 ```
-The lower branch is for `apply_mode: manual` sources (currently Workday) and for anything that hits a
+The lower branch is for `apply_mode: manual` sources (currently Workday and USAJobs) and for anything that hits a
 CAPTCHA or login wall mid-automation — tailoring still happens, but prefill/submit never run.
 
 | Stage | Module | What it does |
@@ -80,7 +80,8 @@ playwright install chromium
 # WeasyPrint needs native libs for PDF rendering (macOS):
 brew install pango cairo gdk-pixbuf libffi
 
-cp .env.example .env   # optional: set NTFY_TOPIC for push notifications
+cp .env.example .env   # optional: NTFY_TOPIC for push notifications; USAJOBS_API_KEY/USAJOBS_EMAIL
+                       # (https://developer.usajobs.gov/APIRequest/Index) required for the USAJobs source
 cp data/master_resume.example.yaml data/master_resume.yaml   # gitignored -- fill in your own resume
 
 python -m job_agent init-db
@@ -141,9 +142,9 @@ resolved `.venv` and `claude` CLI paths baked in — nothing machine-specific is
 pytest
 ```
 
-346 tests, no live network/LLM calls in the suite, and no real external browser calls (automated
+374 tests, no live network/LLM calls in the suite, and no real external browser calls (automated
 fixtures navigate to local files only) — external interactions (the Greenhouse,
-Lever, and Workday APIs, the `claude` CLI, a real application form) were verified by hand during
+Lever, Workday, and USAJobs APIs, the `claude` CLI, a real application form) were verified by hand during
 development and are then exercised in tests against saved fixtures or mocks. See `tests/fixtures/`
 for the saved API responses and the real application-form HTML used to build the field-detection
 logic.
@@ -162,7 +163,7 @@ python scripts/capture_demo.py    # screenshots the dashboard, stitches docs/dem
 
 ```
 job_agent/
-├── discover/   Greenhouse, Lever, Workday (discovery-only); same adapter interface — fetch, filter, dedupe, upsert
+├── discover/   Greenhouse, Lever, Workday, USAJobs (discovery-only); same adapter interface — fetch, filter, dedupe, upsert
 ├── llm/        LLMClient interface + Claude Code CLI subprocess implementation
 ├── score.py    0-100 fit rating against the master resume
 ├── tailor/     tailored content, the no-fabrication validator, PDF rendering
