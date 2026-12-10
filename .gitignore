@@ -1,5 +1,6 @@
 # Secrets
 .env
+.env.local
 
 # Personal resume content -- see data/master_resume.example.yaml instead
 data/master_resume.yaml

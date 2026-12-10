@@ -161,7 +161,12 @@ class Settings(BaseSettings):
     # location -- under launchd (default WorkingDirectory "/" unless a
     # plist sets one) a relative path would silently fail to load,
     # leaving NTFY_TOPIC/etc. unset with no error.
-    model_config = SettingsConfigDict(env_file=str(PROJECT_ROOT / ".env"), extra="ignore")
+    # .env.local, if present, is loaded second and wins on conflict --
+    # same convention as Vite/Next.js's ".local" override files, for
+    # secrets you want on this machine without touching the shared .env.
+    model_config = SettingsConfigDict(
+        env_file=(str(PROJECT_ROOT / ".env"), str(PROJECT_ROOT / ".env.local")), extra="ignore"
+    )
 
     score_threshold: int = 65
     stretch_threshold: int = 40
