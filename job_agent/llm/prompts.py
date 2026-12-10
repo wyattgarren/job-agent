@@ -18,7 +18,18 @@ SCORE_RESPONSE_SCHEMA = {
         "reason": {"type": "string"},
         "requires_clearance": {
             "type": "boolean",
-            "description": "True only if the posting requires an active security clearance.",
+            "description": (
+                "True only if the candidate must ALREADY hold an active security "
+                "clearance at time of hire -- e.g. 'active Secret clearance "
+                "required', 'must currently hold TS/SCI', 'current clearance "
+                "required at start'. False for the far more common federal/"
+                "defense phrasing that only requires being ABLE to obtain one: "
+                "'must be able to obtain and maintain a Secret clearance', "
+                "'eligible for a security clearance', 'subject to a background "
+                "investigation', 'Public Trust', or 'clearance preferred'. If "
+                "the wording is ambiguous, use False -- never reject a job on "
+                "a guess."
+            ),
         },
         "required_min_years_experience": {
             "type": ["integer", "null"],
@@ -84,7 +95,12 @@ def build_score_prompt(resume_summary: str, job_title: str, job_company: str, jo
         "Give a one-sentence reason. Also extract, strictly from language in "
         "the job description that marks something as REQUIRED/MUST-HAVE "
         "(never from 'preferred'/'nice to have'/'a plus' language): whether "
-        "an active security clearance is required, the minimum years of "
+        "the candidate must ALREADY hold an active security clearance at "
+        "time of hire (false if the posting only requires being able to "
+        "obtain one, e.g. 'must be able to obtain and maintain a clearance', "
+        "'eligible for a clearance', 'subject to a background investigation', "
+        "'Public Trust', or 'clearance preferred' -- use false if ambiguous, "
+        "never reject on a guess), the minimum years of "
         "experience required (null if none stated as required), and any "
         "required certification names. Also determine whether this is an "
         "internship/co-op posting, and whether it REQUIRES current "
