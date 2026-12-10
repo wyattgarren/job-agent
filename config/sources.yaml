@@ -178,3 +178,20 @@ sources:
     apply_mode: manual
     manual_apply_reason: "Workday requires an account"
     keywords: *it_keywords
+
+  - name: "USAJobs"
+    ats: usajobs
+    apply_mode: manual
+    manual_apply_reason: "USAJobs requires a login to apply"
+    # USAJOBS' own Keyword search param matches full posting text, not
+    # just the title (confirmed live: it pulled in Police Officer,
+    # Special Agent, and Contract Specialist postings that merely
+    # mentioned "service desk" in boilerplate) -- this title-only list is
+    # what actually keeps the fetch relevant; it is NOT redundant with
+    # job_category_codes/search_keywords below.
+    keywords: ["IT Specialist", "Information Technology", "IT Cybersecurity", "Help Desk", "Service Desk"]
+    job_category_codes: ["2210"]
+    search_keywords: ["IT Specialist", "Help Desk", "Service Desk"]
+    pay_grade_low: "05"
+    pay_grade_high: "09"
+    radius_miles: 25
