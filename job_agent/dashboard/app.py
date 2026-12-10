@@ -5,7 +5,13 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from job_agent.apply.hold_open import close_all_held_sessions
-from job_agent.dashboard import routes_actions, routes_applications, routes_queue, routes_settings
+from job_agent.dashboard import (
+    routes_actions,
+    routes_applications,
+    routes_gaps,
+    routes_queue,
+    routes_settings,
+)
 
 
 @asynccontextmanager
@@ -23,6 +29,7 @@ def create_app() -> FastAPI:
     app.include_router(routes_actions.router)
     app.include_router(routes_settings.router)
     app.include_router(routes_applications.router)
+    app.include_router(routes_gaps.router)
     return app
 
 

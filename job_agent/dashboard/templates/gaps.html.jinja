@@ -1,0 +1,70 @@
+{% extends "base.html.jinja" %}
+{% block title %}Skill gaps -- job-agent{% endblock %}
+{% block content %}
+<h1>Skill gaps</h1>
+<p>What jobs rejected as out of reach (a hard blocker, or a score below the stretch threshold)
+asked for that your master resume doesn't show, most common first. Built from data already
+saved at scoring time, so this page never calls the LLM.</p>
+
+<p class="window-links">
+  {% for value, label in window_choices %}
+    {% if value == days %}<strong>{{ label }}</strong>{% else %}<a href="/gaps{{ '?days=' ~ value if value else '' }}">{{ label }}</a>{% endif %}{% if not loop.last %} &middot; {% endif %}
+  {% endfor %}
+</p>
+
+{% if report.total_jobs == 0 %}
+<p class="empty-state">No out-of-reach rejections {{ "in this window" if days else "yet" }} -- nothing to rank.</p>
+{% else %}
+<p><strong>{{ report.total_jobs }}</strong> out-of-reach job{{ "s" if report.total_jobs != 1 else "" }}
+  &middot; <strong>{{ report.jobs_with_details }}</strong> with full scoring details.
+  {% if report.jobs_with_details < report.total_jobs %}
+  The rest were scored before details were saved, so their requirements come from the blocker
+  text plus a keyword scan of the description, which can't tell "required" from "preferred".
+  Rows marked <span class="scan-mark">scan</span> include those.
+  {% endif %}
+</p>
+
+{% for section in sections %}
+<section id="{{ section.kind }}">
+  <h2>{{ section.title }}</h2>
+  {% if section.rows %}
+  <table class="gaps-table">
+    <thead>
+      <tr><th>#</th><th>Requirement</th><th>Jobs</th><th class="share-col">Share of rejected jobs</th><th>Which jobs</th></tr>
+    </thead>
+    <tbody>
+      {% for row in section.rows %}
+      {% set pct = row.percent_of(report.total_jobs) %}
+      <tr>
+        <td>{{ loop.index }}</td>
+        <td>
+          <strong>{{ row.name }}</strong>
+          {% if row.scan_only_count %}<span class="scan-mark" title="{{ row.scan_only_count }} of these jobs only matched a description keyword scan">scan {{ row.scan_only_count }}</span>{% endif %}
+          {% if row.variants %}<div class="variants">also written as: {{ row.sorted_variants | join(", ") }}</div>{% endif %}
+        </td>
+        <td>{{ row.count }}</td>
+        <td><div class="bar"><div class="bar-fill" style="width: {{ pct }}%"></div></div><span class="pct">{{ pct }}%</span></td>
+        <td>
+          <details>
+            <summary>{{ row.jobs | length }} job{{ "s" if row.jobs | length != 1 else "" }}</summary>
+            <ul class="gap-jobs">
+              {% for job in row.jobs %}
+              <li><a href="/jobs/{{ job.id }}">{{ job.title }}</a> &middot; {{ job.company }}</li>
+              {% endfor %}
+            </ul>
+          </details>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty-state">None found.</p>
+  {% endif %}
+</section>
+{% endfor %}
+{% endif %}
+
+<p class="footnote">Folding near-duplicates together (like "AWS cert" and "AWS Certified Cloud Practitioner")
+is set in <code>config/skill_aliases.yaml</code>. Add an entry there when two rows should be one.</p>
+{% endblock %}
