@@ -87,8 +87,14 @@ def test_build_scheduled_run_summary_matches_expected_phrasing(session):
 
     text = build_scheduled_run_summary(session)
 
-    assert text == "2 new jobs ready, 1 need you, 1 expired."
+    assert text == "2 new jobs ready, 1 need you, 1 expired, 0 sources failed."
 
 
 def test_build_scheduled_run_summary_zero_counts(session):
-    assert build_scheduled_run_summary(session) == "0 new jobs ready, 0 need you, 0 expired."
+    assert build_scheduled_run_summary(session) == "0 new jobs ready, 0 need you, 0 expired, 0 sources failed."
+
+
+def test_build_scheduled_run_summary_includes_failed_sources(session, monkeypatch):
+    monkeypatch.setattr(pipeline_module, "_failed_sources", ["Wellstar Health System", "Mercer University"])
+    text = build_scheduled_run_summary(session)
+    assert text == "0 new jobs ready, 0 need you, 0 expired, 2 sources failed."

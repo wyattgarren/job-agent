@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import httpx
 import pytest
 from sqlmodel import select
 
@@ -81,6 +82,86 @@ def test_run_discovery_one_bad_source_does_not_block_others(session, monkeypatch
     discovered = pipeline_module.run_discovery(session, settings)
     assert discovered == []
     assert pipeline_module._source_backoff["BrokenCo"]["failures"] == 1
+    assert pipeline_module.get_failed_sources() == ["BrokenCo"]
+
+
+def test_run_discovery_retries_once_on_timeout_then_succeeds(session, monkeypatch):
+    pipeline_module.reset_backoff()
+    monkeypatch.setattr(pipeline_module.time, "sleep", lambda _seconds: None)
+    jobs = [_raw_job("1")]
+    call_count = {"n": 0}
+
+    class FlakyFetcher:
+        def fetch_jobs(self, source_cfg: dict):
+            call_count["n"] += 1
+            if call_count["n"] == 1:
+                raise httpx.ReadTimeout("timed out")
+            return jobs
+
+    monkeypatch.setattr(pipeline_module, "FETCHERS", {ATSType.GREENHOUSE: lambda: FlakyFetcher()})
+    monkeypatch.setattr(
+        pipeline_module,
+        "load_sources",
+        lambda: {"sources": [{"ats": "greenhouse", "name": "FlakyCo", "keywords": ["support"]}]},
+    )
+    settings = Settings(rate_limit_seconds=0)
+
+    discovered = pipeline_module.run_discovery(session, settings)
+
+    assert call_count["n"] == 2
+    assert len(discovered) == 1
+    assert pipeline_module.get_failed_sources() == []
+    assert "FlakyCo" not in pipeline_module._source_backoff
+
+
+def test_run_discovery_counts_failed_after_retry_also_fails(session, monkeypatch):
+    pipeline_module.reset_backoff()
+    monkeypatch.setattr(pipeline_module.time, "sleep", lambda _seconds: None)
+    call_count = {"n": 0}
+
+    class AlwaysTimesOutFetcher:
+        def fetch_jobs(self, source_cfg: dict):
+            call_count["n"] += 1
+            raise httpx.ConnectTimeout("timed out")
+
+    monkeypatch.setattr(pipeline_module, "FETCHERS", {ATSType.GREENHOUSE: lambda: AlwaysTimesOutFetcher()})
+    monkeypatch.setattr(
+        pipeline_module,
+        "load_sources",
+        lambda: {"sources": [{"ats": "greenhouse", "name": "DownCo", "keywords": []}]},
+    )
+    settings = Settings(rate_limit_seconds=0)
+
+    discovered = pipeline_module.run_discovery(session, settings)
+
+    assert call_count["n"] == 2  # exactly one retry, not more
+    assert discovered == []
+    assert pipeline_module.get_failed_sources() == ["DownCo"]
+
+
+def test_run_discovery_non_retryable_failure_skips_retry(session, monkeypatch):
+    pipeline_module.reset_backoff()
+    monkeypatch.setattr(pipeline_module.time, "sleep", lambda _seconds: None)
+    call_count = {"n": 0}
+
+    class BadConfigFetcher:
+        def fetch_jobs(self, source_cfg: dict):
+            call_count["n"] += 1
+            raise KeyError("board_token")
+
+    monkeypatch.setattr(pipeline_module, "FETCHERS", {ATSType.GREENHOUSE: lambda: BadConfigFetcher()})
+    monkeypatch.setattr(
+        pipeline_module,
+        "load_sources",
+        lambda: {"sources": [{"ats": "greenhouse", "name": "MisconfiguredCo", "keywords": []}]},
+    )
+    settings = Settings(rate_limit_seconds=0)
+
+    discovered = pipeline_module.run_discovery(session, settings)
+
+    assert call_count["n"] == 1  # no retry for a non-network exception
+    assert discovered == []
+    assert pipeline_module.get_failed_sources() == ["MisconfiguredCo"]
 
 
 def test_run_discovery_skips_source_while_backed_off(session, monkeypatch):

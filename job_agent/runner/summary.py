@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from sqlmodel import Session, select
 
-from job_agent.discover.pipeline import get_safety_brake_events
+from job_agent.discover.pipeline import get_failed_sources, get_safety_brake_events
 from job_agent.models import Job, JobState
 
 
@@ -42,8 +42,10 @@ def build_scheduled_run_summary(session: Session) -> str:
     # this-run-only delta, matching how "need you"/"expired" are also
     # snapshot totals rather than deltas.
     counts = compute_counts(session)
+    failed = get_failed_sources()
     return (
         f"{counts['tailored']} new jobs ready, "
         f"{counts['needs_human']} need you, "
-        f"{counts['expired']} expired."
+        f"{counts['expired']} expired, "
+        f"{len(failed)} sources failed."
     )

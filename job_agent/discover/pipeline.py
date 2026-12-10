@@ -5,6 +5,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlparse
 
+import httpx
 from sqlmodel import Session, select
 
 from job_agent.config import Settings, load_sources
@@ -41,6 +42,13 @@ _EXPIRABLE_STATES = {
 _BASE_BACKOFF_SECONDS = 60
 _MAX_BACKOFF_SECONDS = 3600
 
+# A fetch that fails on a timeout or connection reset gets one retry after
+# this many seconds before being counted as failed -- long enough to ride
+# out a transient blip (e.g. the Mac waking from sleep mid-run) without
+# meaningfully delaying the rest of the sources.
+_RETRY_DELAY_SECONDS = 30
+_RETRYABLE_EXCEPTIONS = (httpx.TimeoutException, httpx.NetworkError)
+
 # Per-source failure/backoff state, process-lifetime only -- resetting it
 # on restart is fine, since a restart is itself a fresh chance to retry.
 _source_backoff: dict[str, dict] = {}
@@ -50,9 +58,19 @@ _source_backoff: dict[str, dict] = {}
 # the run summary so a skipped source is visible beyond a log line.
 _safety_brake_events: list[str] = []
 
+# Sources whose fetch ultimately failed (after the retry below) on the
+# most recent run_discovery() call only -- reset at the top of every call.
+# Read via get_failed_sources() so network failures are visible in the
+# scheduled-run summary, not just the log.
+_failed_sources: list[str] = []
+
 
 def get_safety_brake_events() -> list[str]:
     return list(_safety_brake_events)
+
+
+def get_failed_sources() -> list[str]:
+    return list(_failed_sources)
 
 
 def reset_backoff() -> None:
@@ -194,6 +212,7 @@ def run_discovery(session: Session, settings: Settings) -> list[Job]:
     sources_cfg = load_sources()
     discovered: list[Job] = []
     _safety_brake_events.clear()
+    _failed_sources.clear()
 
     for source_cfg in sources_cfg.get("sources", []):
         source_name = source_cfg.get("name") or source_cfg.get("board_token", "unknown")
@@ -212,9 +231,23 @@ def run_discovery(session: Session, settings: Settings) -> list[Job]:
         fetcher = fetcher_cls()
         try:
             raw_jobs = fetcher.fetch_jobs(source_cfg)
+        except _RETRYABLE_EXCEPTIONS as exc:
+            logger.warning(
+                "Fetch failed for %s (%s) -- retrying once in %ds",
+                source_name, exc, _RETRY_DELAY_SECONDS,
+            )
+            time.sleep(_RETRY_DELAY_SECONDS)
+            try:
+                raw_jobs = fetcher.fetch_jobs(source_cfg)
+            except Exception as retry_exc:  # noqa: BLE001 -- one bad source must not block the rest
+                logger.error("Fetch failed for %s after retry: %s", source_name, retry_exc)
+                _record_failure(source_name)
+                _failed_sources.append(source_name)
+                continue
         except Exception as exc:  # noqa: BLE001 -- one bad source must not block the rest
             logger.error("Fetch failed for %s: %s", source_name, exc)
             _record_failure(source_name)
+            _failed_sources.append(source_name)
             continue
         _record_success(source_name)
 
