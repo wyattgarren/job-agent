@@ -6,7 +6,8 @@
 <section>
   <p><strong>{{ total_applied }}</strong> total applied &middot;
      <strong>{{ this_week }}</strong> this week &middot;
-     <strong>{{ this_month }}</strong> this month</p>
+     <strong>{{ this_month }}</strong> this month &middot;
+     <strong>{{ total_rejected }}</strong> total rejected</p>
   {% if other_status_counts %}
   <p>
     {% for row in other_status_counts %}
