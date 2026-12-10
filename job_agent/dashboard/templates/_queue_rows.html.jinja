@@ -15,6 +15,9 @@
         {% if job.location_verified is false %}
         <span class="badge badge-unverified">LOCATION UNVERIFIED</span>
         {% endif %}
+        {% if job.is_pathways %}
+        <span class="badge badge-pathways">PATHWAYS</span>
+        {% endif %}
       </td>
       <td>{{ job.company }}</td>
       <td>{{ job.location or ("Remote" if job.remote else "") }}</td>

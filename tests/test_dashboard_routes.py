@@ -85,6 +85,7 @@ def _seed_job(
     fit_tier: FitTier | None = None,
     fit_gap_note: str | None = None,
     location_verified: bool = True,
+    is_pathways: bool = False,
 ) -> int:
     with get_session(db_path) as session:
         job = Job(
@@ -99,6 +100,7 @@ def _seed_job(
             fit_tier=fit_tier,
             fit_gap_note=fit_gap_note,
             location_verified=location_verified,
+            is_pathways=is_pathways,
         )
         session.add(job)
         session.commit()
@@ -233,6 +235,36 @@ def test_job_detail_shows_location_unverified_badge(client):
 
     assert response.status_code == 200
     assert "LOCATION UNVERIFIED" in response.text
+
+
+def test_queue_shows_pathways_badge(client):
+    test_client, db_path = client
+    _seed_job(db_path, is_pathways=True)
+
+    response = test_client.get("/queue")
+
+    assert response.status_code == 200
+    assert "PATHWAYS" in response.text
+
+
+def test_queue_omits_pathways_badge_when_not_pathways(client):
+    test_client, db_path = client
+    _seed_job(db_path, is_pathways=False)
+
+    response = test_client.get("/queue")
+
+    assert response.status_code == 200
+    assert "PATHWAYS" not in response.text
+
+
+def test_job_detail_shows_pathways_badge(client):
+    test_client, db_path = client
+    job_id = _seed_job(db_path, is_pathways=True)
+
+    response = test_client.get(f"/jobs/{job_id}")
+
+    assert response.status_code == 200
+    assert "PATHWAYS" in response.text
 
 
 def test_queue_omits_stretch_badge_for_good_fit(client):

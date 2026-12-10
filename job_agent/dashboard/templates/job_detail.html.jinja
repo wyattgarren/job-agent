@@ -13,6 +13,9 @@
   {% if job.location_verified is false %}
   <span class="badge badge-unverified">LOCATION UNVERIFIED</span>
   {% endif %}
+  {% if job.is_pathways %}
+  <span class="badge badge-pathways">PATHWAYS</span>
+  {% endif %}
 </p>
 {% if job.fit_gap_note %}
 <p class="gap-note">{{ job.fit_gap_note }}</p>
