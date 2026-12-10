@@ -294,3 +294,80 @@ def test_truncated_when_a_querys_page_cap_is_hit(monkeypatch):
     fetcher.fetch_jobs(MINIMAL_CFG)
 
     assert fetcher.truncated is True
+
+
+# _resolve_location -- PositionLocationDisplay is often a useless summary
+# ("Multiple Locations", "Location Negotiable After Selection") even for a
+# posting that's genuinely open in Georgia or telework-eligible; these
+# tests exercise the real per-site PositionLocation breakdown directly,
+# confirmed live against the real USAJOBS API.
+
+
+def test_resolve_location_multiple_locations_passes_when_georgia_is_among_them():
+    descriptor = {
+        "PositionLocation": [
+            {"CityName": "Seattle, Washington", "CountrySubDivisionCode": "Washington"},
+            {"CityName": "Atlanta, Georgia", "CountrySubDivisionCode": "Georgia"},
+        ]
+    }
+    prefiltered, verified = UsaJobsFetcher._resolve_location(False, descriptor, {}, LOCATION_FILTER)
+    assert (prefiltered, verified) == (True, True)
+
+
+def test_resolve_location_multiple_locations_rejected_when_no_georgia():
+    descriptor = {
+        "PositionLocation": [
+            {"CityName": "Seattle, Washington", "CountrySubDivisionCode": "Washington"},
+            {"CityName": "Phoenix, Arizona", "CountrySubDivisionCode": "Arizona"},
+        ]
+    }
+    prefiltered, verified = UsaJobsFetcher._resolve_location(False, descriptor, {}, LOCATION_FILTER)
+    # Not prefiltered -- falls through to the generic PositionLocationDisplay
+    # text check in filter_jobs, which also has nothing Georgia/remote to
+    # match on, so the net effect is still a reject.
+    assert prefiltered is False
+
+
+def test_resolve_location_telework_eligible_passes_even_without_georgia():
+    # The real-world case this exists for: DISA and NOAA 2210 postings with
+    # no Georgia site in PositionLocation at all, but TeleworkEligible=True.
+    descriptor = {"PositionLocation": [{"CityName": "Seattle, Washington", "CountrySubDivisionCode": "Washington"}]}
+    details = {"TeleworkEligible": True}
+    prefiltered, verified = UsaJobsFetcher._resolve_location(False, descriptor, details, LOCATION_FILTER)
+    assert (prefiltered, verified) == (True, True)
+
+
+def test_resolve_location_remote_indicator_also_passes_without_georgia():
+    descriptor = {"PositionLocation": [{"CityName": "Seattle, Washington", "CountrySubDivisionCode": "Washington"}]}
+    details = {"RemoteIndicator": True}
+    prefiltered, verified = UsaJobsFetcher._resolve_location(False, descriptor, details, LOCATION_FILTER)
+    assert (prefiltered, verified) == (True, True)
+
+
+def test_resolve_location_no_usable_locations_passes_unverified():
+    # "Location Negotiable After Selection" with no parsable breakdown at
+    # all -- can't confirm OR rule it out, so pass it through flagged
+    # rather than silently drop a posting we simply can't evaluate.
+    descriptor = {"PositionLocation": []}
+    prefiltered, verified = UsaJobsFetcher._resolve_location(False, descriptor, {}, LOCATION_FILTER)
+    assert (prefiltered, verified) == (True, False)
+
+
+def test_resolve_location_remote_pass_is_always_verified():
+    prefiltered, verified = UsaJobsFetcher._resolve_location(True, {}, {}, LOCATION_FILTER)
+    assert (prefiltered, verified) == (True, True)
+
+
+def test_to_raw_job_wires_negotiable_location_through_to_unverified():
+    item = {
+        "MatchedObjectId": "1",
+        "MatchedObjectDescriptor": {
+            "PositionTitle": "IT Specialist",
+            "PositionURI": "https://www.usajobs.gov/job/1",
+            "OrganizationName": "Some Agency",
+            "PositionLocationDisplay": "Location Negotiable After Selection",
+        },
+    }
+    raw = UsaJobsFetcher._to_raw_job(item, remote=False, location_filter=LOCATION_FILTER)
+    assert raw.location_prefiltered is True
+    assert raw.location_verified is False

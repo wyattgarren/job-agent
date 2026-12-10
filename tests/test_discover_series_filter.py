@@ -70,3 +70,30 @@ def test_other_ats_types_unaffected_by_series_gate():
     # them, never the series-or-keyword gate.
     job = _job("Systems Analyst", ats_type=ATSType.GREENHOUSE, description="Provides IT Specialist support.")
     assert _filter_one(job) == [job]
+
+
+def test_series_2210_with_unresolved_multiple_locations_text_is_rejected():
+    # Passing the series gate isn't enough on its own -- the location
+    # check still applies. "Multiple Locations" display text with
+    # location_prefiltered=False (the fetcher found no Georgia site and no
+    # telework eligibility) falls through to the generic text check, which
+    # has nothing Georgia/remote to match.
+    job = RawJob(
+        external_id="1", ats_type=ATSType.USAJOBS, company="Some Agency", title="IT Specialist",
+        url="https://www.usajobs.gov/job/1", location="Multiple Locations", remote=False,
+        description_raw="", job_series=["2210"], location_prefiltered=False,
+    )
+    assert _filter_one(job) == []
+
+
+def test_series_2210_with_resolved_location_bypasses_the_unhelpful_display_text():
+    # Mirrors a real telework-eligible/Georgia-site USAJOBS posting the
+    # fetcher already resolved as location-eligible from the full
+    # PositionLocation breakdown -- "Multiple Locations" text alone would
+    # otherwise fail the generic check.
+    job = RawJob(
+        external_id="1", ats_type=ATSType.USAJOBS, company="Some Agency", title="IT Specialist",
+        url="https://www.usajobs.gov/job/1", location="Multiple Locations", remote=False,
+        description_raw="", job_series=["2210"], location_prefiltered=True,
+    )
+    assert _filter_one(job) == [job]

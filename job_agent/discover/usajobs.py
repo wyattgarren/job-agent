@@ -7,7 +7,7 @@ import httpx
 
 from job_agent.config import LocationFilterSettings, get_settings
 from job_agent.discover.base import RawJob, SourceFetcher
-from job_agent.discover.filters import _flatten_cities
+from job_agent.discover.filters import _flatten_cities, _mentions_city
 from job_agent.discover.greenhouse import strip_html
 from job_agent.models import ATSType
 
@@ -106,7 +106,7 @@ class UsaJobsFetcher(SourceFetcher):
                     "ResultsPerPage": str(_RESULTS_PER_PAGE),
                 }
                 for item in self._run_paged_query(headers, params):
-                    raw = self._to_raw_job(item, remote=is_remote)
+                    raw = self._to_raw_job(item, remote=is_remote, location_filter=self._location_filter)
                     if raw is not None:
                         self._merge(merged, raw)
                 time.sleep(_QUERY_PAUSE_SECONDS)
@@ -166,9 +166,45 @@ class UsaJobsFetcher(SourceFetcher):
         existing.is_pathways = existing.is_pathways or raw.is_pathways
         existing.remote = existing.remote or raw.remote
         existing.location_prefiltered = existing.location_prefiltered or raw.location_prefiltered
+        existing.location_verified = existing.location_verified or raw.location_verified
 
     @staticmethod
-    def _to_raw_job(item: dict, *, remote: bool) -> RawJob | None:
+    def _resolve_location(
+        remote: bool, descriptor: dict, details: dict, location_filter: LocationFilterSettings
+    ) -> tuple[bool, bool]:
+        """(location_prefiltered, location_verified) for one non-remote-pass
+        result. PositionLocationDisplay is often a useless summary string
+        ("Multiple Locations", "Location Negotiable After Selection") for a
+        posting that's actually open at dozens of specific sites -- the
+        generic text-based matches_location() can't see past that. The real
+        per-site breakdown is PositionLocation (a list of {CityName,
+        CountrySubDivisionCode, ...}), confirmed live to be populated even
+        for those summary-text postings. Pass if any site is in a
+        configured Georgia city, or the posting is telework/remote eligible
+        regardless of site (confirmed live via UserArea.Details on real
+        DISA/NOAA 2210 postings). If the array is empty/missing, there's
+        nothing to check either way -- pass it through unverified rather
+        than silently drop a posting we simply can't evaluate."""
+        if remote:
+            return True, True
+        locations = descriptor.get("PositionLocation") or []
+        if not locations:
+            return True, False
+        cities = _flatten_cities(location_filter.georgia_cities)
+        ga_city_match = any(
+            (loc.get("CountrySubDivisionCode") or "").strip().lower() == "georgia"
+            and _mentions_city((loc.get("CityName") or loc.get("LocationName") or "").lower(), cities)
+            for loc in locations
+        )
+        telework_or_remote = bool(details.get("TeleworkEligible")) or bool(details.get("RemoteIndicator"))
+        if ga_city_match or telework_or_remote:
+            return True, True
+        return False, True
+
+    @staticmethod
+    def _to_raw_job(
+        item: dict, *, remote: bool, location_filter: LocationFilterSettings
+    ) -> RawJob | None:
         descriptor = item.get("MatchedObjectDescriptor", {})
         external_id = item.get("MatchedObjectId")
         url = descriptor.get("PositionURI")
@@ -181,6 +217,9 @@ class UsaJobsFetcher(SourceFetcher):
             _coerce_text(details.get("MajorDuties")),
             _coerce_text(details.get("Requirements")),
         ]
+        location_prefiltered, location_verified = UsaJobsFetcher._resolve_location(
+            remote, descriptor, details, location_filter
+        )
         return RawJob(
             external_id=str(external_id),
             ats_type=ATSType.USAJOBS,
@@ -190,12 +229,8 @@ class UsaJobsFetcher(SourceFetcher):
             location=descriptor.get("PositionLocationDisplay"),
             remote=remote,
             description_raw=strip_html(" ".join(p for p in description_parts if p)),
-            # A remote-pass result's eligibility was already decided by
-            # construction (we asked for RemoteIndicator=True); the
-            # generic location text check doesn't apply to it. A
-            # location-mode result's PositionLocationDisplay is normal
-            # "City, ST" free text, so the generic check still runs.
-            location_prefiltered=remote,
+            location_prefiltered=location_prefiltered,
+            location_verified=location_verified,
             is_pathways=_is_pathways(details),
             job_series=[
                 str(cat.get("Code")) for cat in (descriptor.get("JobCategory") or []) if cat.get("Code")
