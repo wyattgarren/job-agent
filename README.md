@@ -101,6 +101,7 @@ python -m job_agent tailor            # tailored resume + cover letter PDFs
 python -m job_agent prefill           # Playwright fills the real form, stops before submit
 python -m job_agent submit            # submit all APPROVED jobs (headed browser, final click)
 python -m job_agent dashboard         # review queue at http://127.0.0.1:8000
+python -m job_agent gaps              # most-requested certs/skills you're missing (no LLM calls)
 
 python -m job_agent run --hours 3     # the whole loop, on a schedule, for N hours
 ```
@@ -108,6 +109,24 @@ python -m job_agent run --hours 3     # the whole loop, on a schedule, for N hou
 `run --hours N` loops discover → score → tailor → prefill with per-source backoff on repeated
 failures, and ends with a summary: *"X ready for approval, Y need you, Z failed."* — printed and,
 if `NTFY_TOPIC` is set, pushed to your phone via [ntfy.sh](https://ntfy.sh).
+
+## Skill gaps: what to learn or earn next
+
+Every job rejected as out of reach (a hard blocker, or a score below `stretch_threshold`) says
+something about what employers want. The dashboard's **Skill gaps** page (`/gaps`) and
+`python -m job_agent gaps [--days 30] [--limit 15]` rank the certifications, skills, and years of
+experience those jobs asked for that your master resume doesn't show, with how many jobs named
+each one and links to them.
+
+It costs nothing extra to run. The scoring call already extracts required certifications,
+required years, and (as part of the same call) the required skills your resume is missing; that
+output is saved per job in the `ScoreDetail` table and reused here, with no LLM call. Jobs scored
+before that table existed fall back to their blocker text plus a keyword scan of the saved
+description, and are flagged *scan* on the page since a scan can't tell "required" from
+"preferred". Near-duplicates ("AWS cert", "AWS Certified Cloud Practitioner") are folded together
+through [`config/skill_aliases.yaml`](config/skill_aliases.yaml), and anything you already hold
+(earned certs, resume skills and bullets) is left out, as is anything on that file's `ignore` list
+(GPA and academic honors by default).
 
 ## Scheduling (macOS, optional)
 
@@ -142,7 +161,7 @@ resolved `.venv` and `claude` CLI paths baked in — nothing machine-specific is
 pytest
 ```
 
-374 tests, no live network/LLM calls in the suite, and no real external browser calls (automated
+396 tests, no live network/LLM calls in the suite, and no real external browser calls (automated
 fixtures navigate to local files only) — external interactions (the Greenhouse,
 Lever, Workday, and USAJobs APIs, the `claude` CLI, a real application form) were verified by hand during
 development and are then exercised in tests against saved fixtures or mocks. See `tests/fixtures/`
@@ -166,9 +185,10 @@ job_agent/
 ├── discover/   Greenhouse, Lever, Workday, USAJobs (discovery-only); same adapter interface — fetch, filter, dedupe, upsert
 ├── llm/        LLMClient interface + Claude Code CLI subprocess implementation
 ├── score.py    0-100 fit rating against the master resume
+├── gaps.py     ranks certs/skills missing from out-of-reach rejections (no LLM calls)
 ├── tailor/     tailored content, the no-fabrication validator, PDF rendering
 ├── apply/      Playwright prefill/submit, CAPTCHA detection, per-ATS form logic
-├── dashboard/  FastAPI + Jinja2 approval queue
+├── dashboard/  FastAPI + Jinja2 approval queue, applications log, skill gaps
 ├── runner/     the autonomous discover->score->tailor->prefill loop
 └── notify/     optional ntfy.sh push notifications
 ```

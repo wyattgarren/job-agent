@@ -29,3 +29,12 @@ def test_prompt_text_also_distinguishes_active_from_obtainable_clearance():
     assert "ALREADY hold an active security clearance" in prompt
     assert "able to obtain" in prompt
     assert "ambiguous" in prompt.lower()
+
+
+def test_score_schema_asks_for_missing_required_skills_for_the_gaps_report():
+    prop = SCORE_RESPONSE_SCHEMA["properties"]["missing_required_skills"]
+    assert prop["type"] == "array"
+    assert "REQUIRED" in prop["description"]
+    assert "missing_required_skills" in SCORE_RESPONSE_SCHEMA["required"]
+    prompt = build_score_prompt("resume", "IT Specialist", "Dept of Example", "job description text")
+    assert "missing_required_skills" in prompt

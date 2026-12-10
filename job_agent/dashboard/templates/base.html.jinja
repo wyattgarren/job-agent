@@ -28,12 +28,21 @@
   .bullet-pair .label { font-size: 0.75rem; text-transform: uppercase; color: #888; }
   textarea { width: 100%; font-family: inherit; }
   .empty-state { color: #888; padding: 2rem 0; text-align: center; }
+  .gaps-table .share-col { width: 28%; }
+  .bar { display: inline-block; width: 70%; height: 0.6rem; background: #8884; border-radius: 0.3rem; vertical-align: middle; }
+  .bar-fill { height: 100%; background: #2563eb; border-radius: 0.3rem; }
+  .pct { margin-left: 0.4rem; font-size: 0.85rem; }
+  .variants { color: #888; font-size: 0.8rem; }
+  .scan-mark { background: #6b7280; color: white; border-radius: 1rem; padding: 0 0.45rem; font-size: 0.7rem; margin-left: 0.3rem; }
+  .gap-jobs { margin: 0.3rem 0 0 1rem; padding: 0; font-size: 0.85rem; }
+  .footnote { color: #888; font-size: 0.85rem; }
 </style>
 </head>
 <body>
   <nav>
     <a href="/queue">job-agent</a>
     <a href="/applications">Applications</a>
+    <a href="/gaps">Skill gaps</a>
     <a href="/settings/standard-answers">Standard Answers</a>
     <a href="/applications"><span class="badge badge-applied">Applied: {{ applied_count or 0 }}</span></a>
     {% if ready_to_prefill_count %}

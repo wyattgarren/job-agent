@@ -47,6 +47,18 @@ SCORE_RESPONSE_SCHEMA = {
                 "merely preferred/a plus. Empty array if none."
             ),
         },
+        "missing_required_skills": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": (
+                "Skills, tools, or kinds of experience the posting marks as "
+                "REQUIRED (never preferred/a plus) that the candidate's resume "
+                "does NOT show. Short noun phrases, e.g. 'Active Directory', "
+                "'ServiceNow', 'help desk experience'. Exclude certifications "
+                "and years-of-experience counts (they have their own fields). "
+                "Empty array if nothing required is missing."
+            ),
+        },
         "gap_note": {
             "type": "string",
             "description": (
@@ -79,6 +91,7 @@ SCORE_RESPONSE_SCHEMA = {
         "requires_clearance",
         "required_min_years_experience",
         "required_certifications",
+        "missing_required_skills",
         "gap_note",
         "is_internship",
         "requires_current_enrollment",
@@ -106,7 +119,9 @@ def build_score_prompt(resume_summary: str, job_title: str, job_company: str, jo
         "internship/co-op posting, and whether it REQUIRES current "
         "enrollment in a degree program (not merely preferred, and not if "
         "the posting accepts 'interest in pursuing' a degree or recent "
-        "graduates as an alternative). Finally, write a one-sentence "
+        "graduates as an alternative). List any REQUIRED skills, tools or "
+        "kinds of experience the resume does not show (not certifications "
+        "or years) as missing_required_skills. Finally, write a one-sentence "
         "gap_note naming the single biggest honest gap, if any.\n\n"
         f"CANDIDATE RESUME SUMMARY:\n{resume_summary}\n\n"
         f"JOB: {job_title} at {job_company}\n\n"

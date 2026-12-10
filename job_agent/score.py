@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 
 from sqlmodel import Session, select
@@ -8,7 +9,7 @@ from job_agent.config import Settings
 from job_agent.llm import get_llm_client
 from job_agent.llm.base import LLMError
 from job_agent.llm.prompts import SCORE_RESPONSE_SCHEMA, SCORE_SYSTEM_PROMPT, build_score_prompt
-from job_agent.models import Job, JobState, StateTransition
+from job_agent.models import Job, JobState, ScoreDetail, StateTransition
 from job_agent.resume import load_master_resume, summarize_master_resume
 from job_agent.score_rules import check_hard_blockers, classify_tier, enforce_company_caps
 
@@ -23,6 +24,17 @@ def _transition(session: Session, job: Job, new_state: JobState, reason: str) ->
         StateTransition(job_id=job.id, from_state=old_state, to_state=new_state, reason=reason)
     )
     session.commit()
+
+
+def _save_score_detail(session: Session, job: Job, parsed: dict) -> None:
+    """Keep the whole structured scoring output (required certs, missing
+    skills, years, gap note) so the skill-gaps report can reuse it for
+    free -- a rescore replaces the old row."""
+    detail = session.exec(select(ScoreDetail).where(ScoreDetail.job_id == job.id)).first()
+    if detail is None:
+        detail = ScoreDetail(job_id=job.id)
+    detail.details_json = json.dumps(parsed)
+    session.add(detail)
 
 
 def score_job(
@@ -46,6 +58,7 @@ def score_job(
         _transition(session, job, JobState.FAILED, "LLM did not return structured score output")
         return job
 
+    _save_score_detail(session, job, parsed)
     job.score = int(parsed["score"])
     job.score_reason = parsed["reason"]
 
