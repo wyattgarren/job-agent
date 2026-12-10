@@ -42,6 +42,21 @@ class FakeLLMClient:
         return self._response
 
 
+class SequenceLLMClient:
+    """Returns a different response on each successive complete() call --
+    FakeLLMClient always returns the same one, which can't exercise the
+    in-run retry (first call degenerate, second call good)."""
+
+    def __init__(self, responses):
+        self._responses = list(responses)
+
+    def complete(self, prompt, *, system=None, response_schema=None, timeout_s=120):
+        response = self._responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+
 def _make_job(session) -> Job:
     job = Job(
         ats_type=ATSType.GREENHOUSE,
@@ -194,3 +209,85 @@ def test_rescoring_a_job_replaces_its_saved_details(session, monkeypatch):
     details = session.exec(select(ScoreDetail).where(ScoreDetail.job_id == job.id)).all()
     assert len(details) == 1
     assert json.loads(details[0].details_json)["required_certifications"] == ["Security+"]
+
+
+def test_score_job_retries_once_on_degenerate_reason_then_succeeds(session, monkeypatch):
+    job = _make_job(session)
+    degenerate = _score_response(reason="test", gap_note="test")
+    good = _score_response(score=80)
+    monkeypatch.setattr(
+        score_module, "get_llm_client", lambda settings: SequenceLLMClient([degenerate, good])
+    )
+    settings = Settings(score_threshold=65, stretch_threshold=40)
+
+    result = score_module.score_job(session, settings, job, "skills: python", MASTER)
+
+    assert result.state == JobState.SCORED
+    assert result.score == 80
+    assert result.degenerate_score_count == 0
+
+
+def test_score_job_leaves_discovered_when_still_degenerate_after_retry(session, monkeypatch):
+    job = _make_job(session)
+    degenerate = _score_response(reason="test", gap_note="test")
+    monkeypatch.setattr(
+        score_module, "get_llm_client", lambda settings: SequenceLLMClient([degenerate, degenerate])
+    )
+    settings = Settings(score_threshold=65, stretch_threshold=40)
+
+    result = score_module.score_job(session, settings, job, "skills: python", MASTER)
+
+    assert result.state == JobState.DISCOVERED
+    assert result.score is None
+    assert result.degenerate_score_count == 1
+    transitions = session.exec(select(score_module.StateTransition).where(
+        score_module.StateTransition.job_id == job.id
+    )).all()
+    assert len(transitions) == 0
+
+
+def test_score_job_caps_degenerate_retries_at_three_then_fails(session, monkeypatch):
+    job = _make_job(session)
+    settings = Settings(score_threshold=65, stretch_threshold=40)
+    degenerate = _score_response(reason="test", gap_note="test")
+
+    for _ in range(3):
+        monkeypatch.setattr(
+            score_module, "get_llm_client", lambda settings: SequenceLLMClient([degenerate, degenerate])
+        )
+        result = score_module.score_job(session, settings, job, "skills: python", MASTER)
+
+    assert result.state == JobState.FAILED
+    assert result.degenerate_score_count == 3
+    transitions = session.exec(select(score_module.StateTransition).where(
+        score_module.StateTransition.job_id == job.id
+    )).all()
+    assert len(transitions) == 1
+    assert transitions[0].reason == "degenerate LLM output"
+
+
+def test_score_job_empty_gap_note_is_not_mistaken_for_a_placeholder(session, monkeypatch):
+    job = _make_job(session)
+    good = _score_response(score=80, gap_note="")
+    monkeypatch.setattr(score_module, "get_llm_client", lambda settings: SequenceLLMClient([good]))
+    settings = Settings(score_threshold=65, stretch_threshold=40)
+
+    result = score_module.score_job(session, settings, job, "skills: python", MASTER)
+
+    assert result.state == JobState.SCORED
+    assert result.score == 80
+
+
+def test_score_job_placeholder_gap_note_alone_triggers_retry(session, monkeypatch):
+    job = _make_job(session)
+    degenerate = _score_response(reason="strong match", gap_note="test")
+    good = _score_response(score=80)
+    monkeypatch.setattr(
+        score_module, "get_llm_client", lambda settings: SequenceLLMClient([degenerate, good])
+    )
+    settings = Settings(score_threshold=65, stretch_threshold=40)
+
+    result = score_module.score_job(session, settings, job, "skills: python", MASTER)
+
+    assert result.state == JobState.SCORED
+    assert result.score == 80

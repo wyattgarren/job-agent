@@ -15,6 +15,30 @@ from job_agent.score_rules import check_hard_blockers, classify_tier, enforce_co
 
 logger = logging.getLogger(__name__)
 
+# Known placeholder/non-answer values -- a real reason/gap_note from the
+# model is never literally one of these. Observed live: a scoring call
+# that returned "test" for both reason and gap_note with no grounding in
+# the posting's actual text at all.
+_PLACEHOLDER_VALUES = {"test", "n/a", "na", "todo", "tbd", "placeholder", "...", "lorem ipsum"}
+# Consecutive degenerate runs (each already including its own one retry)
+# before giving up and moving the job to FAILED instead of leaving it
+# DISCOVERED forever.
+_DEGENERATE_RUN_LIMIT = 3
+
+
+def _is_placeholder(text: str | None) -> bool:
+    return (text or "").strip().lower() in _PLACEHOLDER_VALUES
+
+
+def _looks_degenerate(parsed: dict) -> bool:
+    reason = parsed.get("reason") or ""
+    if not reason.strip() or _is_placeholder(reason):
+        return True
+    # gap_note == "" is a legitimate, schema-documented "no gap" answer --
+    # only a non-empty placeholder value counts against it.
+    gap_note = parsed.get("gap_note")
+    return bool(gap_note) and _is_placeholder(gap_note)
+
 
 def _transition(session: Session, job: Job, new_state: JobState, reason: str) -> None:
     old_state = job.state
@@ -66,6 +90,39 @@ def score_job(
         _transition(session, job, JobState.FAILED, "LLM did not return structured score output")
         return job
 
+    if _looks_degenerate(parsed):
+        logger.warning(
+            "Scoring for job %s returned a degenerate reason/gap_note (%r/%r) -- retrying once",
+            job.id, parsed.get("reason"), parsed.get("gap_note"),
+        )
+        try:
+            response = llm.complete(
+                prompt, system=SCORE_SYSTEM_PROMPT, response_schema=SCORE_RESPONSE_SCHEMA
+            )
+            parsed = response.parsed
+        except LLMError as exc:
+            logger.error("Retry also failed for job %s: %s", job.id, exc)
+            parsed = None
+
+        if not parsed or "score" not in parsed or "reason" not in parsed or _looks_degenerate(parsed):
+            job.degenerate_score_count += 1
+            session.add(job)
+            if job.degenerate_score_count >= _DEGENERATE_RUN_LIMIT:
+                logger.error(
+                    "Scoring for job %s degenerate for the %d. consecutive run -- moving to FAILED",
+                    job.id, job.degenerate_score_count,
+                )
+                _transition(session, job, JobState.FAILED, "degenerate LLM output")
+            else:
+                logger.error(
+                    "Scoring for job %s still degenerate after retry (%d/%d consecutive runs) -- "
+                    "leaving DISCOVERED for the next cycle",
+                    job.id, job.degenerate_score_count, _DEGENERATE_RUN_LIMIT,
+                )
+                session.commit()
+            return job
+
+    job.degenerate_score_count = 0
     _save_score_detail(session, job, parsed)
     job.score = int(parsed["score"])
     job.score_reason = parsed["reason"]

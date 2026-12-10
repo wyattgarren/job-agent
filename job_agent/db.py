@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from sqlalchemy import event
 from sqlmodel import Session, SQLModel, create_engine
 
 from job_agent import models  # noqa: F401  (registers tables with SQLModel metadata)
+from job_agent.config import PROJECT_ROOT
+
+_REAL_DB_PATH = (PROJECT_ROOT / "job_agent.db").resolve()
+_REAL_DATA_DIR = (PROJECT_ROOT / "data").resolve()
 
 # WAL lets a reader and a writer (e.g. the dashboard and a scheduled run,
 # now two separate processes) coexist instead of the default
@@ -22,7 +27,22 @@ def _set_sqlite_pragmas(dbapi_connection, _connection_record) -> None:
     cursor.close()
 
 
+def _check_not_real_db_under_tests(database_path: str | Path) -> None:
+    # JOB_AGENT_TESTING is set once, at collection time, by tests/conftest.py
+    # -- a test that forgets to override settings.paths.database to a
+    # tmp_path must fail loudly here, not silently read/write real data.
+    if not os.environ.get("JOB_AGENT_TESTING"):
+        return
+    resolved = Path(database_path).resolve()
+    if resolved == _REAL_DB_PATH or resolved == _REAL_DATA_DIR or _REAL_DATA_DIR in resolved.parents:
+        raise RuntimeError(
+            f"Refusing to open {resolved} under tests -- override settings.paths.database "
+            "to a tmp_path instead."
+        )
+
+
 def get_engine(database_path: str | Path):
+    _check_not_real_db_under_tests(database_path)
     engine = create_engine(f"sqlite:///{database_path}")
     event.listen(engine, "connect", _set_sqlite_pragmas)
     return engine
@@ -31,12 +51,17 @@ def get_engine(database_path: str | Path):
 def _ensure_job_grade_columns(engine) -> None:
     # create_all only ever adds brand-new tables, never columns to an
     # existing one -- an existing job_agent.db from before low_grade/
-    # high_grade existed needs this to actually gain them.
+    # high_grade/degenerate_score_count existed needs this to actually
+    # gain them.
     with engine.connect() as conn:
         existing = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(job)")}
         for column in ("low_grade", "high_grade", "pay_plan"):
             if column not in existing:
                 conn.exec_driver_sql(f"ALTER TABLE job ADD COLUMN {column} TEXT")
+        if "degenerate_score_count" not in existing:
+            conn.exec_driver_sql(
+                "ALTER TABLE job ADD COLUMN degenerate_score_count INTEGER DEFAULT 0"
+            )
         conn.commit()
 
 

@@ -53,6 +53,11 @@ class Job(SQLModel, table=True):
     low_grade: str | None = None
     high_grade: str | None = None
     pay_plan: str | None = None
+    # Consecutive scoring runs (each already including its own one retry)
+    # that came back with a degenerate reason/gap_note. Reset to 0 on any
+    # run that succeeds; hitting 3 moves the job to FAILED instead of
+    # leaving it DISCOVERED forever.
+    degenerate_score_count: int = 0
     description_raw: str = ""
     keywords_matched: str = "[]"
     state: JobState = Field(default=JobState.DISCOVERED, index=True)
