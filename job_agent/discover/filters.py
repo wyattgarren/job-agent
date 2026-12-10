@@ -108,9 +108,49 @@ def matches_location(job: RawJob, location_filter: LocationFilterSettings) -> bo
     return location_filter.accept_bare_georgia and _is_bare_georgia(location_lower, has_ga)
 
 
-def matches_title_exclude(job: RawJob, title_exclude: list[str]) -> bool:
+# Seniority/level terms must always apply, even when a
+# title_exclude_override phrase matches -- only the non-seniority
+# (clinical/domain) exclude terms are skippable. Hardcoded rather than
+# config-driven: it's a property of *which existing terms mean "level",
+# not "wrong role"*, not something that varies per deployment.
+_SENIORITY_EXCLUDE_TERMS = {
+    "senior", "sr.", "sr", "staff", "lead", "manager", "director", "vp", "head of",
+    "principal", "chief", "supervisor",
+}
+
+# Terms needing \b-safe matching -- plain substring would false-positive
+# mid-word (e.g. "sr" inside "disruption"). Other short terms (VP, SME)
+# stay on substring matching deliberately: VP already relies on matching
+# inside "AVP", and converting the whole list would silently change that.
+_WORD_BOUNDARY_EXCLUDE_TERMS = {"sr"}
+
+
+def _letter_boundary_match(term: str, title_lower: str) -> bool:
+    # Lookaround on *letters* specifically, not \b -- \b doesn't fire
+    # between two non-word chars (e.g. the period in "Sr."), so a plain
+    # \b-wrapped pattern would wrongly stop matching other terms that end
+    # in punctuation. This only cares whether the char adjacent to the
+    # term is a letter, which handles "Sr " / "Sr," / "Sr-" etc.
+    pattern = rf"(?<![a-z]){re.escape(term)}(?![a-z])"
+    return bool(re.search(pattern, title_lower))
+
+
+def matches_title_exclude(
+    job: RawJob, title_exclude: list[str], title_exclude_override: list[str] = ()
+) -> bool:
     title_lower = job.title.lower()
-    return not any(term.lower() in title_lower for term in title_exclude)
+    override_hit = any(ov.lower() in title_lower for ov in title_exclude_override)
+    for term in title_exclude:
+        term_lower = term.lower()
+        is_seniority = term_lower in _SENIORITY_EXCLUDE_TERMS
+        if override_hit and not is_seniority:
+            continue
+        if term_lower in _WORD_BOUNDARY_EXCLUDE_TERMS:
+            if _letter_boundary_match(term_lower, title_lower):
+                return False
+        elif term_lower in title_lower:
+            return False
+    return True
 
 
 def filter_jobs(
@@ -120,13 +160,14 @@ def filter_jobs(
     location_filter: LocationFilterSettings,
     ambiguous_titles: list[str],
     title_exclude: list[str],
+    title_exclude_override: list[str] = (),
 ) -> list[RawJob]:
     return [
         job
         for job in jobs
         if matches_keywords(job, keywords, ambiguous_titles)
         and (job.location_prefiltered or matches_location(job, location_filter))
-        and matches_title_exclude(job, title_exclude)
+        and matches_title_exclude(job, title_exclude, title_exclude_override)
     ]
 
 

@@ -53,6 +53,25 @@ DEFAULT_TITLE_EXCLUDE = [
     "Engineer III",
     "Engineer IV",
     "Front Desk",
+    "Chief",
+    "Supervisor",
+    "Nursing",
+    "Nurse",
+    "Patient Care",
+    "Clinical Technician",
+    "Surgical",
+    "Pharmacy Technician",
+    "Pharmacy Tech",
+    "Pharmacist",
+    "Sterile",
+    "Front Office",
+    "Patient Access",
+    "Environmental Services",
+    "Medical Lab",
+    "Emergency Medical Technician",
+    "Peer Specialist",
+    "Mental Health",
+    "Sr",
 ]
 
 # Generic titles that don't by themselves say whether the role is IT
@@ -67,9 +86,27 @@ DEFAULT_AMBIGUOUS_TITLES = [
     "Intern",
 ]
 
+# A title containing one of these unambiguous IT-role phrases skips the
+# *clinical/role* entries in DEFAULT_TITLE_EXCLUDE above (but never the
+# seniority ones -- see _SENIORITY_EXCLUDE_TERMS in discover/filters.py).
+# Hospital IT postings routinely combine a real IT title with a clinical
+# department name, e.g. "Application Analyst - Patient Access" or
+# "Nursing Informatics Analyst" -- without this, the clinical excludes
+# would hide real IT roles.
+DEFAULT_TITLE_EXCLUDE_OVERRIDE = [
+    "Application Analyst",
+    "Informatics",
+    "Systems Analyst",
+    "HRIS Analyst",
+    "IT Specialist",
+    "Service Desk",
+    "Desktop Support",
+]
+
 
 class FilterSettings(BaseModel):
     title_exclude: list[str] = list(DEFAULT_TITLE_EXCLUDE)
+    title_exclude_override: list[str] = list(DEFAULT_TITLE_EXCLUDE_OVERRIDE)
     ambiguous_titles: list[str] = list(DEFAULT_AMBIGUOUS_TITLES)
     location: LocationFilterSettings = LocationFilterSettings()
 

@@ -1,6 +1,10 @@
 from __future__ import annotations
 
-from job_agent.config import DEFAULT_AMBIGUOUS_TITLES, DEFAULT_TITLE_EXCLUDE
+from job_agent.config import (
+    DEFAULT_AMBIGUOUS_TITLES,
+    DEFAULT_TITLE_EXCLUDE,
+    DEFAULT_TITLE_EXCLUDE_OVERRIDE,
+)
 from job_agent.discover.base import RawJob
 from job_agent.discover.filters import matches_keywords, matches_title_exclude
 from job_agent.models import ATSType
@@ -118,3 +122,50 @@ def test_dlh_intern_still_passes_tightened_filter():
     )
     assert matches_keywords(job, IT_KEYWORDS, DEFAULT_AMBIGUOUS_TITLES)
     assert matches_title_exclude(job, DEFAULT_TITLE_EXCLUDE)
+
+
+def test_bare_sr_excludes_as_whole_word_only():
+    assert not matches_title_exclude(_job("Sr Application Analyst"), DEFAULT_TITLE_EXCLUDE)
+
+
+def test_bare_sr_does_not_false_positive_mid_word():
+    # Regression target for the whole-word fix: "Application Analyst I"
+    # contains no "sr" token at all, but a naive substring check on "sr"
+    # would be the kind of mid-word false positive this guards against.
+    assert matches_title_exclude(_job("Application Analyst I"), DEFAULT_TITLE_EXCLUDE)
+
+
+def test_pharmacy_informatics_analyst_not_excluded_by_bare_pharmacy():
+    # We deliberately did not add plain "Pharmacy" to DEFAULT_TITLE_EXCLUDE
+    # -- it would hide real IT roles like this one.
+    assert matches_title_exclude(_job("Pharmacy Informatics Analyst"), DEFAULT_TITLE_EXCLUDE)
+
+
+def test_nursing_support_technician_excluded():
+    # The real Grady Health System false positive that started this --
+    # matched "Support Technician" in it_keywords despite being a nursing
+    # role, not an IT one.
+    assert not matches_title_exclude(_job("Nursing Support Technician"), DEFAULT_TITLE_EXCLUDE)
+
+
+def test_title_exclude_override_lets_real_it_roles_through_clinical_terms():
+    for title in ["Application Analyst - Patient Access", "Nursing Informatics Analyst"]:
+        assert matches_title_exclude(
+            _job(title), DEFAULT_TITLE_EXCLUDE, DEFAULT_TITLE_EXCLUDE_OVERRIDE
+        ), title
+
+
+def test_title_exclude_override_never_bypasses_seniority_terms():
+    for title in ["Sr Application Analyst - Patient Access", "Principal Application Analyst"]:
+        assert not matches_title_exclude(
+            _job(title), DEFAULT_TITLE_EXCLUDE, DEFAULT_TITLE_EXCLUDE_OVERRIDE
+        ), title
+
+
+def test_title_exclude_override_requires_an_actual_override_phrase():
+    # "Patient Access Specialist" contains no override phrase at all
+    # ("IT Specialist" isn't literally present) -- the clinical exclude
+    # still applies.
+    assert not matches_title_exclude(
+        _job("Patient Access Specialist"), DEFAULT_TITLE_EXCLUDE, DEFAULT_TITLE_EXCLUDE_OVERRIDE
+    )

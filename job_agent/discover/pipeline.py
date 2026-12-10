@@ -272,6 +272,7 @@ def run_discovery(session: Session, settings: Settings) -> list[Job]:
             location_filter=settings.filters.location,
             ambiguous_titles=settings.filters.ambiguous_titles,
             title_exclude=settings.filters.title_exclude,
+            title_exclude_override=settings.filters.title_exclude_override,
         )
 
         new_jobs = [j for j in filtered if j.url not in _existing_urls(session)]
