@@ -49,10 +49,11 @@ def test_fetch_jobs_maps_fields_and_dedupes_across_passes(monkeypatch, fixture_p
     fetcher = UsaJobsFetcher(client=_mock_client(handler), location_filter=LOCATION_FILTER)
     raw_jobs = fetcher.fetch_jobs(MINIMAL_CFG)
 
-    # 1 term x 2 location modes x 2 hiring paths = 4 queries, every one
-    # returning the same 2 items -- must dedupe down to 2 unique jobs,
-    # not 8.
-    assert calls["n"] == 4
+    # 1 term x 2 location modes (hiring paths are combined into one
+    # HiringPath=PUBLIC;GRADUATES query, confirmed live that HiringPath IS
+    # readable back from the response) = 2 queries, both returning the
+    # same 2 items -- must dedupe down to 2 unique jobs, not 4.
+    assert calls["n"] == 2
     assert len(raw_jobs) == 2
     assert {j.external_id for j in raw_jobs} == {"784512300", "784512399"}
 
@@ -63,7 +64,12 @@ def test_fetch_jobs_maps_fields_and_dedupes_across_passes(monkeypatch, fixture_p
     assert job.url == "https://www.usajobs.gov/job/784512300"
     assert job.location == "Atlanta, Georgia"
     assert "network infrastructure" in job.description_raw
+    assert "help desk escalations" in job.description_raw  # MajorDuties as a list, joined
     assert "<" not in job.description_raw
+    assert job.is_pathways is False  # HiringPath ["fed-competitive", "public"]
+
+    graduate_job = next(j for j in raw_jobs if j.external_id == "784512399")
+    assert graduate_job.is_pathways is True  # HiringPath ["graduates"]
 
 
 def test_header_construction_from_settings(monkeypatch, fixture_payload):
@@ -113,7 +119,7 @@ def test_retries_once_on_timeout_then_succeeds(monkeypatch, fixture_payload):
     fetcher = UsaJobsFetcher(client=_mock_client(handler), location_filter=LOCATION_FILTER)
     raw_jobs = fetcher.fetch_jobs(MINIMAL_CFG)
 
-    assert calls["n"] == 5  # 4 queries + 1 retry for the one that failed first
+    assert calls["n"] == 3  # 2 queries + 1 retry for the one that failed first
     assert len(raw_jobs) == 2
 
 
@@ -149,6 +155,7 @@ def test_dedup_ors_pathways_remote_and_location_prefiltered_flags(monkeypatch):
                             "PositionURI": "https://www.usajobs.gov/job/999",
                             "OrganizationName": "Department of Example",
                             "PositionLocationDisplay": "Atlanta, Georgia",
+                            "UserArea": {"Details": {"HiringPath": ["fed-competitive", "graduates"]}},
                         },
                     }
                 ],
@@ -162,14 +169,55 @@ def test_dedup_ors_pathways_remote_and_location_prefiltered_flags(monkeypatch):
     fetcher = UsaJobsFetcher(client=_mock_client(handler), location_filter=LOCATION_FILTER)
     raw_jobs = fetcher.fetch_jobs(MINIMAL_CFG)
 
-    # The same id "999" comes back from all 4 passes (area/remote x
-    # public/graduates) -- after OR-merging, it must carry every flag
-    # that was True in ANY of the passes it appeared in.
+    # The same id "999" comes back from both location-mode passes (area
+    # and remote) -- after OR-merging, it must carry every flag that was
+    # True in ANY of the passes it appeared in. is_pathways is read from
+    # the response's HiringPath list (confirmed live it includes
+    # "graduates" alongside other paths, not just one value).
     assert len(raw_jobs) == 1
     job = raw_jobs[0]
     assert job.is_pathways is True
     assert job.remote is True
     assert job.location_prefiltered is True
+
+
+def test_is_pathways_false_when_hiring_path_lacks_graduates(monkeypatch):
+    _settings_patch(monkeypatch, REAL_SETTINGS)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "SearchResult": {
+                    "SearchResultItems": [
+                        {
+                            "MatchedObjectId": "1",
+                            "MatchedObjectDescriptor": {
+                                "PositionTitle": "IT Specialist",
+                                "PositionURI": "https://www.usajobs.gov/job/1",
+                                "OrganizationName": "Department of Example",
+                                "UserArea": {
+                                    "Details": {"HiringPath": ["fed-competitive", "public"]}
+                                },
+                            },
+                        }
+                    ],
+                    "UserArea": {"NumberOfPages": "1"},
+                }
+            },
+        )
+
+    fetcher = UsaJobsFetcher(client=_mock_client(handler), location_filter=LOCATION_FILTER)
+    raw_jobs = fetcher.fetch_jobs(MINIMAL_CFG)
+
+    assert raw_jobs[0].is_pathways is False
+
+
+def test_coerce_text_handles_list_string_and_missing_values():
+    assert usajobs_module._coerce_text(["a", "b"]) == "a b"
+    assert usajobs_module._coerce_text("plain string") == "plain string"
+    assert usajobs_module._coerce_text(None) == ""
+    assert usajobs_module._coerce_text("") == ""
 
 
 def test_truncated_when_a_querys_page_cap_is_hit(monkeypatch):

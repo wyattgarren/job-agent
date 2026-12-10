@@ -19,8 +19,9 @@
           "UserArea": {
             "Details": {
               "JobSummary": "Support the agency's network infrastructure.",
-              "MajorDuties": "Administer servers, help desk escalations, and user accounts.",
+              "MajorDuties": ["Administer servers.", "Triage help desk escalations.", "Manage user accounts."],
               "Requirements": "Must be able to obtain and maintain a Secret clearance.",
+              "HiringPath": ["fed-competitive", "public"],
               "LowGrade": "09",
               "HighGrade": "09"
             }
@@ -44,6 +45,7 @@
               "JobSummary": "Provide help desk and desktop support to agency staff.",
               "MajorDuties": "Resolve tickets, image workstations, support end users.",
               "Requirements": "Active Secret clearance required at time of appointment.",
+              "HiringPath": ["graduates"],
               "LowGrade": "05",
               "HighGrade": "07"
             }

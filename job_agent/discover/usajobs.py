@@ -30,7 +30,25 @@ _RESULTS_PER_PAGE = 500
 # 20 pages * 500/page = 10,000 rows, the documented per-query cap.
 _MAX_PAGES = 20
 
-_HIRING_PATHS = (("PUBLIC", False), ("GRADUATES", True))
+# Confirmed live (2026-12): UserArea.Details.HiringPath IS present in the
+# response (public docs text didn't show it) -- a list of lowercase codes,
+# e.g. ["fed-competitive", "fed-excepted", "public"]. So one combined
+# query covers both hiring paths; is_pathways is read back from this field
+# per result instead of needing a second, separate GRADUATES-only query.
+_HIRING_PATH_PARAM = "PUBLIC;GRADUATES"
+
+
+def _coerce_text(value) -> str:
+    # Confirmed live: some Details fields (e.g. MajorDuties) can be a list
+    # of strings instead of a single string, depending on the posting.
+    if isinstance(value, list):
+        return " ".join(str(v) for v in value if v)
+    return str(value) if value else ""
+
+
+def _is_pathways(details: dict) -> bool:
+    hiring_paths = details.get("HiringPath") or []
+    return any(str(code).lower() == "graduates" for code in hiring_paths)
 
 
 class UsaJobsFetcher(SourceFetcher):
@@ -79,20 +97,19 @@ class UsaJobsFetcher(SourceFetcher):
         merged: dict[str, RawJob] = {}
         for term in search_terms:
             for location_params, is_remote in location_modes:
-                for hiring_path, is_pathways in _HIRING_PATHS:
-                    params = {
-                        **term,
-                        **location_params,
-                        "PayGradeLow": pay_grade_low,
-                        "PayGradeHigh": pay_grade_high,
-                        "HiringPath": hiring_path,
-                        "ResultsPerPage": str(_RESULTS_PER_PAGE),
-                    }
-                    for item in self._run_paged_query(headers, params):
-                        raw = self._to_raw_job(item, remote=is_remote, is_pathways=is_pathways)
-                        if raw is not None:
-                            self._merge(merged, raw)
-                    time.sleep(_QUERY_PAUSE_SECONDS)
+                params = {
+                    **term,
+                    **location_params,
+                    "PayGradeLow": pay_grade_low,
+                    "PayGradeHigh": pay_grade_high,
+                    "HiringPath": _HIRING_PATH_PARAM,
+                    "ResultsPerPage": str(_RESULTS_PER_PAGE),
+                }
+                for item in self._run_paged_query(headers, params):
+                    raw = self._to_raw_job(item, remote=is_remote)
+                    if raw is not None:
+                        self._merge(merged, raw)
+                time.sleep(_QUERY_PAUSE_SECONDS)
 
         return list(merged.values())
 
@@ -140,16 +157,18 @@ class UsaJobsFetcher(SourceFetcher):
             merged[raw.external_id] = raw
             return
         # The same posting can legitimately appear under multiple search
-        # terms/location modes/hiring paths -- OR the per-query flags
-        # rather than keeping whichever copy was seen first, so e.g. a job
-        # seen once under HiringPath=GRADUATES stays Pathways-tagged even
-        # if also seen under HiringPath=PUBLIC.
+        # terms/location modes -- OR the per-query flags rather than
+        # keeping whichever copy was seen first. is_pathways is read from
+        # the response itself now (same value regardless of which query
+        # matched), but OR-merging it too is harmless and stays correct
+        # if that ever changes; remote/location_prefiltered genuinely do
+        # vary by which location-mode query matched.
         existing.is_pathways = existing.is_pathways or raw.is_pathways
         existing.remote = existing.remote or raw.remote
         existing.location_prefiltered = existing.location_prefiltered or raw.location_prefiltered
 
     @staticmethod
-    def _to_raw_job(item: dict, *, remote: bool, is_pathways: bool) -> RawJob | None:
+    def _to_raw_job(item: dict, *, remote: bool) -> RawJob | None:
         descriptor = item.get("MatchedObjectDescriptor", {})
         external_id = item.get("MatchedObjectId")
         url = descriptor.get("PositionURI")
@@ -157,10 +176,10 @@ class UsaJobsFetcher(SourceFetcher):
             return None
         details = descriptor.get("UserArea", {}).get("Details", {})
         description_parts = [
-            descriptor.get("QualificationSummary") or "",
-            details.get("JobSummary") or "",
-            details.get("MajorDuties") or "",
-            details.get("Requirements") or "",
+            _coerce_text(descriptor.get("QualificationSummary")),
+            _coerce_text(details.get("JobSummary")),
+            _coerce_text(details.get("MajorDuties")),
+            _coerce_text(details.get("Requirements")),
         ]
         return RawJob(
             external_id=str(external_id),
@@ -177,5 +196,5 @@ class UsaJobsFetcher(SourceFetcher):
             # location-mode result's PositionLocationDisplay is normal
             # "City, ST" free text, so the generic check still runs.
             location_prefiltered=remote,
-            is_pathways=is_pathways,
+            is_pathways=_is_pathways(details),
         )
