@@ -307,6 +307,33 @@ def test_run_discovery_expires_job_missing_from_fetch(session, monkeypatch):
     assert transitions[0].reason == "no longer listed on GitLab"
 
 
+def test_run_discovery_expires_usajobs_job_missing_from_fetch(session, monkeypatch):
+    # USAJOBS jobs carry the hiring agency as `company` (e.g. "Department of
+    # Example"), not a fixed source name like every other ATS -- the
+    # candidate lookup must match on ats_type alone, or this job's agency
+    # name (different from the source name "USAJobs") would never match
+    # and it would never expire.
+    pipeline_module.reset_backoff()
+    job = _seed_existing_job(
+        session,
+        url="https://www.usajobs.gov/job/123456",
+        external_id="123456",
+        company="Department of Example",
+        ats_type=ATSType.USAJOBS,
+    )
+    monkeypatch.setattr(pipeline_module, "FETCHERS", {ATSType.USAJOBS: lambda: FakeFetcher([])})
+    monkeypatch.setattr(
+        pipeline_module, "load_sources",
+        lambda: {"sources": [{"ats": "usajobs", "name": "USAJobs", "keywords": []}]},
+    )
+    settings = Settings(rate_limit_seconds=0)
+
+    pipeline_module.run_discovery(session, settings)
+
+    session.refresh(job)
+    assert job.state == JobState.EXPIRED
+
+
 def test_run_discovery_matches_greenhouse_on_external_id_not_url(session, monkeypatch):
     # A job's URL can change (e.g. the title-driven slug) while the
     # underlying posting is still the same, stable external_id -- must

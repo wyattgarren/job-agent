@@ -25,6 +25,8 @@ class RawJob:
     # re-check raw/unresolved location text in that case, or it silently
     # re-drops jobs the fetcher already decided to keep.
     location_prefiltered: bool = False
+    # True for a USAJOBS "Recent graduates" (Pathways) hiring-path posting.
+    is_pathways: bool = False
 
 
 class SourceFetcher(ABC):

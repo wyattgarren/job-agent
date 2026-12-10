@@ -26,6 +26,7 @@ class ATSType(str, Enum):
     LEVER = "lever"
     ASHBY = "ashby"
     WORKDAY = "workday"
+    USAJOBS = "usajobs"
 
 
 class FitTier(str, Enum):
@@ -48,6 +49,7 @@ class Job(SQLModel, table=True):
     location: str | None = None
     remote: bool = False
     location_verified: bool = True
+    is_pathways: bool = False
     description_raw: str = ""
     keywords_matched: str = "[]"
     state: JobState = Field(default=JobState.DISCOVERED, index=True)

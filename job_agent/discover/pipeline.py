@@ -110,6 +110,7 @@ def _upsert_job(session: Session, raw: RawJob) -> Job:
         location=raw.location,
         remote=raw.remote,
         location_verified=raw.location_verified,
+        is_pathways=raw.is_pathways,
         description_raw=raw.description_raw,
         apply_mode=raw.apply_mode,
         manual_apply_reason=raw.manual_apply_reason,
@@ -124,6 +125,18 @@ def _upsert_job(session: Session, raw: RawJob) -> Job:
 
 
 def _expirable_candidates(session: Session, company: str, ats: ATSType) -> list[Job]:
+    if ats == ATSType.USAJOBS:
+        # USAJOBS postings carry the hiring *agency* as company (OrganizationName
+        # from the API), not a fixed source name like every other ATS -- there's
+        # no single `company` value to filter on, so match on ats_type alone.
+        # This assumes exactly one USAJOBS entry in sources.yaml; a second one
+        # would have its candidates mixed in with this one's.
+        return session.exec(
+            select(Job).where(
+                Job.ats_type == ats,
+                Job.state.in_(_EXPIRABLE_STATES),
+            )
+        ).all()
     return session.exec(
         select(Job).where(
             Job.company == company,
