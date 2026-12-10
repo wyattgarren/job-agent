@@ -95,6 +95,19 @@ class StateTransition(SQLModel, table=True):
     job: Job = Relationship(back_populates="transitions")
 
 
+class ScoreDetail(SQLModel, table=True):
+    """The full structured output of a job's scoring LLM call, kept so the
+    skill-gaps report (gaps.py) can reuse it later without a second LLM
+    call. A separate table (rather than new Job columns) because
+    init_db's create_all adds new tables to an existing database but
+    never adds columns to an existing one."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    job_id: int = Field(foreign_key="job.id", unique=True, index=True)
+    details_json: str = "{}"
+    created_at: datetime = Field(default_factory=utcnow)
+
+
 class StandardAnswer(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     category: str = Field(unique=True, index=True)

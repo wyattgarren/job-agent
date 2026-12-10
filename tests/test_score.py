@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import json
+
+from sqlmodel import select
+
 import job_agent.score as score_module
 from job_agent.config import Settings
 from job_agent.llm.base import LLMError, LLMResponse
-from job_agent.models import ATSType, FitTier, Job, JobState
+from job_agent.models import ATSType, FitTier, Job, JobState, ScoreDetail
 
 MASTER = {
     "contact": {"name": "Wyatt Garren"},
@@ -18,6 +22,7 @@ def _score_response(**overrides) -> LLMResponse:
         "requires_clearance": False,
         "required_min_years_experience": None,
         "required_certifications": [],
+        "missing_required_skills": [],
         "gap_note": "",
         "is_internship": False,
         "requires_current_enrollment": False,
@@ -153,3 +158,39 @@ def test_score_job_missing_structured_output_moves_to_failed(session, monkeypatc
     result = score_module.score_job(session, settings, job, "skills: python", MASTER)
 
     assert result.state == JobState.FAILED
+
+
+def test_score_job_saves_full_scoring_output_for_the_gaps_report(session, monkeypatch):
+    job = _make_job(session)
+    monkeypatch.setattr(
+        score_module,
+        "get_llm_client",
+        lambda settings: FakeLLMClient(
+            _score_response(score=20, required_certifications=["CCNA"], missing_required_skills=["Intune"])
+        ),
+    )
+    settings = Settings(score_threshold=65, stretch_threshold=40)
+
+    score_module.score_job(session, settings, job, "resume", MASTER)
+
+    detail = session.exec(select(ScoreDetail).where(ScoreDetail.job_id == job.id)).one()
+    saved = json.loads(detail.details_json)
+    assert saved["required_certifications"] == ["CCNA"]
+    assert saved["missing_required_skills"] == ["Intune"]
+    assert job.state == JobState.REJECTED
+
+
+def test_rescoring_a_job_replaces_its_saved_details(session, monkeypatch):
+    job = _make_job(session)
+    settings = Settings(score_threshold=65, stretch_threshold=40)
+    for certs in (["CCNA"], ["Security+"]):
+        monkeypatch.setattr(
+            score_module,
+            "get_llm_client",
+            lambda settings, certs=certs: FakeLLMClient(_score_response(required_certifications=certs)),
+        )
+        score_module.score_job(session, settings, job, "resume", MASTER)
+
+    details = session.exec(select(ScoreDetail).where(ScoreDetail.job_id == job.id)).all()
+    assert len(details) == 1
+    assert json.loads(details[0].details_json)["required_certifications"] == ["Security+"]
