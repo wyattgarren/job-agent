@@ -79,6 +79,7 @@ class AliasEntry:
 class Aliases:
     certifications: list[AliasEntry]
     skills: list[AliasEntry]
+    ignore: list[str] = field(default_factory=list)
 
     def entries(self, kind: str) -> list[AliasEntry]:
         return self.certifications if kind == CERT else self.skills
@@ -98,7 +99,18 @@ def load_aliases(path: Path = DEFAULT_ALIASES_PATH) -> Aliases:
             for e in data.get(key) or []
         ]
 
-    return Aliases(certifications=_entries("certifications"), skills=_entries("skills"))
+    return Aliases(
+        certifications=_entries("certifications"),
+        skills=_entries("skills"),
+        ignore=list(data.get("ignore") or []),
+    )
+
+
+def is_ignored(raw: str, aliases: Aliases) -> bool:
+    """True for requirements the alias file says are already met (GPA,
+    academic honors) -- never reported as a gap."""
+    normalized = normalize_text(raw)
+    return any(_contains_phrase(normalized, phrase) for phrase in aliases.ignore)
 
 
 def canonicalize(raw: str, kind: str, aliases: Aliases) -> str:
@@ -290,6 +302,8 @@ def build_gap_report(
         # the blocker text and a scan together) names it.
         seen_in_job: dict[tuple[str, str], bool] = {}
         for req in requirements_for_job(job, details.get(job.id), aliases):
+            if req.kind != YEARS and is_ignored(req.raw, aliases):
+                continue
             name = req.raw if req.kind == YEARS else canonicalize(req.raw, req.kind, aliases)
             if req.kind != YEARS and held.holds(req.kind, name):
                 continue

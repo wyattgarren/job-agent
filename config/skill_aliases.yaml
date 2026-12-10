@@ -18,6 +18,22 @@
 # still counted, under its own (cleaned-up) name -- add an entry here when
 # you see two rows in the report that should be one.
 
+# Requirements dropped from the report entirely, because you already meet
+# them even when a job's scoring didn't see it (e.g. GPA and academic
+# honors). Any extracted requirement containing one of these phrases is
+# skipped.
+ignore:
+  - "gpa"
+  - "grade point average"
+  - "honors"
+  - "honor roll"
+  - "dean's list"
+  - "cum laude"
+  - "academic achievement"
+  - "academic excellence"
+  - "academic record"
+  - "academic performance"
+
 certifications:
   - name: CompTIA A+
     phrases: ["comptia a+", "a+ certification", "a+ certified"]

@@ -125,7 +125,8 @@ before that table existed fall back to their blocker text plus a keyword scan of
 description, and are flagged *scan* on the page since a scan can't tell "required" from
 "preferred". Near-duplicates ("AWS cert", "AWS Certified Cloud Practitioner") are folded together
 through [`config/skill_aliases.yaml`](config/skill_aliases.yaml), and anything you already hold
-(earned certs, resume skills and bullets) is left out.
+(earned certs, resume skills and bullets) is left out, as is anything on that file's `ignore` list
+(GPA and academic honors by default).
 
 ## Scheduling (macOS, optional)
 
@@ -160,7 +161,7 @@ resolved `.venv` and `claude` CLI paths baked in — nothing machine-specific is
 pytest
 ```
 
-395 tests, no live network/LLM calls in the suite, and no real external browser calls (automated
+396 tests, no live network/LLM calls in the suite, and no real external browser calls (automated
 fixtures navigate to local files only) — external interactions (the Greenhouse,
 Lever, Workday, and USAJobs APIs, the `claude` CLI, a real application form) were verified by hand during
 development and are then exercised in tests against saved fixtures or mocks. See `tests/fixtures/`

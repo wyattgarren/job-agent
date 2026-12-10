@@ -218,3 +218,22 @@ def test_format_gap_report_text(session):
     assert "1. AWS certification -- 2 job(s), 100%" in text
     assert "also written as: AWS cert, AWS Certified Cloud Practitioner" in text
     assert "3+ years required -- 1 job(s), 50%" in text
+
+
+def test_gpa_and_academic_honors_never_show_up_as_gaps(session):
+    _job(
+        session,
+        details=_details(
+            certs=["Dean's List"],
+            skills=[
+                "3.5+ GPA",
+                "academic achievement / honors",
+                "Minimum GPA of 3.0",
+                "ServiceNow",
+            ],
+        ),
+    )
+
+    report = build_gap_report(session, MASTER, ALIASES)
+
+    assert [r.name for r in report.rows] == ["ServiceNow"]
