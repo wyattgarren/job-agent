@@ -42,7 +42,13 @@ def score_job(
 ) -> Job:
     llm = get_llm_client(settings)
     prompt = build_score_prompt(
-        resume_summary, job.title, job.company, job.description_raw, job.low_grade, job.high_grade
+        resume_summary,
+        job.title,
+        job.company,
+        job.description_raw,
+        job.low_grade,
+        job.high_grade,
+        job.pay_plan,
     )
 
     try:

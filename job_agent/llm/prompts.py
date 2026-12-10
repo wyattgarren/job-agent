@@ -133,17 +133,25 @@ def build_score_prompt(
     job_description: str,
     grade_low: str | None = None,
     grade_high: str | None = None,
+    pay_plan: str | None = None,
 ) -> str:
+    # Most federal postings are General Schedule, but not all -- e.g. the
+    # judicial branch's own Court Personnel System ("CL") uses this same
+    # LowGrade/HighGrade shape with its own, much higher grade numbers.
+    # Mislabeling a CL-25 posting as "GS-25" would be actively wrong
+    # (grade 25 doesn't exist on the GS scale), so use whatever pay plan
+    # code the posting actually reported.
+    plan = pay_plan or "GS"
     grade_note = ""
     if grade_low and grade_high and grade_low != grade_high:
         grade_note = (
-            f"This posting spans GS-{grade_low} to GS-{grade_high}. Judge the "
-            f"candidate's fit against the LOWEST grade in that range, GS-{grade_low}, "
+            f"This posting spans {plan}-{grade_low} to {plan}-{grade_high}. Judge the "
+            f"candidate's fit against the LOWEST grade in that range, {plan}-{grade_low}, "
             "per the federal IT qualification standards above.\n\n"
         )
     elif grade_low:
         grade_note = (
-            f"This posting is GS-{grade_low}. Judge the candidate's fit against "
+            f"This posting is {plan}-{grade_low}. Judge the candidate's fit against "
             "that grade per the federal IT qualification standards above.\n\n"
         )
     return (

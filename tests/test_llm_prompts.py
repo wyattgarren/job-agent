@@ -70,3 +70,22 @@ def test_build_score_prompt_omits_grade_note_when_no_grade_given():
     prompt = build_score_prompt("resume", "IT Specialist", "Dept of Example", "job description text")
     assert "GS-" not in prompt
     assert "LOWEST grade" not in prompt
+
+
+def test_build_score_prompt_uses_actual_pay_plan_not_hardcoded_gs():
+    # A U.S. Courts posting's pay plan is "CL" (Court Personnel System),
+    # not General Schedule -- labeling grade 25 "GS-25" would be wrong,
+    # since that grade doesn't exist on the GS scale at all.
+    prompt = build_score_prompt(
+        "resume", "IT Technician", "U.S. Courts", "job description text", grade_low="25", grade_high="25",
+        pay_plan="CL",
+    )
+    assert "CL-25" in prompt
+    assert "GS-25" not in prompt
+
+
+def test_build_score_prompt_defaults_pay_plan_to_gs():
+    prompt = build_score_prompt(
+        "resume", "IT Specialist", "Dept of Example", "job description text", grade_low="07", grade_high="07"
+    )
+    assert "GS-07" in prompt

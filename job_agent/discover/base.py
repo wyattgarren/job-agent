@@ -35,6 +35,13 @@ class RawJob:
     # MatchedObjectDescriptor.UserArea.Details.LowGrade/HighGrade.
     grade_low: str | None = None
     grade_high: str | None = None
+    # USAJOBS pay plan code for that grade range, from
+    # MatchedObjectDescriptor.JobGrade[0].Code -- usually "GS", but not
+    # always (confirmed live: a U.S. Courts 2210 posting came back "CL",
+    # the judicial branch's own Court Personnel System, not General
+    # Schedule at all -- labeling that "GS-25" would be wrong, since
+    # grade 25 doesn't even exist on the GS scale).
+    pay_plan: str | None = None
 
 
 class SourceFetcher(ABC):

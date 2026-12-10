@@ -202,4 +202,5 @@ class UsaJobsFetcher(SourceFetcher):
             ],
             grade_low=details.get("LowGrade") or None,
             grade_high=details.get("HighGrade") or None,
+            pay_plan=((descriptor.get("JobGrade") or [{}])[0].get("Code")) or None,
         )

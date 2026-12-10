@@ -15,6 +15,7 @@
           "OrganizationName": "Department of Example Agency",
           "DepartmentName": "Department of Example",
           "JobCategory": [{"Name": "Information Technology Management", "Code": "2210"}],
+          "JobGrade": [{"Code": "GS"}],
           "ApplicationCloseDate": "2026-12-31",
           "QualificationSummary": "One year of specialized experience administering networks.",
           "UserArea": {
@@ -40,6 +41,7 @@
           "OrganizationName": "Department of Another Example Agency",
           "DepartmentName": "Department of Another Example",
           "JobCategory": [{"Name": "Information Technology Management", "Code": "2210"}],
+          "JobGrade": [{"Code": "GS"}],
           "ApplicationCloseDate": "2026-12-31",
           "QualificationSummary": "One year of specialized experience in customer support.",
           "UserArea": {

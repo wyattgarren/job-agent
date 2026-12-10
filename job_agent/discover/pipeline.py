@@ -115,6 +115,7 @@ def _upsert_job(session: Session, raw: RawJob) -> Job:
         is_pathways=raw.is_pathways,
         low_grade=raw.grade_low,
         high_grade=raw.grade_high,
+        pay_plan=raw.pay_plan,
         description_raw=raw.description_raw,
         apply_mode=raw.apply_mode,
         manual_apply_reason=raw.manual_apply_reason,

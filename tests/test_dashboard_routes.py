@@ -88,6 +88,7 @@ def _seed_job(
     is_pathways: bool = False,
     low_grade: str | None = None,
     high_grade: str | None = None,
+    pay_plan: str | None = None,
 ) -> int:
     with get_session(db_path) as session:
         job = Job(
@@ -105,6 +106,7 @@ def _seed_job(
             is_pathways=is_pathways,
             low_grade=low_grade,
             high_grade=high_grade,
+            pay_plan=pay_plan,
         )
         session.add(job)
         session.commit()
@@ -310,6 +312,17 @@ def test_job_detail_shows_grade_range_badge(client):
 
     assert response.status_code == 200
     assert "GS-05-09" in response.text
+
+
+def test_queue_shows_non_gs_pay_plan_in_grade_badge(client):
+    test_client, db_path = client
+    _seed_job(db_path, low_grade="25", high_grade="25", pay_plan="CL")
+
+    response = test_client.get("/queue")
+
+    assert response.status_code == 200
+    assert "CL-25" in response.text
+    assert "GS-25" not in response.text
 
 
 def test_queue_omits_stretch_badge_for_good_fit(client):

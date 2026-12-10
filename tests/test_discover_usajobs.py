@@ -70,12 +70,50 @@ def test_fetch_jobs_maps_fields_and_dedupes_across_passes(monkeypatch, fixture_p
     assert job.job_series == ["2210"]
     assert job.grade_low == "09"
     assert job.grade_high == "09"
+    assert job.pay_plan == "GS"
 
     graduate_job = next(j for j in raw_jobs if j.external_id == "784512399")
     assert graduate_job.is_pathways is True  # HiringPath ["graduates"]
     assert graduate_job.job_series == ["2210"]
     assert graduate_job.grade_low == "05"
     assert graduate_job.grade_high == "07"
+    assert graduate_job.pay_plan == "GS"
+
+
+def test_non_gs_pay_plan_is_read_from_job_grade_not_hardcoded(monkeypatch):
+    # Confirmed live: a U.S. Courts 2210 posting reports JobGrade "CL"
+    # (Court Personnel System) with LowGrade/HighGrade "25" -- a grade
+    # that doesn't exist on the General Schedule at all, so the pay plan
+    # must come from the posting, never be assumed to be "GS".
+    _settings_patch(monkeypatch, REAL_SETTINGS)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "SearchResult": {
+                    "SearchResultItems": [
+                        {
+                            "MatchedObjectId": "1",
+                            "MatchedObjectDescriptor": {
+                                "PositionTitle": "Information Technology Technician II",
+                                "PositionURI": "https://www.usajobs.gov/job/1",
+                                "OrganizationName": "U.S. Courts",
+                                "JobGrade": [{"Code": "CL"}],
+                                "UserArea": {"Details": {"LowGrade": "25", "HighGrade": "25"}},
+                            },
+                        }
+                    ],
+                    "UserArea": {"NumberOfPages": "1"},
+                }
+            },
+        )
+
+    fetcher = UsaJobsFetcher(client=_mock_client(handler), location_filter=LOCATION_FILTER)
+    raw_jobs = fetcher.fetch_jobs(MINIMAL_CFG)
+
+    assert raw_jobs[0].pay_plan == "CL"
+    assert raw_jobs[0].grade_low == "25"
 
 
 def test_header_construction_from_settings(monkeypatch, fixture_payload):

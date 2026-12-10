@@ -34,7 +34,7 @@ def _ensure_job_grade_columns(engine) -> None:
     # high_grade existed needs this to actually gain them.
     with engine.connect() as conn:
         existing = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(job)")}
-        for column in ("low_grade", "high_grade"):
+        for column in ("low_grade", "high_grade", "pay_plan"):
             if column not in existing:
                 conn.exec_driver_sql(f"ALTER TABLE job ADD COLUMN {column} TEXT")
         conn.commit()

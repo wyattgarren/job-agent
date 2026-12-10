@@ -52,6 +52,7 @@ class Job(SQLModel, table=True):
     is_pathways: bool = False
     low_grade: str | None = None
     high_grade: str | None = None
+    pay_plan: str | None = None
     description_raw: str = ""
     keywords_matched: str = "[]"
     state: JobState = Field(default=JobState.DISCOVERED, index=True)
