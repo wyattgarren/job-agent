@@ -41,7 +41,9 @@ def score_job(
     session: Session, settings: Settings, job: Job, resume_summary: str, master_resume: dict
 ) -> Job:
     llm = get_llm_client(settings)
-    prompt = build_score_prompt(resume_summary, job.title, job.company, job.description_raw)
+    prompt = build_score_prompt(
+        resume_summary, job.title, job.company, job.description_raw, job.low_grade, job.high_grade
+    )
 
     try:
         response = llm.complete(

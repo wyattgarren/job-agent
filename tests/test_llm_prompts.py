@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from job_agent.llm.prompts import SCORE_RESPONSE_SCHEMA, build_score_prompt
+from job_agent.llm.prompts import SCORE_RESPONSE_SCHEMA, SCORE_SYSTEM_PROMPT, build_score_prompt
 
 # Regression guard for the requires_clearance wording -- federal/defense
 # postings constantly use "able to obtain" phrasing, which is materially
@@ -38,3 +38,35 @@ def test_score_schema_asks_for_missing_required_skills_for_the_gaps_report():
     assert "missing_required_skills" in SCORE_RESPONSE_SCHEMA["required"]
     prompt = build_score_prompt("resume", "IT Specialist", "Dept of Example", "job description text")
     assert "missing_required_skills" in prompt
+
+
+def test_system_prompt_states_opm_2210_gs5_and_gs7_rules():
+    text = SCORE_SYSTEM_PROMPT
+    assert "GS-5" in text and "GS-7" in text
+    # GS-5: bachelor's/24 semester hours, no years-of-experience requirement.
+    assert "bachelor's degree" in text
+    assert "24" in text
+    # GS-7: grad study or Superior Academic Achievement, or GS-5 experience.
+    assert "graduate education" in text
+    assert "3.0" in text and "3.5" in text
+    assert "honor society" in text
+    # The four 2210 competencies that count regardless of grade.
+    for competency in ("Attention to Detail", "Customer Service", "Oral Communication", "Problem Solving"):
+        assert competency in text
+    assert "internship" in text.lower()
+    assert "NUMBER OF YEARS" in text
+
+
+def test_build_score_prompt_tells_model_to_judge_multigrade_posting_at_lowest_grade():
+    prompt = build_score_prompt(
+        "resume", "IT Specialist", "Dept of Example", "job description text", grade_low="05", grade_high="09"
+    )
+    assert "GS-05" in prompt
+    assert "GS-09" in prompt
+    assert "LOWEST grade" in prompt
+
+
+def test_build_score_prompt_omits_grade_note_when_no_grade_given():
+    prompt = build_score_prompt("resume", "IT Specialist", "Dept of Example", "job description text")
+    assert "GS-" not in prompt
+    assert "LOWEST grade" not in prompt

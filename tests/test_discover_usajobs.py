@@ -67,9 +67,15 @@ def test_fetch_jobs_maps_fields_and_dedupes_across_passes(monkeypatch, fixture_p
     assert "help desk escalations" in job.description_raw  # MajorDuties as a list, joined
     assert "<" not in job.description_raw
     assert job.is_pathways is False  # HiringPath ["fed-competitive", "public"]
+    assert job.job_series == ["2210"]
+    assert job.grade_low == "09"
+    assert job.grade_high == "09"
 
     graduate_job = next(j for j in raw_jobs if j.external_id == "784512399")
     assert graduate_job.is_pathways is True  # HiringPath ["graduates"]
+    assert graduate_job.job_series == ["2210"]
+    assert graduate_job.grade_low == "05"
+    assert graduate_job.grade_high == "07"
 
 
 def test_header_construction_from_settings(monkeypatch, fixture_payload):

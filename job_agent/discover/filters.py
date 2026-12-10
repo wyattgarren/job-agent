@@ -4,6 +4,7 @@ import re
 
 from job_agent.config import LocationFilterSettings
 from job_agent.discover.base import RawJob
+from job_agent.models import ATSType
 
 # Word-boundary so "Gary, IN" or "Georgian cuisine" never match.
 _GA_STATE_RE = re.compile(r"\bga\.?\b|\bgeorgia\b")
@@ -45,6 +46,22 @@ def matches_keywords(job: RawJob, keywords: list[str], ambiguous_titles: list[st
     if any(amb.lower() in title_lower for amb in ambiguous_titles):
         return any(kw.lower() in job.description_raw.lower() for kw in keywords)
     return False
+
+
+def matches_series_or_it_keywords(job: RawJob, it_keywords: list[str]) -> bool:
+    """USAJOBS-only gate, used INSTEAD OF matches_keywords -- that
+    function's ambiguous-title/description fallback is exactly what let
+    non-IT postings like "Contract Specialist" (an ambiguous title) reach
+    scoring on incidental boilerplate mentions. Here a posting passes if
+    its series is 2210 (IT Management) regardless of title wording (so a
+    real 2210 posting titled e.g. "Cybersecurity Specialist" with no
+    listed keyword still gets through), OR its title itself names an IT
+    keyword (covering a 2210-adjacent posting whose series code wasn't
+    captured by the API response)."""
+    if "2210" in job.job_series:
+        return True
+    title_lower = job.title.lower()
+    return any(kw.lower() in title_lower for kw in it_keywords)
 
 
 def _flatten_cities(georgia_cities: dict[str, list[str]]) -> list[str]:
@@ -165,7 +182,11 @@ def filter_jobs(
     return [
         job
         for job in jobs
-        if matches_keywords(job, keywords, ambiguous_titles)
+        if (
+            matches_series_or_it_keywords(job, keywords)
+            if job.ats_type == ATSType.USAJOBS
+            else matches_keywords(job, keywords, ambiguous_titles)
+        )
         and (job.location_prefiltered or matches_location(job, location_filter))
         and matches_title_exclude(job, title_exclude, title_exclude_override)
     ]

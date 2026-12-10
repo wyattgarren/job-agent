@@ -50,6 +50,8 @@ class Job(SQLModel, table=True):
     remote: bool = False
     location_verified: bool = True
     is_pathways: bool = False
+    low_grade: str | None = None
+    high_grade: str | None = None
     description_raw: str = ""
     keywords_matched: str = "[]"
     state: JobState = Field(default=JobState.DISCOVERED, index=True)

@@ -28,9 +28,22 @@ def get_engine(database_path: str | Path):
     return engine
 
 
+def _ensure_job_grade_columns(engine) -> None:
+    # create_all only ever adds brand-new tables, never columns to an
+    # existing one -- an existing job_agent.db from before low_grade/
+    # high_grade existed needs this to actually gain them.
+    with engine.connect() as conn:
+        existing = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(job)")}
+        for column in ("low_grade", "high_grade"):
+            if column not in existing:
+                conn.exec_driver_sql(f"ALTER TABLE job ADD COLUMN {column} TEXT")
+        conn.commit()
+
+
 def init_db(database_path: str | Path) -> None:
     engine = get_engine(database_path)
     SQLModel.metadata.create_all(engine)
+    _ensure_job_grade_columns(engine)
 
 
 def get_session(database_path: str | Path) -> Session:

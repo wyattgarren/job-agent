@@ -197,4 +197,9 @@ class UsaJobsFetcher(SourceFetcher):
             # "City, ST" free text, so the generic check still runs.
             location_prefiltered=remote,
             is_pathways=_is_pathways(details),
+            job_series=[
+                str(cat.get("Code")) for cat in (descriptor.get("JobCategory") or []) if cat.get("Code")
+            ],
+            grade_low=details.get("LowGrade") or None,
+            grade_high=details.get("HighGrade") or None,
         )

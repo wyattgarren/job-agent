@@ -113,6 +113,8 @@ def _upsert_job(session: Session, raw: RawJob) -> Job:
         remote=raw.remote,
         location_verified=raw.location_verified,
         is_pathways=raw.is_pathways,
+        low_grade=raw.grade_low,
+        high_grade=raw.grade_high,
         description_raw=raw.description_raw,
         apply_mode=raw.apply_mode,
         manual_apply_reason=raw.manual_apply_reason,

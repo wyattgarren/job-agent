@@ -1,5 +1,31 @@
 from __future__ import annotations
 
+# OPM General Schedule Qualification Standards, Information Technology
+# Management Series 2210, Alternative A:
+# https://www.opm.gov/policy-data-oversight/classification-qualifications/
+# general-schedule-qualification-standards/2200/information-technology-it-
+# management-series-2210-alternative-a
+_OPM_2210_RULES = (
+    "Federal IT (occupational series 2210) qualification standards: every "
+    "2210 grade, including GS-5, requires IT-related experience "
+    "demonstrating four competencies -- Attention to Detail, Customer "
+    "Service, Oral Communication, and Problem Solving -- and an "
+    "internship, part-time job, relevant coursework, or a personal project "
+    "can demonstrate these just as well as paid full-time work. GS-5 "
+    "additionally qualifies with a bachelor's degree in a qualifying field "
+    "(information systems/management information systems counts) or 24 "
+    "semester hours in such fields -- there is no separate years-of-"
+    "experience requirement at GS-5. GS-7 additionally qualifies with one "
+    "year of graduate education, OR Superior Academic Achievement (an "
+    "overall GPA of 3.0+, a GPA of 3.5+ in the major, class standing in "
+    "the top third, or membership in a qualifying honor society), OR one "
+    "year of specialized experience at the GS-5 level. When judging fit "
+    "against GS-5 or GS-7, never penalize the candidate for lacking a "
+    "specific NUMBER OF YEARS of paid professional experience if they "
+    "meet the GS-5/GS-7 education alternative -- that years-of-experience "
+    "figure simply does not apply at those grades."
+)
+
 SCORE_SYSTEM_PROMPT = (
     "You are a precise, conservative resume-fit evaluator. You rate how well "
     "a candidate's resume matches a job description. You never invent "
@@ -8,7 +34,7 @@ SCORE_SYSTEM_PROMPT = (
     "requirement as REQUIRED/MUST-HAVE from language that marks it as "
     "PREFERRED/NICE-TO-HAVE/A PLUS -- only required items go in the required "
     "fields below; preferred ones are not requirements and must be omitted "
-    "from them. You respond only with the requested JSON."
+    "from them. You respond only with the requested JSON.\n\n" + _OPM_2210_RULES
 )
 
 SCORE_RESPONSE_SCHEMA = {
@@ -100,8 +126,28 @@ SCORE_RESPONSE_SCHEMA = {
 }
 
 
-def build_score_prompt(resume_summary: str, job_title: str, job_company: str, job_description: str) -> str:
+def build_score_prompt(
+    resume_summary: str,
+    job_title: str,
+    job_company: str,
+    job_description: str,
+    grade_low: str | None = None,
+    grade_high: str | None = None,
+) -> str:
+    grade_note = ""
+    if grade_low and grade_high and grade_low != grade_high:
+        grade_note = (
+            f"This posting spans GS-{grade_low} to GS-{grade_high}. Judge the "
+            f"candidate's fit against the LOWEST grade in that range, GS-{grade_low}, "
+            "per the federal IT qualification standards above.\n\n"
+        )
+    elif grade_low:
+        grade_note = (
+            f"This posting is GS-{grade_low}. Judge the candidate's fit against "
+            "that grade per the federal IT qualification standards above.\n\n"
+        )
     return (
+        grade_note +
         "Rate how well this candidate's resume fits this job on a scale of "
         "0-100, where 100 is a perfect match. Judge based only on skills, "
         "experience, and education that actually appear in the resume. "

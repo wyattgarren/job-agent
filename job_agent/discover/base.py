@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from job_agent.models import ApplyMode, ATSType
 
@@ -27,6 +27,14 @@ class RawJob:
     location_prefiltered: bool = False
     # True for a USAJOBS "Recent graduates" (Pathways) hiring-path posting.
     is_pathways: bool = False
+    # USAJOBS occupational series codes (e.g. "2210"), from
+    # MatchedObjectDescriptor.JobCategory -- always empty for non-USAJOBS
+    # fetchers, which don't carry this concept.
+    job_series: list[str] = field(default_factory=list)
+    # USAJOBS grade range (e.g. "05"/"09"), from
+    # MatchedObjectDescriptor.UserArea.Details.LowGrade/HighGrade.
+    grade_low: str | None = None
+    grade_high: str | None = None
 
 
 class SourceFetcher(ABC):

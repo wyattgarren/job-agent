@@ -21,9 +21,10 @@ def summarize_master_resume(resume: dict) -> str:
         lines.append("Skills: " + ", ".join(resume["skills"]))
 
     for edu in resume.get("education", []):
+        gpa_part = f", {edu['gpa']} GPA" if edu.get("gpa") is not None else ""
         lines.append(
             f"Education: {edu.get('degree')} in {edu.get('field')} - "
-            f"{edu.get('institution')} ({edu.get('grad_date')})"
+            f"{edu.get('institution')} ({edu.get('grad_date')}){gpa_part}"
         )
 
     for exp in resume.get("experience", []):
