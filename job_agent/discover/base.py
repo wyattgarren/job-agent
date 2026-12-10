@@ -19,6 +19,12 @@ class RawJob:
     apply_mode: ApplyMode = ApplyMode.AUTOMATED
     manual_apply_reason: str | None = None
     location_verified: bool = True
+    # True when the fetcher itself already made an authoritative location
+    # keep/reject decision for this job (e.g. Workday's alias-resolved
+    # _resolve_location) -- the pipeline's generic location filter must not
+    # re-check raw/unresolved location text in that case, or it silently
+    # re-drops jobs the fetcher already decided to keep.
+    location_prefiltered: bool = False
 
 
 class SourceFetcher(ABC):

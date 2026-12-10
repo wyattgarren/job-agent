@@ -125,7 +125,7 @@ def filter_jobs(
         job
         for job in jobs
         if matches_keywords(job, keywords, ambiguous_titles)
-        and matches_location(job, location_filter)
+        and (job.location_prefiltered or matches_location(job, location_filter))
         and matches_title_exclude(job, title_exclude)
     ]
 

@@ -202,6 +202,7 @@ class WorkdayFetcher(SourceFetcher):
                     remote=_is_remote_text(location_text or ""),
                     description_raw=strip_html(info.get("jobDescription", "")),
                     location_verified=verified,
+                    location_prefiltered=True,
                 )
             )
             time.sleep(_DETAIL_PAUSE_SECONDS)
