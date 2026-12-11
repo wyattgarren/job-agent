@@ -75,7 +75,7 @@
   <nav>
     <a href="/queue">job-agent</a>
     <a href="/applications">Applications</a>
-    <a href="/gaps">Skill gaps</a>
+    {% if request.cookies.get("track", "all") != "sales" %}<a href="/gaps">Skill gaps</a>{% endif %}
     <a href="/settings/standard-answers">Standard Answers</a>
     <a href="/runs">Runs</a>
     <a href="/applications"><span class="badge badge-applied">Applied: {{ applied_count or 0 }}</span></a>
