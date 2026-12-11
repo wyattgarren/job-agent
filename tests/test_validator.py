@@ -459,3 +459,18 @@ def test_hyphenated_certified_professional_flags():
 def test_pursuing_certification_in_passes():
     report = validate_free_text("I am pursuing certification in CompTIA A+.", _CLAIM_MASTER)
     assert report.passed, report.flags
+
+
+def test_prefix_certified_adjective_unearned_flags():
+    report = validate_free_text("Certified AWS practitioner.", _CLAIM_MASTER)
+    assert "certification_claim" in [f.category for f in report.flags]
+
+
+def test_prefix_certified_adjective_earned_passes():
+    report = validate_free_text("Certified Network+ technician.", _CLAIM_MASTER)
+    assert report.passed, report.flags
+
+
+def test_real_employer_near_earned_claim_passes():
+    report = validate_free_text("I am Network+ certified and worked at Acme Corp.", _CLAIM_MASTER)
+    assert report.passed, report.flags

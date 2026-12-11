@@ -270,9 +270,8 @@ def _strip_allowed_phrases(text: str, extra_allowed_terms: list[str] | None) -> 
 
 
 _CLAIM_WORD_RE = re.compile(
-    r"(?i)(?<![A-Za-z])(certified|certifications?|licensed|accredited)(?![A-Za-z])"
+    r"(?i)(?<![A-Za-z])(certified|certifications?|licensed|licensure|accredited|accreditations?)(?![A-Za-z])"
 )
-_CLAIM_REVERSED_RE = re.compile(r"(?i)\s+(?:in|as|on|for|by)\s+(?:(?:the|an?)\s+)?")
 _POSSESSIVES = {"my", "our", "your", "his", "her", "their"}
 _CLAIM_NAME_TOKEN_RE = re.compile(r"[A-Za-z0-9+#.:/&]+$")
 # Honest in-progress wording: "pursuing CompTIA Network+ certification".
@@ -293,70 +292,78 @@ def _earned_cert_suffixes(master: dict) -> set[str]:
     return suffixes
 
 
+_CLAUSE_SPLIT_RE = re.compile(r"[.;:!?,()\n]+(?:\s|$)|\n|[;()]")
+_CLAIM_WINDOW = 4
+
+
 def check_certification_claims(text: str, field_name: str, master: dict) -> list[FlagItem]:
-    """Hard rule: "X certified" / "X-certified" / "X certification" /
-    "X licensed", or reversed "certified in/as/on/for X", claims a credential. Flag it unless X names a cert the
-    master resume marks `earned`. A lowercase word before the claim word
-    ("my certification") isn't a credential name, so it's left alone, as
-    is honest in-progress wording ("pursuing Network+ certification")."""
+    """Hard rule: a certification/license claim must name an earned cert.
+
+    Clause-wide, so word order doesn't matter ("AWS-certified", "AWS
+    certified", "certified in AWS", "Certified AWS practitioner"): for every
+    claim word (certified / certification / licensed / accredited ...), each
+    run of name-like words (capitalized, digits or "+") within
+    _CLAIM_WINDOW words of it in the same clause must name a cert the master
+    resume marks `earned`. Real employer/institution names are exempt
+    ("certified ... at Acme Corp"). A claim word with no name near it ("my
+    certification coursework") isn't a credential claim, and honest
+    in-progress wording ("pursuing ...", "studying for ...") is allowed."""
     earned = _earned_cert_suffixes(master)
     earned_full = {
-        normalize(c.get("name") or "").replace(":", " ")
+        " ".join(normalize(c.get("name") or "").replace(":", " ").split())
         for c in master.get("certifications", []) or []
         if (c.get("status") or "").strip().lower() == "earned"
     }
-    earned_full = {" ".join(n.split()) for n in earned_full if n}
+    earned_full.discard("")
+    org_words = _master_org_abbrev_words(master)
 
     def is_name_word(w: str) -> bool:
         return bool(
             w
             and _CLAIM_NAME_TOKEN_RE.match(w)
             and (w[0].isupper() or any(ch.isdigit() or ch == "+" for ch in w))
+            and not _CLAIM_WORD_RE.fullmatch(w)
             and normalize(w) not in _COMMON_CAPITALIZED_WORDS
             and normalize(w) not in _POSSESSIVES
         )
 
-    def is_earned(name_words: list[str]) -> bool:
-        name = normalize(" ".join(name_words).replace("-", " ").replace(":", " "))
+    def is_earned(run: list[str]) -> bool:
+        name = " ".join(normalize(" ".join(run).replace("-", " ").replace(":", " ")).split())
         return name in earned or any(name.endswith(" " + full) for full in earned_full)
 
+    def is_org(run: list[str]) -> bool:
+        return all(normalize(w).rstrip(".") in org_words for w in run)
+
     flags: list[FlagItem] = []
-    for m in _CLAIM_WORD_RE.finditer(text):
-        before_raw = text[: m.start()]
-        before_words = before_raw.rstrip(" -").split()
-
-        # Forward form: "AWS certified", "AWS-certified professional".
-        name_words: list[str] = []
-        if before_raw and before_raw[-1] in " -":
-            for w in reversed(before_words[-5:]):
-                w = w.strip("\"'(,;")
-                if not is_name_word(w):
-                    break
-                name_words.insert(0, w)
-        context_words = before_words[: len(before_words) - len(name_words)]
-        token = f"{' '.join(name_words)} {m.group(1)}"
-
-        # Reversed form: "certified in AWS", "licensed as a CCNA".
-        if not name_words:
-            after = _CLAIM_REVERSED_RE.match(text[m.end():])
-            if not after:
+    for clause in _CLAUSE_SPLIT_RE.split(text):
+        # Hyphens join a name to its claim word ("AWS-certified"); split them.
+        words = [w.strip("\"'") for w in re.split(r"[\s\-]+", clause) if w.strip("\"'")]
+        for i, w in enumerate(words):
+            if not _CLAIM_WORD_RE.fullmatch(w):
                 continue
-            for w in text[m.end() + after.end():].split()[:5]:
-                stripped = w.strip("\"'(),;.!?")
-                if not is_name_word(stripped):
-                    break
-                name_words.append(stripped)
-                if w != w.rstrip(",;.!?)"):
-                    break  # punctuation ends the name
-            if not name_words:
+            if _IN_PROGRESS_RE.search(" ".join(words[max(0, i - _CLAIM_WINDOW) : i])):
                 continue
-            token = f"{m.group(1)}{after.group(0).rstrip()} {' '.join(name_words)}"
-
-        if is_earned(name_words):
-            continue
-        if _IN_PROGRESS_RE.search(" ".join(context_words[-4:])):
-            continue
-        flags.append(FlagItem(category="certification_claim", token=token, field=field_name))
+            lo, hi = max(0, i - _CLAIM_WINDOW), min(len(words), i + _CLAIM_WINDOW + 1)
+            runs: list[list[str]] = []
+            current: list[str] = []
+            for j in range(lo, hi):
+                if j != i and is_name_word(words[j]):
+                    current.append(words[j])
+                    continue
+                if current:
+                    runs.append(current)
+                current = []
+            if current:
+                runs.append(current)
+            bad = [r for r in runs if not is_earned(r) and not is_org(r)]
+            if bad:
+                flags.append(
+                    FlagItem(
+                        category="certification_claim",
+                        token=" ".join(words[lo:hi]),
+                        field=field_name,
+                    )
+                )
     return flags
 
 
