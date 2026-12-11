@@ -133,3 +133,31 @@ class RunLog(SQLModel, table=True):
     jobs_needs_human: int = 0
     jobs_failed: int = 0
     summary_text: str = ""
+
+
+class ScheduledRunStatus(str, Enum):
+    RUNNING = "running"
+    SUCCESS = "success"
+    # Finished, but at least one stage raised -- the other stages still ran.
+    PARTIAL = "partial"
+    FAILED = "failed"
+    # Didn't run on purpose: offline, or another run held the lock.
+    SKIPPED = "skipped"
+
+
+class ScheduledRun(SQLModel, table=True):
+    """One row per launchd-triggered `scheduled-run`, so the dashboard can
+    show whether each one actually happened and worked. Separate from
+    RunLog (which is the manual `run --hours` loop) so neither has to grow
+    columns the other never uses."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    started_at: datetime = Field(default_factory=utcnow, index=True)
+    ended_at: datetime | None = None
+    status: ScheduledRunStatus = ScheduledRunStatus.RUNNING
+    # Short human reason for skipped/failed/partial, e.g. "no internet".
+    detail: str = ""
+    discovered: int = 0
+    scored: int = 0
+    tailored: int = 0
+    summary_text: str = ""

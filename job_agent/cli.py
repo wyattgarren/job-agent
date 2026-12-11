@@ -12,11 +12,17 @@ from job_agent.gaps import build_gap_report, format_gap_report
 from job_agent.llm import get_llm_client
 from job_agent.llm.base import LLMError
 from job_agent.logging_conf import configure_logging
+from job_agent.models import ScheduledRunStatus
 from job_agent.notify.ntfy import send_notification
 from job_agent.resume import load_master_resume
 from job_agent.runner.lock import RUN_LOCK_PATH, run_lock
 from job_agent.runner.loop import run_cycle, run_for_duration
 from job_agent.runner.network import wait_for_internet
+from job_agent.runner.run_history import (
+    finish_scheduled_run,
+    start_scheduled_run,
+    status_from_stage_results,
+)
 from job_agent.runner.summary import build_scheduled_run_summary
 from job_agent.scheduling.launchd import (
     DASHBOARD_LABEL,
@@ -103,10 +109,28 @@ def cmd_scheduled_run(args: argparse.Namespace) -> None:
     # nobody is watching a terminal for this invocation.
     configure_logging(log_file=SCHEDULED_LOG_PATH)
     settings = get_settings()
+    # Before anything can skip or fail, so the dashboard's run-status card
+    # can show every scheduled run, including the ones that never got going.
+    init_db(settings.database_path)
+    run_id = start_scheduled_run(settings.database_path)
+    try:
+        _scheduled_run_body(settings, run_id)
+    except Exception as exc:
+        finish_scheduled_run(
+            settings.database_path, run_id, ScheduledRunStatus.FAILED,
+            detail=f"crashed: {exc or type(exc).__name__}",
+        )
+        raise
 
+
+def _scheduled_run_body(settings, run_id: int | None) -> None:
+    db = settings.database_path
     with run_lock(RUN_LOCK_PATH) as acquired:
         if not acquired:
             logger.warning("Another run is already in progress -- skipping this scheduled run.")
+            finish_scheduled_run(
+                db, run_id, ScheduledRunStatus.SKIPPED, detail="another run was already in progress"
+            )
             return
 
         if not wait_for_internet(
@@ -118,6 +142,7 @@ def cmd_scheduled_run(args: argparse.Namespace) -> None:
                 settings.schedule.internet_wait_minutes,
             )
             send_notification(settings, "skipped: no internet")
+            finish_scheduled_run(db, run_id, ScheduledRunStatus.SKIPPED, detail="no internet")
             return
 
         llm = get_llm_client(settings)
@@ -138,15 +163,22 @@ def cmd_scheduled_run(args: argparse.Namespace) -> None:
 
         if not health_check_passed:
             send_notification(settings, "scheduled run failed: claude CLI not working (check login)")
+            finish_scheduled_run(
+                db, run_id, ScheduledRunStatus.FAILED,
+                detail="claude CLI not working (check login)",
+            )
             return
         logger.info("Claude CLI health check passed.")
 
-        init_db(settings.database_path)
-        with get_session(settings.database_path) as session:
-            run_cycle(settings, include_prefill=False)
+        with get_session(db) as session:
+            stage_results = run_cycle(settings, include_prefill=False) or {}
             summary = build_scheduled_run_summary(session)
         logger.info(summary)
         send_notification(settings, summary)
+        status, detail = status_from_stage_results(stage_results)
+        finish_scheduled_run(
+            db, run_id, status, detail=detail, stage_results=stage_results, summary_text=summary
+        )
 
 
 def cmd_gaps(args: argparse.Namespace) -> None:

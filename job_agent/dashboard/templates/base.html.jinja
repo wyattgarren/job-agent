@@ -37,6 +37,24 @@
   .scan-mark { background: #6b7280; color: white; border-radius: 1rem; padding: 0 0.45rem; font-size: 0.7rem; margin-left: 0.3rem; }
   .gap-jobs { margin: 0.3rem 0 0 1rem; padding: 0; font-size: 0.85rem; }
   .footnote { color: #888; font-size: 0.85rem; }
+  /* Scheduled-run status card: fixed bottom-right on every page. */
+  #run-status { position: fixed; right: 1rem; bottom: 1rem; max-width: 340px; z-index: 10; }
+  .run-card { background: Canvas; color: CanvasText; border: 1px solid #8886; border-left: 6px solid #6b7280;
+    border-radius: 0.5rem; padding: 0.7rem 0.9rem; box-shadow: 0 4px 16px #0003; font-size: 0.9rem; }
+  .run-card-head { display: flex; justify-content: space-between; align-items: start; gap: 0.5rem; }
+  .run-card-close { border: none; background: none; font-size: 1.2rem; line-height: 1; padding: 0 0.2rem; color: inherit; }
+  .run-card-detail { margin: 0.3rem 0; }
+  .run-card-link { font-size: 0.8rem; }
+  .run-now { border-left: 6px solid #6b7280; padding-left: 0.7rem; }
+  .run-ok { border-left-color: #2e7d32; }
+  .run-running { border-left-color: #2563eb; }
+  .run-warn { border-left-color: #b7791f; }
+  .run-bad { border-left-color: #c0392b; }
+  .run-pill { border-radius: 1rem; padding: 0.1rem 0.6rem; font-size: 0.8rem; color: white; background: #6b7280; }
+  .run-pill-success { background: #2e7d32; }
+  .run-pill-partial, .run-pill-skipped { background: #b7791f; }
+  .run-pill-failed { background: #c0392b; }
+  .run-pill-running { background: #2563eb; }
 </style>
 </head>
 <body>
@@ -45,6 +63,7 @@
     <a href="/applications">Applications</a>
     <a href="/gaps">Skill gaps</a>
     <a href="/settings/standard-answers">Standard Answers</a>
+    <a href="/runs">Runs</a>
     <a href="/applications"><span class="badge badge-applied">Applied: {{ applied_count or 0 }}</span></a>
     {% if ready_to_prefill_count %}
     <a href="/queue#ready-to-prefill"><span class="badge badge-ready">{{ ready_to_prefill_count }} ready to prefill</span></a>
@@ -54,5 +73,29 @@
     {% endif %}
   </nav>
   {% block content %}{% endblock %}
+  <div id="run-status"></div>
+  <script>
+    // Scheduled-run status card. Dismissing hides it only until it has
+    // something new to say (a new run, or a newly missed slot).
+    const RUN_CARD_DISMISSED = "jobagent.runCardDismissed";
+    function refreshRunCard() {
+      fetch("/runs/status-card")
+        .then((r) => (r.ok ? r.text() : ""))
+        .then((html) => {
+          const box = document.getElementById("run-status");
+          box.innerHTML = html;
+          const card = box.querySelector(".run-card");
+          if (card && card.dataset.key === localStorage.getItem(RUN_CARD_DISMISSED)) box.innerHTML = "";
+        })
+        .catch(() => {});
+    }
+    function dismissRunCard(button) {
+      const card = button.closest(".run-card");
+      localStorage.setItem(RUN_CARD_DISMISSED, card.dataset.key);
+      document.getElementById("run-status").innerHTML = "";
+    }
+    refreshRunCard();
+    setInterval(refreshRunCard, 60000);
+  </script>
 </body>
 </html>

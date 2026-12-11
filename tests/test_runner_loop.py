@@ -106,9 +106,11 @@ def test_run_cycle_one_stage_failing_does_not_block_others(tmp_path, monkeypatch
     settings = Settings()
     settings.paths.database = str(db_path)
 
-    loop_module.run_cycle(settings)  # must not raise
+    results = loop_module.run_cycle(settings)  # must not raise
 
     assert calls == ["discover", "score", "tailor", "prefill"]
+    # Counts for stages that worked, the error text for the one that didn't.
+    assert results == {"discover": "network down", "score": 0, "tailor": 0, "prefill": 0}
 
 
 def test_run_for_duration_runs_multiple_cycles_even_when_one_overruns(session, monkeypatch):
