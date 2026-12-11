@@ -6,9 +6,11 @@ import pytest
 import job_agent.discover.liveness as liveness_module
 from job_agent.config import Settings
 from job_agent.discover.liveness import (
+    check_ashby_alive,
     check_greenhouse_alive,
     check_job_alive,
     check_lever_alive,
+    check_smartrecruiters_alive,
     check_workday_alive,
     expire_if_dead,
 )
@@ -63,6 +65,52 @@ def test_check_lever_alive_false_on_404():
 
 def test_check_lever_alive_none_on_network_error():
     assert check_lever_alive(_raising_client(), "acme", "abc") is None
+
+
+# ---- Ashby ----
+
+_ASHBY_BOARD = {"jobs": [{"id": "abc", "isListed": True}, {"id": "hidden", "isListed": False}]}
+
+
+def test_check_ashby_alive_true_when_id_on_board():
+    client = _client(lambda request: httpx.Response(200, json=_ASHBY_BOARD))
+    assert check_ashby_alive(client, "acme", "abc") is True
+
+
+def test_check_ashby_alive_false_when_id_missing_or_unlisted():
+    client = _client(lambda request: httpx.Response(200, json=_ASHBY_BOARD))
+    assert check_ashby_alive(client, "acme", "gone") is False
+    assert check_ashby_alive(client, "acme", "hidden") is False
+
+
+def test_check_ashby_alive_none_when_board_404s():
+    # A missing board is a config problem, not proof the posting closed.
+    client = _client(lambda request: httpx.Response(404))
+    assert check_ashby_alive(client, "acme", "abc") is None
+
+
+def test_check_ashby_alive_none_on_network_error():
+    assert check_ashby_alive(_raising_client(), "acme", "abc") is None
+
+
+# ---- SmartRecruiters ----
+
+
+def test_check_smartrecruiters_alive_true_on_200():
+    def handler(request):
+        assert request.url.path == "/v1/companies/Acme/postings/123"
+        return httpx.Response(200, json={"id": "123"})
+
+    assert check_smartrecruiters_alive(_client(handler), "Acme", "123") is True
+
+
+def test_check_smartrecruiters_alive_false_on_404():
+    client = _client(lambda request: httpx.Response(404))
+    assert check_smartrecruiters_alive(client, "Acme", "123") is False
+
+
+def test_check_smartrecruiters_alive_none_on_network_error():
+    assert check_smartrecruiters_alive(_raising_client(), "Acme", "123") is None
 
 
 # ---- Workday ----
@@ -135,6 +183,26 @@ def test_check_job_alive_dispatches_to_workday(monkeypatch):
     )
     client = _client(lambda request: httpx.Response(200, json={"jobPostingInfo": {}}))
     job = _job(ATSType.WORKDAY, "Wellstar", "JR-1001", _WORKDAY_URL)
+    assert check_job_alive(job, client) is True
+
+
+def test_check_job_alive_dispatches_to_ashby(monkeypatch):
+    monkeypatch.setattr(
+        liveness_module, "load_sources",
+        lambda: {"sources": [{"name": "Acme", "ats": "ashby", "board_token": "acme"}]},
+    )
+    client = _client(lambda request: httpx.Response(200, json={"jobs": []}))
+    job = _job(ATSType.ASHBY, "Acme", "abc", "https://jobs.ashbyhq.com/acme/abc")
+    assert check_job_alive(job, client) is False
+
+
+def test_check_job_alive_dispatches_to_smartrecruiters(monkeypatch):
+    monkeypatch.setattr(
+        liveness_module, "load_sources",
+        lambda: {"sources": [{"name": "Acme", "ats": "smartrecruiters", "board_token": "Acme"}]},
+    )
+    client = _client(lambda request: httpx.Response(200, json={"id": "123"}))
+    job = _job(ATSType.SMARTRECRUITERS, "Acme", "123", "https://jobs.smartrecruiters.com/Acme/123")
     assert check_job_alive(job, client) is True
 
 

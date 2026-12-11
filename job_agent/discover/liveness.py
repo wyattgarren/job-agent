@@ -7,7 +7,10 @@ import httpx
 from sqlmodel import Session
 
 from job_agent.config import Settings, load_sources
+from job_agent.discover.ashby import BOARD_URL_TEMPLATE as ASHBY_BOARD_URL_TEMPLATE
+from job_agent.discover.ashby import ashby_job_id
 from job_agent.discover.greenhouse import USER_AGENT
+from job_agent.discover.smartrecruiters import API_BASE as SMARTRECRUITERS_API_BASE
 from job_agent.discover.workday import _parse_workday_base_url
 from job_agent.models import ATSType, Job, JobState
 from job_agent.transitions import transition
@@ -75,6 +78,46 @@ def check_workday_alive(client: httpx.Client, board_token: str, job_url: str) ->
     return "jobPostingInfo" in data
 
 
+def check_ashby_alive(client: httpx.Client, board_token: str, external_id: str) -> bool | None:
+    """Ashby's public API has no per-posting endpoint, so re-read the
+    board (one small request) and look for the posting's id."""
+    url = ASHBY_BOARD_URL_TEMPLATE.format(board_token=board_token)
+    try:
+        response = client.get(url, timeout=_TIMEOUT_SECONDS)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Liveness check failed for %s: %s", url, exc)
+        return None
+    if response.status_code == 404:
+        # The whole board is gone (or renamed) -- that's a config problem,
+        # not proof this one posting closed.
+        logger.warning("Ashby board %s returned 404", board_token)
+        return None
+    if not response.is_success:
+        logger.warning("Liveness check for %s returned unexpected status %d", url, response.status_code)
+        return None
+    try:
+        jobs = response.json().get("jobs", [])
+    except ValueError:
+        logger.warning("Liveness check for %s returned non-JSON response", url)
+        return None
+    return any(ashby_job_id(job) == external_id and job.get("isListed") is not False for job in jobs)
+
+
+def check_smartrecruiters_alive(client: httpx.Client, board_token: str, external_id: str) -> bool | None:
+    url = f"{SMARTRECRUITERS_API_BASE.format(company=board_token)}/{external_id}"
+    try:
+        response = client.get(url, timeout=_TIMEOUT_SECONDS)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Liveness check failed for %s: %s", url, exc)
+        return None
+    if response.status_code == 404:
+        return False
+    if response.is_success:
+        return True
+    logger.warning("Liveness check for %s returned unexpected status %d", url, response.status_code)
+    return None
+
+
 def check_job_alive(job: Job, client: httpx.Client | None = None) -> bool | None:
     sources_by_name = {s["name"]: s for s in load_sources().get("sources", [])}
     source_cfg = sources_by_name.get(job.company)
@@ -90,6 +133,10 @@ def check_job_alive(job: Job, client: httpx.Client | None = None) -> bool | None
             return check_greenhouse_alive(client, board_token, job.external_id)
         if job.ats_type == ATSType.LEVER:
             return check_lever_alive(client, board_token, job.external_id)
+        if job.ats_type == ATSType.ASHBY:
+            return check_ashby_alive(client, board_token, job.external_id)
+        if job.ats_type == ATSType.SMARTRECRUITERS:
+            return check_smartrecruiters_alive(client, board_token, job.external_id)
         if job.ats_type == ATSType.WORKDAY:
             return check_workday_alive(client, board_token, job.url)
         logger.warning("No liveness check implemented for ATS type %s", job.ats_type)

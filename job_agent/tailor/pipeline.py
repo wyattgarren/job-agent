@@ -21,6 +21,8 @@ logger = logging.getLogger(__name__)
 _DEFAULT_MANUAL_APPLY_EXPLANATIONS = {
     ATSType.WORKDAY: "Workday requires an account",
     ATSType.USAJOBS: "USAJobs requires a login to apply",
+    ATSType.ASHBY: "no Ashby form prefill yet",
+    ATSType.SMARTRECRUITERS: "no SmartRecruiters form prefill yet",
 }
 
 

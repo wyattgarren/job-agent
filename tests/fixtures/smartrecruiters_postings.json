@@ -1,0 +1,31 @@
+{
+  "offset": 0,
+  "limit": 100,
+  "totalFound": 3,
+  "content": [
+    {
+      "id": "744000012345678",
+      "name": "IT Help Desk Technician",
+      "uuid": "0f1e2d3c-4b5a-4968-8778-695a4b3c2d1e",
+      "refNumber": "REF1234",
+      "company": {"identifier": "ExampleStaffing", "name": "Example Staffing"},
+      "releasedDate": "2026-12-02T14:00:00.000Z",
+      "location": {"city": "Atlanta", "region": "GA", "country": "us", "remote": false, "hybrid": false},
+      "typeOfEmployment": {"label": "Full-time"},
+      "experienceLevel": {"label": "Entry Level"},
+      "ref": "https://api.smartrecruiters.com/v1/companies/ExampleStaffing/postings/744000012345678"
+    },
+    {
+      "id": "744000087654321",
+      "name": "Desktop Support Analyst",
+      "location": {"city": "Boise", "region": "ID", "country": "us", "remote": true},
+      "ref": "https://api.smartrecruiters.com/v1/companies/ExampleStaffing/postings/744000087654321"
+    },
+    {
+      "id": "744000011112222",
+      "name": "Forklift Operator",
+      "location": {"city": "Macon", "region": "GA", "country": "us", "remote": false},
+      "ref": "https://api.smartrecruiters.com/v1/companies/ExampleStaffing/postings/744000011112222"
+    }
+  ]
+}
