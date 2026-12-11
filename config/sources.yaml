@@ -179,6 +179,97 @@ sources:
     manual_apply_reason: "Workday requires an account"
     keywords: *it_keywords
 
+  # Team Georgia Careers: the State of Georgia's own job board
+  # (careers.georgia.gov) is a front end for this Workday site, so the
+  # existing Workday fetcher reads it through Workday's public job-board
+  # API -- no login, no scraping. Applying needs a Workday account, so
+  # it's manual apply like every other Workday source.
+  - name: "State of Georgia (Team Georgia Careers)"
+    ats: workday
+    board_token: "https://georgia.wd5.myworkdayjobs.com/TGC"
+    apply_mode: manual
+    manual_apply_reason: "Workday requires an account"
+    keywords: *it_keywords
+
+  # Ashby boards (ats: ashby) use Ashby's public Job Postings API --
+  # board_token is the name in https://jobs.ashbyhq.com/<board_token>.
+  # Each was seen posting an entry-level IT support role (Georgia or
+  # US-remote) in Dec 2026 public listings. Manual apply until an Ashby
+  # form filler exists.
+  - name: "Openly"
+    ats: ashby
+    board_token: "openly"
+    apply_mode: manual
+    manual_apply_reason: "no Ashby form prefill yet"
+    keywords: *it_keywords
+
+  - name: "Onebrief"
+    ats: ashby
+    board_token: "onebrief"
+    apply_mode: manual
+    manual_apply_reason: "no Ashby form prefill yet"
+    keywords: *it_keywords
+
+  - name: "Expressable"
+    ats: ashby
+    board_token: "expressable"
+    apply_mode: manual
+    manual_apply_reason: "no Ashby form prefill yet"
+    keywords: *it_keywords
+
+  - name: "Pivotal Health"
+    ats: ashby
+    board_token: "pivotal-health"
+    apply_mode: manual
+    manual_apply_reason: "no Ashby form prefill yet"
+    keywords: *it_keywords
+
+  - name: "EliseAI"
+    ats: ashby
+    board_token: "EliseAI"
+    apply_mode: manual
+    manual_apply_reason: "no Ashby form prefill yet"
+    keywords: *it_keywords
+
+  - name: "Apex Technology"
+    ats: ashby
+    board_token: "apex-technology-inc"
+    apply_mode: manual
+    manual_apply_reason: "no Ashby form prefill yet"
+    keywords: *it_keywords
+
+  # SmartRecruiters boards (ats: smartrecruiters) use SmartRecruiters'
+  # public Posting API -- board_token is the company identifier in
+  # https://jobs.smartrecruiters.com/<board_token>. These are IT staffing
+  # firms seen posting Atlanta help desk / desktop support roles in Dec
+  # 2026. search_params narrows a very large board at the API itself;
+  # max_postings caps how many listings one run reads (default 1000).
+  - name: "Kelly"
+    ats: smartrecruiters
+    board_token: "KellyRecruiting"
+    apply_mode: manual
+    manual_apply_reason: "no SmartRecruiters form prefill yet"
+    # Kelly's board is national and large: list US postings only, and
+    # read up to 3000 of them (30 list calls) per run.
+    search_params: {country: "us"}
+    max_postings: 3000
+    keywords: *it_keywords
+
+  - name: "Artech"
+    ats: smartrecruiters
+    board_token: "ArtechInformationSystemLLC"
+    apply_mode: manual
+    manual_apply_reason: "no SmartRecruiters form prefill yet"
+    search_params: {country: "us"}
+    keywords: *it_keywords
+
+  - name: "Ask IT Consulting"
+    ats: smartrecruiters
+    board_token: "AskITConsulting"
+    apply_mode: manual
+    manual_apply_reason: "no SmartRecruiters form prefill yet"
+    keywords: *it_keywords
+
   - name: "USAJobs"
     ats: usajobs
     apply_mode: manual

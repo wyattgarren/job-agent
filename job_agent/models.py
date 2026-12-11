@@ -27,6 +27,7 @@ class ATSType(str, Enum):
     ASHBY = "ashby"
     WORKDAY = "workday"
     USAJOBS = "usajobs"
+    SMARTRECRUITERS = "smartrecruiters"
 
 
 class FitTier(str, Enum):

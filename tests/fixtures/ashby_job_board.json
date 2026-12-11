@@ -1,0 +1,74 @@
+{
+  "apiVersion": "1",
+  "jobs": [
+    {
+      "id": "4b1c6d2e-0a9f-4c55-9a1e-2f3b4c5d6e7f",
+      "title": "IT Support Specialist",
+      "location": "Atlanta, GA",
+      "secondaryLocations": [],
+      "department": "IT",
+      "team": "Workplace Technology",
+      "isListed": true,
+      "isRemote": false,
+      "workplaceType": "OnSite",
+      "descriptionHtml": "<p>Provide <b>help desk</b> support for 200 employees. Image laptops, manage Okta and Google Workspace accounts.</p>",
+      "descriptionPlain": "Provide help desk support for 200 employees. Image laptops, manage Okta and Google Workspace accounts.",
+      "publishedAt": "2026-12-01T15:00:00.000+00:00",
+      "employmentType": "FullTime",
+      "address": {"postalAddress": {"addressLocality": "Atlanta", "addressRegion": "Georgia", "addressCountry": "United States"}},
+      "jobUrl": "https://jobs.ashbyhq.com/examplecorp/4b1c6d2e-0a9f-4c55-9a1e-2f3b4c5d6e7f",
+      "applyUrl": "https://jobs.ashbyhq.com/examplecorp/4b1c6d2e-0a9f-4c55-9a1e-2f3b4c5d6e7f/application"
+    },
+    {
+      "title": "Help Desk Technician (Remote, US)",
+      "location": "Remote - US",
+      "secondaryLocations": [{"location": "Atlanta, GA", "address": {"addressLocality": "Atlanta", "addressRegion": "Georgia", "addressCountry": "United States"}}],
+      "department": "IT",
+      "team": "IT",
+      "isListed": true,
+      "isRemote": true,
+      "workplaceType": "Remote",
+      "descriptionHtml": "<p>Tier 1 support over Zendesk and Slack.</p>",
+      "descriptionPlain": "",
+      "publishedAt": "2026-12-03T15:00:00.000+00:00",
+      "employmentType": "FullTime",
+      "jobUrl": "https://jobs.ashbyhq.com/examplecorp/9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b",
+      "applyUrl": "https://jobs.ashbyhq.com/examplecorp/9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b/application"
+    },
+    {
+      "id": "11111111-2222-4333-8444-555555555555",
+      "title": "IT Support Associate (Hybrid)",
+      "location": "Atlanta, GA",
+      "secondaryLocations": [],
+      "isListed": true,
+      "isRemote": true,
+      "workplaceType": "Hybrid",
+      "descriptionHtml": "<p>Hybrid, three days in the Midtown office.</p>",
+      "descriptionPlain": "Hybrid, three days in the Midtown office.",
+      "jobUrl": "https://jobs.ashbyhq.com/examplecorp/11111111-2222-4333-8444-555555555555"
+    },
+    {
+      "id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+      "title": "Senior Platform Engineer",
+      "location": "San Francisco, CA",
+      "secondaryLocations": [],
+      "isListed": true,
+      "isRemote": false,
+      "workplaceType": "OnSite",
+      "descriptionHtml": "<p>Kubernetes.</p>",
+      "descriptionPlain": "Kubernetes.",
+      "jobUrl": "https://jobs.ashbyhq.com/examplecorp/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+    },
+    {
+      "id": "ffffffff-0000-4111-8222-333333333333",
+      "title": "IT Support Specialist (Internal Referral Only)",
+      "location": "Atlanta, GA",
+      "secondaryLocations": [],
+      "isListed": false,
+      "isRemote": false,
+      "workplaceType": "OnSite",
+      "descriptionPlain": "Unlisted.",
+      "jobUrl": "https://jobs.ashbyhq.com/examplecorp/ffffffff-0000-4111-8222-333333333333"
+    }
+  ]
+}

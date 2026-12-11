@@ -1,0 +1,15 @@
+{
+  "id": "744000012345678",
+  "name": "IT Help Desk Technician",
+  "location": {"city": "Atlanta", "region": "GA", "country": "us", "remote": false},
+  "postingUrl": "https://jobs.smartrecruiters.com/ExampleStaffing/744000012345678-it-help-desk-technician",
+  "applyUrl": "https://jobs.smartrecruiters.com/ExampleStaffing/744000012345678-it-help-desk-technician?oga=true",
+  "jobAd": {
+    "sections": {
+      "companyDescription": {"title": "Company Description", "text": "<p>We place IT talent across Georgia.</p>"},
+      "jobDescription": {"title": "Job Description", "text": "<p>Answer <b>help desk</b> tickets, reset passwords in Active Directory.</p>"},
+      "qualifications": {"title": "Qualifications", "text": "<ul><li>CompTIA A+ preferred</li></ul>"},
+      "additionalInformation": {"title": "Additional Information", "text": "<p>Monday to Friday.</p>"}
+    }
+  }
+}

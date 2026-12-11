@@ -9,10 +9,12 @@ import httpx
 from sqlmodel import Session, select
 
 from job_agent.config import Settings, load_sources
+from job_agent.discover.ashby import AshbyFetcher
 from job_agent.discover.base import RawJob
 from job_agent.discover.filters import filter_jobs
 from job_agent.discover.greenhouse import GreenhouseFetcher
 from job_agent.discover.lever import LeverFetcher
+from job_agent.discover.smartrecruiters import SmartRecruitersFetcher
 from job_agent.discover.usajobs import UsaJobsFetcher
 from job_agent.discover.workday import WorkdayFetcher, _parse_workday_base_url, workday_path_suffix
 from job_agent.models import ApplyMode, ATSType, Job, JobState, StateTransition
@@ -23,6 +25,8 @@ logger = logging.getLogger(__name__)
 FETCHERS = {
     ATSType.GREENHOUSE: GreenhouseFetcher,
     ATSType.LEVER: LeverFetcher,
+    ATSType.ASHBY: AshbyFetcher,
+    ATSType.SMARTRECRUITERS: SmartRecruitersFetcher,
     ATSType.WORKDAY: WorkdayFetcher,
     ATSType.USAJOBS: UsaJobsFetcher,
 }
