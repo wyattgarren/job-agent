@@ -18,9 +18,8 @@ is left out. So is anything that isn't a technology skill, cert or kind
 of tech experience (a driver's license, a clearance, a degree, soft
 skills...): see is_technical() and the alias file's tech_terms/non_tech
 lists. Those are counted in GapReport.left_out so nothing vanishes
-silently. That tech-only filter is for the IT track: sales-track jobs
-keep every requirement, since "B2B sales experience" or "cold calling"
-is exactly the gap worth seeing there.
+silently. The report covers IT-track jobs only: Wyatt doesn't want
+skill gaps for sales jobs, so those are never counted.
 """
 
 from __future__ import annotations
@@ -303,12 +302,9 @@ class GapReport:
         return [r for r in self.rows if r.kind == kind]
 
 
-def out_of_reach_jobs(
-    session: Session, days: int | None = None, track: JobTrack | None = None
-) -> list[Job]:
-    query = select(Job).where(Job.state == JobState.REJECTED)
-    if track is not None:
-        query = query.where(Job.track == track)
+def out_of_reach_jobs(session: Session, days: int | None = None) -> list[Job]:
+    # IT track only -- sales jobs are deliberately left out of the report.
+    query = select(Job).where(Job.state == JobState.REJECTED, Job.track == JobTrack.IT)
     if days is not None:
         cutoff = datetime.now(UTC) - timedelta(days=days)
         query = query.where(Job.discovered_at >= cutoff)
@@ -321,12 +317,10 @@ def build_gap_report(
     master_resume: dict,
     aliases: Aliases | None = None,
     days: int | None = None,
-    track: JobTrack | None = None,
 ) -> GapReport:
-    """track=None covers both tracks."""
     aliases = aliases or load_aliases()
     held = held_qualifications(master_resume, aliases)
-    jobs = out_of_reach_jobs(session, days, track)
+    jobs = out_of_reach_jobs(session, days)
 
     job_ids = [j.id for j in jobs]
     details = (
@@ -348,8 +342,7 @@ def build_gap_report(
         for req in requirements_for_job(job, details.get(job.id), aliases):
             if req.kind != YEARS and is_ignored(req.raw, aliases):
                 continue
-            tech_only = job.track != JobTrack.SALES
-            if req.kind != YEARS and tech_only and not is_technical(req.raw, req.kind, aliases):
+            if req.kind != YEARS and not is_technical(req.raw, req.kind, aliases):
                 left_out_in_job.add(req.raw.strip().strip("."))
                 continue
             name = req.raw if req.kind == YEARS else canonicalize(req.raw, req.kind, aliases)

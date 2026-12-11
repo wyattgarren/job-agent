@@ -23,8 +23,10 @@ WINDOW_CHOICES = [(None, "All time"), (90, "Last 90 days"), (30, "Last 30 days")
 def skill_gaps(
     request: Request, days: int | None = None, session: Session = Depends(session_dependency)
 ):
+    # IT support jobs only. Under the Sales toggle the page says so
+    # instead of showing a report (see gaps.html.jinja).
     track = current_track(request)
-    report = build_gap_report(session, load_master_resume(), days=days, track=track)
+    report = build_gap_report(session, load_master_resume(), days=days)
     sections = [
         {"kind": CERT, "title": "Certifications", "rows": report.by_kind(CERT)},
         {"kind": SKILL, "title": "Skills & experience", "rows": report.by_kind(SKILL)},

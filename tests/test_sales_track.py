@@ -340,15 +340,14 @@ def _rejected_with_skill(session, track, skill, n):
     session.commit()
 
 
-def test_gaps_keep_non_tech_requirements_for_sales_only(session):
-    _rejected_with_skill(session, JobTrack.SALES, "B2B sales experience", 1)
-    _rejected_with_skill(session, JobTrack.IT, "B2B sales experience", 2)
+def test_gaps_report_never_counts_sales_jobs(session):
+    _rejected_with_skill(session, JobTrack.SALES, "Salesforce", 1)
+    _rejected_with_skill(session, JobTrack.IT, "Active Directory", 2)
 
-    sales = build_gap_report(session, {}, track=JobTrack.SALES)
-    it = build_gap_report(session, {}, track=JobTrack.IT)
+    report = build_gap_report(session, {})
 
-    assert [r.name for r in sales.rows] == ["B2B sales"]
-    assert it.rows == [] and it.total_jobs == 1
+    assert report.total_jobs == 1
+    assert [r.name for r in report.rows] == ["Active Directory"]
 
 
 # --- DB migration ------------------------------------------------------------
@@ -471,7 +470,13 @@ def test_applications_filter_by_track(client):
     assert "SalesCo" in test_client.get("/applications").text
 
 
-def test_gaps_page_explains_the_sales_view(client):
+def test_gaps_page_is_it_only_and_hidden_under_sales(client):
     test_client, _db = client
     test_client.cookies.set("track", "sales")
-    assert "Sales jobs keep every requirement" in test_client.get("/gaps").text
+    html = test_client.get("/gaps").text
+    assert "Skill gaps cover IT support jobs only." in html
+    assert 'href="/gaps"' not in html  # nav link hidden under Sales
+    test_client.cookies.set("track", "all")
+    html = test_client.get("/gaps").text
+    assert "sales jobs are never counted" in html
+    assert 'href="/gaps"' in html
