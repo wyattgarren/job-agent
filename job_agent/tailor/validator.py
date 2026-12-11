@@ -100,7 +100,16 @@ def _master_skill_set(master: dict) -> set[str]:
 
 
 def _master_word_set(master_text: str) -> set[str]:
-    return {normalize(w) for w in _WORD_RE.findall(master_text)}
+    """Every word in the master corpus. A slash/hyphen compound like
+    "AI-assisted" or "Python/FastAPI" also contributes its parts ("ai",
+    "fastapi"), since each part genuinely appears in the resume."""
+    words: set[str] = set()
+    for raw in _WORD_RE.findall(master_text):
+        w = normalize(raw).rstrip(".")
+        words.add(normalize(raw))
+        words.add(w)
+        words |= {p for p in re.split(r"[/\-]", w) if p}
+    return words
 
 
 def _org_name_fields(master: dict) -> list[str]:
@@ -136,6 +145,43 @@ def check_numbers(text: str, field_name: str, master_numbers: set[str]) -> list[
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+")
 
 
+def _inflection_variants(word: str) -> set[str]:
+    """Singular/plural forms of `word`, so "Certificates" matches a real
+    "Certificate" (and vice versa). Only regular English plurals -- no
+    stemming -- so a genuinely different word can't sneak through."""
+    variants = {word}
+    if word.endswith("ies") and len(word) > 4:
+        variants.add(word[:-3] + "y")
+    if word.endswith("es") and len(word) > 3:
+        variants.add(word[:-2])
+    if word.endswith("s") and not word.endswith("ss") and len(word) > 2:
+        variants.add(word[:-1])
+    variants.add(word + "s")
+    variants.add(word + "es")
+    if word.endswith("y"):
+        variants.add(word[:-1] + "ies")
+    return variants
+
+
+def _is_known_word(normalized: str, master_words: set[str], master_skills: set[str]) -> bool:
+    return any(v in master_words or v in master_skills for v in _inflection_variants(normalized))
+
+
+def _is_known_compound(term: str, master_words: set[str], master_skills: set[str]) -> bool:
+    """A slash- or hyphen-joined compound ("Python/JavaScript", "AI-generated")
+    is one token to _CAP_TERM_RE, but the master corpus lists the words
+    separately. Every capitalized part must independently be a real fact;
+    lowercase parts are ordinary English, which this check never examines
+    anywhere else either."""
+    parts = [p for p in re.split(r"[/\-]", term) if p]
+    if len(parts) < 2:
+        return False
+    capitalized = [p for p in parts if p[0].isupper()]
+    if not capitalized:
+        return False
+    return all(_is_known_word(normalize(p), master_words, master_skills) for p in capitalized)
+
+
 def check_capitalized_terms(
     text: str, field_name: str, master_words: set[str], master_skills: set[str]
 ) -> list[FlagItem]:
@@ -154,17 +200,10 @@ def check_capitalized_terms(
                 # sentence-initial capitalization is just English grammar,
                 # not evidence of a proper noun -- skip it.
                 continue
-            if normalized_term in master_words or normalized_term in master_skills:
+            if _is_known_word(normalized_term, master_words, master_skills):
                 continue
-            if "/" in normalized_term:
-                # A slash-joined compound like "Python/JavaScript" is one
-                # token to this regex, but the master corpus lists each
-                # word separately (space-joined, not slash-joined) -- if
-                # every individual part is independently a real fact,
-                # restating them together isn't fabricating anything new.
-                parts = [p for p in normalized_term.split("/") if p]
-                if parts and all(p in master_words or p in master_skills for p in parts):
-                    continue
+            if _is_known_compound(term, master_words, master_skills):
+                continue
             flags.append(FlagItem(category="capitalized_term", token=term, field=field_name))
     return flags
 
@@ -198,13 +237,134 @@ def check_experience_identity(
     return flags
 
 
+_ACRONYM_SKIP_WORDS = {"and", "of", "the", "for", "&", "at", "in", "on"}
+
+
 def _extra_allowed_word_set(extra_allowed_terms: list[str] | None) -> set[str]:
+    """Words of the job title/company, plus the company's initialism
+    (e.g. "NOAA" for "National Oceanic and Atmospheric Administration")."""
     if not extra_allowed_terms:
         return set()
     words: set[str] = set()
     for term in extra_allowed_terms:
-        words |= {normalize(w) for w in _WORD_RE.findall(term or "")}
+        term_words = [normalize(w) for w in _WORD_RE.findall(term or "")]
+        words |= set(term_words)
+        initials = "".join(w[0] for w in term_words if w not in _ACRONYM_SKIP_WORDS)
+        if len(initials) >= 3:
+            words.add(initials)
     return words
+
+
+def _strip_allowed_phrases(text: str, extra_allowed_terms: list[str] | None) -> str:
+    """Blank out exact (case-insensitive) occurrences of the job title and
+    company name before checking. Quoting the posting's own title verbatim
+    ("Customer Services Rep 1 ...") isn't a claim about the candidate, but
+    its digits would otherwise trip check_numbers. Only the exact phrase is
+    removed, so the same number used anywhere else is still checked."""
+    for term in sorted(extra_allowed_terms or [], key=len, reverse=True):
+        term = (term or "").strip()
+        if len(term) < 3:
+            continue
+        text = re.sub(re.escape(term), " ", text, flags=re.IGNORECASE)
+    return text
+
+
+_CLAIM_WORD_RE = re.compile(
+    r"(?i)(?<![A-Za-z])(certified|certifications?|licensed|licensure|accredited|accreditations?)(?![A-Za-z])"
+)
+_POSSESSIVES = {"my", "our", "your", "his", "her", "their"}
+_CLAIM_NAME_TOKEN_RE = re.compile(r"[A-Za-z0-9+#.:/&]+$")
+# Honest in-progress wording: "pursuing CompTIA Network+ certification".
+_IN_PROGRESS_RE = re.compile(r"(?i)\b(pursuing|toward|towards|preparing for|studying for|working on)\b")
+
+
+def _earned_cert_suffixes(master: dict) -> set[str]:
+    """Every trailing word sequence of an earned certification's name, so
+    "A+ certified" and "CompTIA A+ certified" both match an earned
+    "CompTIA A+", while "CompTIA-certified" (no specific cert) doesn't."""
+    suffixes: set[str] = set()
+    for cert in master.get("certifications", []) or []:
+        if (cert.get("status") or "").strip().lower() != "earned":
+            continue
+        words = normalize(cert.get("name") or "").replace(":", " ").split()
+        for i in range(len(words)):
+            suffixes.add(" ".join(words[i:]))
+    return suffixes
+
+
+_CLAUSE_SPLIT_RE = re.compile(r"[.;:!?,()\n]+(?:\s|$)|\n|[;()]")
+_CLAIM_WINDOW = 4
+
+
+def check_certification_claims(text: str, field_name: str, master: dict) -> list[FlagItem]:
+    """Hard rule: a certification/license claim must name an earned cert.
+
+    Clause-wide, so word order doesn't matter ("AWS-certified", "AWS
+    certified", "certified in AWS", "Certified AWS practitioner"): for every
+    claim word (certified / certification / licensed / accredited ...), each
+    run of name-like words (capitalized, digits or "+") within
+    _CLAIM_WINDOW words of it in the same clause must name a cert the master
+    resume marks `earned`. Real employer/institution names are exempt
+    ("certified ... at Acme Corp"). A claim word with no name near it ("my
+    certification coursework") isn't a credential claim, and honest
+    in-progress wording ("pursuing ...", "studying for ...") is allowed."""
+    earned = _earned_cert_suffixes(master)
+    earned_full = {
+        " ".join(normalize(c.get("name") or "").replace(":", " ").split())
+        for c in master.get("certifications", []) or []
+        if (c.get("status") or "").strip().lower() == "earned"
+    }
+    earned_full.discard("")
+    org_words = _master_org_abbrev_words(master)
+
+    def is_name_word(w: str) -> bool:
+        return bool(
+            w
+            and _CLAIM_NAME_TOKEN_RE.match(w)
+            and (w[0].isupper() or any(ch.isdigit() or ch == "+" for ch in w))
+            and not _CLAIM_WORD_RE.fullmatch(w)
+            and normalize(w) not in _COMMON_CAPITALIZED_WORDS
+            and normalize(w) not in _POSSESSIVES
+        )
+
+    def is_earned(run: list[str]) -> bool:
+        name = " ".join(normalize(" ".join(run).replace("-", " ").replace(":", " ")).split())
+        return name in earned or any(name.endswith(" " + full) for full in earned_full)
+
+    def is_org(run: list[str]) -> bool:
+        return all(normalize(w).rstrip(".") in org_words for w in run)
+
+    flags: list[FlagItem] = []
+    for clause in _CLAUSE_SPLIT_RE.split(text):
+        # Hyphens join a name to its claim word ("AWS-certified"); split them.
+        words = [w.strip("\"'") for w in re.split(r"[\s\-]+", clause) if w.strip("\"'")]
+        for i, w in enumerate(words):
+            if not _CLAIM_WORD_RE.fullmatch(w):
+                continue
+            if _IN_PROGRESS_RE.search(" ".join(words[max(0, i - _CLAIM_WINDOW) : i])):
+                continue
+            lo, hi = max(0, i - _CLAIM_WINDOW), min(len(words), i + _CLAIM_WINDOW + 1)
+            runs: list[list[str]] = []
+            current: list[str] = []
+            for j in range(lo, hi):
+                if j != i and is_name_word(words[j]):
+                    current.append(words[j])
+                    continue
+                if current:
+                    runs.append(current)
+                current = []
+            if current:
+                runs.append(current)
+            bad = [r for r in runs if not is_earned(r) and not is_org(r)]
+            if bad:
+                flags.append(
+                    FlagItem(
+                        category="certification_claim",
+                        token=" ".join(words[lo:hi]),
+                        field=field_name,
+                    )
+                )
+    return flags
 
 
 def check_not_json_object(text: str, field_name: str) -> list[FlagItem]:
@@ -239,9 +399,11 @@ def validate_free_text(
     )
     master_skills = _master_skill_set(master)
 
+    text = _strip_allowed_phrases(text, extra_allowed_terms)
     flags = (
         check_numbers(text, field_name, master_numbers)
         + check_capitalized_terms(text, field_name, master_words, master_skills)
+        + check_certification_claims(text, field_name, master)
         + check_not_json_object(text, field_name)
     )
     return ValidationReport(passed=len(flags) == 0, flags=flags)
@@ -267,13 +429,20 @@ def validate_tailored_content(
     }
     for exp in tailored.get("experience", []) or []:
         key = f"experience_bullets:{exp.get('company')}"
-        free_text_fields[key] = " ".join(exp.get("bullets", []) or [])
+        # Newline-joined so each bullet's leading verb counts as
+        # sentence-initial, same as it does in the master resume.
+        free_text_fields[key] = "\n".join(exp.get("bullets", []) or [])
 
     for field_name, text in free_text_fields.items():
         if not text:
             continue
+        if field_name == "cover_letter":
+            # Naming the target role/employer belongs in the cover letter,
+            # not in the summary or a bullet about past work.
+            text = _strip_allowed_phrases(text, extra_allowed_terms)
         flags += check_numbers(text, field_name, master_numbers)
         flags += check_capitalized_terms(text, field_name, master_words, master_skills)
+        flags += check_certification_claims(text, field_name, master)
 
     flags += check_skills_subset(tailored.get("skills", []) or [], master_skills)
     flags += check_experience_identity(

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from dataclasses import dataclass
 
 from job_agent.llm.base import LLMClient, LLMError
@@ -81,7 +82,12 @@ def build_tailor_prompt(master_resume: dict, job_title: str, job_company: str, j
         "When you refer to the role you're applying for by name (e.g. in the "
         "cover letter), use the exact JOB TITLE string given below -- not a "
         "paraphrase or a different title the job description's own body "
-        "text might use for the same role.\n\n"
+        "text might use for the same role. Likewise, refer to the employer "
+        "only by the exact COMPANY string (or its initials); do not name "
+        "its divisions, offices, programs, products, or tools from the job "
+        "description, because every capitalized name you write must come "
+        "from the master resume, the JOB TITLE, or the COMPANY. Do not "
+        "copy numbers from the job description either.\n\n"
         f"MASTER RESUME (JSON):\n{json.dumps(master_resume)}\n\n"
         f"JOB TITLE: {job_title}\n"
         f"COMPANY: {job_company}\n\n"
@@ -89,21 +95,59 @@ def build_tailor_prompt(master_resume: dict, job_title: str, job_company: str, j
     )
 
 
-def _correction_prompt(original_prompt: str, report: ValidationReport) -> str:
-    offending = ", ".join(f"{f.token!r} ({f.category} in {f.field})" for f in report.flags)
-    return (
+_FLAG_HINTS = {
+    "number": "a number that isn't in the master resume (don't copy numbers from the job description)",
+    "capitalized_term": "a name/term that isn't in the master resume, JOB TITLE, or COMPANY",
+    "skill": "a skills-list entry that isn't spelled exactly like one of the master resume's skills",
+    "experience_identity": "a company/title pair that doesn't exactly match a master resume experience entry",
+    "certification_claim": "claims a certification/license the master resume doesn't mark as earned",
+    "malformed_json": "an answer wrapped in JSON instead of plain text",
+}
+
+
+def _correction_prompt(original_prompt: str, report: ValidationReport, previous: dict | None = None) -> str:
+    """Retry prompt: the validator's specific findings, plus the previous
+    answer so the model makes a targeted edit instead of regenerating from
+    scratch (a fresh draft tends to trade one flagged term for another)."""
+    lines = [
+        f"- {f.token!r} in {f.field}: {_FLAG_HINTS.get(f.category, f.category)}"
+        for f in report.flags
+    ]
+    prompt = (
         original_prompt
-        + "\n\nYour previous answer introduced content not found in the "
-        f"master resume: {offending}. Remove or replace every one of those "
-        "with only content that is actually in the master resume, and "
-        "respond again with the same JSON shape."
+        + "\n\nAn automated no-fabrication check rejected your previous answer "
+        "for these items:\n" + "\n".join(lines) + "\n"
     )
+    if previous is not None:
+        prompt += f"\nYOUR PREVIOUS ANSWER (JSON):\n{json.dumps(previous)}\n"
+    prompt += (
+        "\nReturn the same JSON with ONLY those items fixed: delete each one, or "
+        "replace it with wording that is actually in the master resume (for a "
+        "skills entry, use the master resume's exact spelling). Keep everything "
+        "else unchanged and don't introduce any new names or numbers."
+    )
+    return prompt
+
+
+_REQ_ID_SUFFIX_RE = re.compile(
+    r"\s*[\(\[](?:job|req(?:uisition)?|id|posting)?\s*(?:#|no\.?|number)?\s*[:#]?\s*[A-Za-z]{0,4}-?\d{3,}[\)\]]\s*$",
+    re.IGNORECASE,
+)
+
+
+def clean_job_title(job_title: str) -> str:
+    """Drop a trailing requisition id like "(Job 1552)" or "[R12345]" --
+    it's ATS bookkeeping, not part of the role name, and asking the model
+    to repeat it verbatim mostly makes it paraphrase the title instead."""
+    return _REQ_ID_SUFFIX_RE.sub("", job_title or "").strip() or job_title
 
 
 def tailor_with_retry(
     llm: LLMClient, master_resume: dict, job_title: str, job_company: str, job_description: str
 ) -> TailorResult:
-    prompt = build_tailor_prompt(master_resume, job_title, job_company, job_description)
+    display_title = clean_job_title(job_title)
+    prompt = build_tailor_prompt(master_resume, display_title, job_company, job_description)
+    allowed_terms = [job_title, display_title, job_company]
     content: dict | None = None
     report: ValidationReport | None = None
 
@@ -121,14 +165,12 @@ def tailor_with_retry(
             logger.error("Tailoring attempt %d returned no structured output", attempt)
             return TailorResult(content=None, report=None, attempts=attempt)
 
-        report = validate_tailored_content(
-            content, master_resume, extra_allowed_terms=[job_title, job_company]
-        )
+        report = validate_tailored_content(content, master_resume, extra_allowed_terms=allowed_terms)
         if report.passed:
             return TailorResult(content=content, report=report, attempts=attempt)
 
         logger.warning("Tailoring attempt %d failed validation: %s", attempt, report.flags)
-        prompt = _correction_prompt(prompt, report)
+        prompt = _correction_prompt(prompt, report, previous=content)
 
     return TailorResult(content=content, report=report, attempts=2)
 
@@ -187,6 +229,6 @@ def draft_screening_answer(llm: LLMClient, master_resume: dict, question: str) -
             return TailorResult(content=content, report=report, attempts=attempt)
 
         logger.warning("Screening-answer attempt %d failed validation: %s", attempt, report.flags)
-        prompt = _correction_prompt(prompt, report)
+        prompt = _correction_prompt(prompt, report, previous=content)
 
     return TailorResult(content=content, report=report, attempts=2)
