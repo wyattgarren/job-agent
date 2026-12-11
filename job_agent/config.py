@@ -141,9 +141,9 @@ class GhostFilterSettings(BaseModel):
         "send you a check",
         "cashier's check",
     ]
-    # A posting whose contact email is a personal webmail address
-    # (gmail, yahoo, ...) is dropped.
-    reject_freemail_contact: bool = True
+    # A personal webmail contact (gmail, yahoo, ...) gets a CHECK POSTING
+    # badge; set true to drop those postings outright instead.
+    reject_freemail_contact: bool = False
     # These only add a warning badge on the dashboard.
     warning_phrases: list[str] = [
         "telegram",

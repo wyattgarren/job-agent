@@ -155,20 +155,22 @@ _PAY_RE = re.compile(
 def check_red_flags(job: RawJob, settings: GhostFilterSettings) -> RedFlagResult:
     """Hard flags drop the posting; soft flags keep it but show a warning
     badge on the dashboard. Hard flags are things a real employer never
-    asks for (pay for your own equipment, interview over Telegram, a
-    personal Gmail as the contact). Soft flags are common on stale or
+    asks for (pay for your own equipment, interview over Telegram). A
+    personal Gmail-style contact is soft by default, since some small
+    employers really do use one. Soft flags are common on stale or
     low-effort staffing posts but also on some real ones."""
     text_lower = f"{job.title}\n{job.description_raw}".lower()
 
     hard_hits = _phrase_hits(text_lower, settings.scam_phrases)
     if hard_hits:
         return RedFlagResult(hard=f"scam phrase: {hard_hits[0]!r}", soft=[])
-    if settings.reject_freemail_contact:
-        m = _FREEMAIL_RE.search(job.description_raw or "")
-        if m:
-            return RedFlagResult(hard=f"personal email contact ({m.group(1)})", soft=[])
+    freemail = _FREEMAIL_RE.search(job.description_raw or "")
+    if freemail and settings.reject_freemail_contact:
+        return RedFlagResult(hard=f"personal email contact ({freemail.group(1)})", soft=[])
 
     soft: list[str] = [f"phrase: {p}" for p in _phrase_hits(text_lower, settings.warning_phrases)]
+    if freemail:
+        soft.append(f"personal email contact ({freemail.group(1)})")
     if _OBFUSCATED_EMAIL_RE.search(job.description_raw or ""):
         soft.append("obfuscated recruiter email")
     description = (job.description_raw or "").strip()

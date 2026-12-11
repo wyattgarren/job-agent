@@ -146,8 +146,9 @@ filters:
     # Keep only the newest of a company's postings with the same title
     # and description.
     collapse_reposts: true
-    # Drop postings whose contact is a personal Gmail/Yahoo/etc. address.
-    reject_freemail_contact: true
+    # A personal Gmail/Yahoo/etc. contact gets a CHECK POSTING badge; set
+    # true to drop those postings outright instead.
+    reject_freemail_contact: false
   location:
     accept_remote_us: true
     accept_bare_georgia: true

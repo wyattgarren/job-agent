@@ -139,10 +139,13 @@ def test_scam_phrase_is_a_hard_drop():
     assert result.hard == "scam phrase: 'interview via telegram'"
 
 
-def test_freemail_contact_is_a_hard_drop_unless_disabled():
+def test_freemail_contact_warns_by_default_and_drops_when_configured():
     job = _job(description=LONG_DESCRIPTION + " Send resumes to hiring.acme@gmail.com")
-    assert check_red_flags(job, GhostFilterSettings()).hard == "personal email contact (gmail)"
-    assert check_red_flags(job, GhostFilterSettings(reject_freemail_contact=False)).hard is None
+    default = check_red_flags(job, GhostFilterSettings())
+    assert default.hard is None
+    assert default.soft == ["personal email contact (gmail)", "no pay listed"]
+    strict = check_red_flags(job, GhostFilterSettings(reject_freemail_contact=True))
+    assert strict.hard == "personal email contact (gmail)"
 
 
 def test_bare_whatsapp_mention_only_warns():
@@ -223,20 +226,63 @@ def test_pipeline_skips_a_stale_board_and_reports_it(session, monkeypatch):
     assert len(stale) == 1 and stale[0].startswith("Acme looks abandoned")
 
 
-def test_pipeline_expires_an_existing_job_that_aged_out(session, monkeypatch):
+@pytest.mark.parametrize(
+    "state, expired",
+    [
+        (JobState.DISCOVERED, True),
+        (JobState.SCORED, True),
+        # Already has a tailored resume / prefilled form / your input:
+        # kept until the posting is actually delisted.
+        (JobState.TAILORED, False),
+        (JobState.PENDING_APPROVAL, False),
+        (JobState.APPROVED, False),
+        (JobState.NEEDS_HUMAN, False),
+    ],
+)
+def test_pipeline_age_expiry_only_touches_untailored_jobs(session, monkeypatch, state, expired):
     raw = _job("1", posted_at=_fresh(90))
     session.add(Job(external_id="1", ats_type=ATSType.GREENHOUSE, company="Acme", title=raw.title,
-                    url=raw.url, state=JobState.PENDING_APPROVAL))
-    session.add(Job(external_id="2", ats_type=ATSType.GREENHOUSE, company="Acme", title="Desktop",
-                    url="https://boards.greenhouse.io/acme/jobs/2", state=JobState.APPROVED))
+                    url=raw.url, state=state))
     session.commit()
     # One fresh posting keeps the board itself from counting as stale.
-    raw2 = _job("2", title="Desktop", posted_at=_fresh(90))
-    _run(session, monkeypatch, [raw, raw2, _job("3", title="Desktop Support", posted_at=_fresh(1))])
+    _run(session, monkeypatch, [raw, _job("3", title="Desktop Support", posted_at=_fresh(1))])
 
-    stored = {j.external_id: j for j in session.exec(select(Job)).all()}
-    assert stored["1"].state == JobState.EXPIRED
-    assert stored["2"].state == JobState.APPROVED  # you approved it: left alone
+    stored = session.exec(select(Job).where(Job.external_id == "1")).one()
+    assert (stored.state == JobState.EXPIRED) is expired
+    if not expired:
+        assert stored.state == state
+
+
+def test_pipeline_relisting_after_expiry_is_not_a_repost(session, monkeypatch):
+    old = _job("old")
+    session.add(Job(external_id="old", ats_type=ATSType.GREENHOUSE, company="Acme", title=old.title,
+                    url="https://boards.greenhouse.io/acme/jobs/gone", description_raw=old.description_raw,
+                    state=JobState.EXPIRED))
+    session.add(Job(external_id="live", ats_type=ATSType.GREENHOUSE, company="Acme", title="Desktop Support",
+                    url="https://boards.greenhouse.io/acme/jobs/live", description_raw=old.description_raw,
+                    state=JobState.SCORED))
+    session.commit()
+    discovered = _run(session, monkeypatch, [
+        _job("relist", posted_at=_fresh(1)),
+        _job("dupe", title="Desktop Support", posted_at=_fresh(1)),
+        _job("live", title="Desktop Support", posted_at=_fresh(1)),
+    ])
+    # "relist" matches only an EXPIRED job, so it's new; "dupe" repeats a
+    # live one. ("live" is the same URL, deduped before the ghost check.)
+    assert [j.external_id for j in discovered] == ["relist"]
+
+
+def test_pipeline_repost_check_covers_every_company_in_the_batch(session, monkeypatch):
+    # USAJobs-style batch: one fetch, many agencies as `company`.
+    session.add(Job(external_id="x", ats_type=ATSType.GREENHOUSE, company="Agency B", title="Help Desk Technician",
+                    url="https://boards.greenhouse.io/b/jobs/x", description_raw=LONG_DESCRIPTION,
+                    state=JobState.SCORED))
+    session.commit()
+    discovered = _run(session, monkeypatch, [
+        _job("a1", company="Agency A", posted_at=_fresh(1)),
+        _job("b1", company="Agency B", posted_at=_fresh(1)),
+    ])
+    assert [j.external_id for j in discovered] == ["a1"]
 
 
 def test_pipeline_ghost_filter_can_be_turned_off(session, monkeypatch):

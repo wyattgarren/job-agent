@@ -54,14 +54,12 @@ _EXPIRABLE_STATES = {
     JobState.FAILED,
 }
 
-# Aging out only clears jobs you haven't acted on yet. Something you
-# approved, or that is waiting on you, stays until the posting is
-# actually delisted.
+# Aging out only clears jobs nothing has been built for yet. A TAILORED
+# or later job already has a tailored resume or a prefilled form, so it
+# stays until the posting is actually delisted.
 _AGE_EXPIRABLE_STATES = {
     JobState.DISCOVERED,
     JobState.SCORED,
-    JobState.TAILORED,
-    JobState.PENDING_APPROVAL,
 }
 
 _BASE_BACKOFF_SECONDS = 60
@@ -276,8 +274,17 @@ def retire_source(session: Session, settings: Settings, company: str) -> int:
     return len(jobs)
 
 
-def _existing_repost_keys(session: Session, company: str) -> set[str]:
-    rows = session.exec(select(Job.company, Job.title, Job.description_raw).where(Job.company == company)).all()
+def _existing_repost_keys(session: Session, companies: set[str]) -> set[str]:
+    """Repost keys of jobs already stored for these companies. Expired
+    jobs don't count: a company relisting the same text after taking a
+    posting down is a real new opening, not a repost."""
+    if not companies:
+        return set()
+    rows = session.exec(
+        select(Job.company, Job.title, Job.description_raw).where(
+            Job.company.in_(list(companies)), Job.state != JobState.EXPIRED
+        )
+    ).all()
     return {repost_key(c, t, d) for c, t, d in rows if (d or "").strip()}
 
 
@@ -319,7 +326,9 @@ def _apply_ghost_checks(
         kept.append(job)
     reposts = 0
     if cfg.collapse_reposts and kept:
-        kept, reposts = collapse_reposts(kept, _existing_repost_keys(session, kept[0].company))
+        # Every company in the batch: a USAJobs fetch spans many agencies.
+        companies = {j.company for j in kept}
+        kept, reposts = collapse_reposts(kept, _existing_repost_keys(session, companies))
     if too_old or scam or reposts:
         logger.info(
             "%s: ghost filter dropped %d too old, %d scam-flagged, %d reposts",
