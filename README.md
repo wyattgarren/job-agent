@@ -117,7 +117,9 @@ Every job rejected as out of reach (a hard blocker, or a score below `stretch_th
 something about what employers want. The dashboard's **Skill gaps** page (`/gaps`) and
 `python -m job_agent gaps [--days 30] [--limit 15]` rank the certifications, skills, and years of
 experience those jobs asked for that your master resume doesn't show, with how many jobs named
-each one and links to them.
+each one and links to them. Only technology requirements are ranked: non-technology ones
+(licenses, clearances, degrees, soft skills and the like) are left out and listed under "Left out"
+instead, and adding a word to `tech_terms` in `config/skill_aliases.yaml` brings one back.
 
 It costs nothing extra to run. The scoring call already extracts required certifications,
 required years, and (as part of the same call) the required skills your resume is missing; that
@@ -169,7 +171,7 @@ is a new result. The **Runs** page lists the full history.
 pytest
 ```
 
-515 tests, no live network/LLM calls in the suite, and no real external browser calls (automated
+519 tests, no live network/LLM calls in the suite, and no real external browser calls (automated
 fixtures navigate to local files only) — external interactions (the Greenhouse,
 Lever, Workday, and USAJobs APIs, the `claude` CLI, a real application form) were verified by hand during
 development and are then exercised in tests against saved fixtures or mocks. The Ashby and SmartRecruiters

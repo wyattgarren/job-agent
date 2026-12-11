@@ -85,3 +85,13 @@ def test_gaps_page_days_filter_and_nav_link(client):
     assert response.status_code == 200
     assert "<strong>Last 30 days</strong>" in response.text
     assert 'href="/gaps"' in response.text  # nav + "All time" link
+
+
+def test_gaps_page_lists_non_tech_requirements_separately(client):
+    test_client, db_path = client
+    _seed_rejected(db_path, 1, ["CCNA", "CDL Class A"])
+    html = test_client.get("/gaps").text
+    ranked, left_out = html.split('id="left-out"')
+    assert "Cisco CCNA" in ranked and "CDL Class A" not in ranked
+    assert "Left out as not technology-related (1)" in left_out
+    assert "CDL Class A" in left_out
