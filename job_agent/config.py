@@ -158,10 +158,77 @@ class GhostFilterSettings(BaseModel):
         "text me at",
     ]
     min_description_chars: int = 400
+    # Sales track only. Commission sales is where MLM and pay-to-join
+    # schemes hide, but real OTE/uncapped-commission roles are common, so
+    # "commission" and "uncapped" alone never flag anything.
+    # Any of these drops a sales posting outright:
+    sales_scam_phrases: list[str] = [
+        "starter kit",
+        "pay to join",
+        "joining fee",
+        "membership fee",
+        "network marketing",
+        "multi-level marketing",
+        "multi level marketing",
+        "build your downline",
+        "your downline",
+        "initial investment",
+        "investment required",
+        "purchase inventory",
+        "buy your own inventory",
+    ]
+    # These only add a CHECK POSTING badge to a sales posting:
+    sales_warning_phrases: list[str] = [
+        "commission only",
+        "commission-only",
+        "100% commission",
+        "straight commission",
+        "1099",
+        "independent contractor",
+        "be your own boss",
+        "financial freedom",
+        "unlimited income",
+        "set your own hours",
+    ]
+    # A sales posting with a commission-only phrase AND one of these
+    # get-rich phrases is dropped: that pairing is the classic MLM /
+    # insurance-recruiter pitch, not a real sales job.
+    sales_pitch_phrases: list[str] = [
+        "be your own boss",
+        "financial freedom",
+        "unlimited income",
+        "work from your phone",
+        "recruit your own team",
+    ]
+
+
+# Sales-track-only title excludes (on top of title_exclude, whose
+# seniority terms apply to both tracks): store-floor and route jobs that
+# say "sales" but aren't a career sales role.
+DEFAULT_SALES_TITLE_EXCLUDE = [
+    "Retail",
+    "Store",
+    "Cashier",
+    "Merchandiser",
+    "Route Sales",
+    "Driver",
+    "Seasonal",
+    # Senior-in-all-but-name AE tiers that want years of closing history.
+    "Enterprise Account",
+    "Account Executive, Enterprise",
+    "Account Executive - Enterprise",
+    "Enterprise Sales Executive",
+    "Large Enterprise",
+    "Strategic",
+    "Upmarket",
+    "Major Account",
+    "Named Account",
+]
 
 
 class FilterSettings(BaseModel):
     title_exclude: list[str] = list(DEFAULT_TITLE_EXCLUDE)
+    sales_title_exclude: list[str] = list(DEFAULT_SALES_TITLE_EXCLUDE)
     title_exclude_override: list[str] = list(DEFAULT_TITLE_EXCLUDE_OVERRIDE)
     ambiguous_titles: list[str] = list(DEFAULT_AMBIGUOUS_TITLES)
     location: LocationFilterSettings = LocationFilterSettings()

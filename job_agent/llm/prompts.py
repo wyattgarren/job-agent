@@ -196,3 +196,90 @@ def build_score_prompt(
         f"JOB: {job_title} at {job_company}\n\n"
         f"JOB DESCRIPTION:\n{job_description}\n"
     )
+
+
+# --- Sales track -----------------------------------------------------------
+# Same single scoring call per job as the IT track, with its own rubric.
+# The schema is the IT one plus two fields, so score_rules' hard blockers
+# and the skill-gaps report read it the same way.
+
+SALES_SCORE_SYSTEM_PROMPT = (
+    "You are a precise, conservative resume-fit evaluator for entry-level "
+    "SALES roles. The candidate is a new MIS graduate with an IT support "
+    "background who wants to move into sales, ideally selling technology "
+    "(software, SaaS, cloud, managed IT services, IT hardware). You never "
+    "invent candidate qualifications, and you never treat IT support work "
+    "as if it were sales experience. When extracting requirements, only "
+    "language that marks something as REQUIRED/MUST-HAVE counts; "
+    "preferred/nice-to-have items are omitted from the required fields. "
+    "You respond only with the requested JSON."
+)
+
+SALES_SCORE_RESPONSE_SCHEMA = {
+    **SCORE_RESPONSE_SCHEMA,
+    "properties": {
+        **SCORE_RESPONSE_SCHEMA["properties"],
+        "pay_structure": {
+            "type": "string",
+            "enum": ["base_plus_commission", "commission_only", "salary", "unknown"],
+            "description": (
+                "How the role pays, from the posting's own words. "
+                "base_plus_commission: a base salary or hourly wage plus "
+                "commission/bonus/OTE. commission_only: no base pay at all "
+                "(e.g. '100% commission', 'commission only', 1099 with no "
+                "base). salary: fixed pay with no commission mentioned. "
+                "unknown: the posting doesn't say."
+            ),
+        },
+        "is_tech_sales": {
+            "type": "boolean",
+            "description": (
+                "True if the role sells technology: software/SaaS, cloud, "
+                "cybersecurity, managed IT services, telecom/networking, or "
+                "computer hardware. False for other products (insurance, "
+                "real estate, solar, cars, medical devices, staffing, ...)."
+            ),
+        },
+    },
+    "required": [*SCORE_RESPONSE_SCHEMA["required"], "pay_structure", "is_tech_sales"],
+}
+
+
+def build_sales_score_prompt(
+    resume_summary: str, job_title: str, job_company: str, job_description: str
+) -> str:
+    return (
+        "Rate how well this candidate fits this entry-level SALES job on a "
+        "scale of 0-100, judging only what actually appears in the resume. "
+        "Use this rubric:\n"
+        "- Strong positives: customer-facing work (help desk, support, "
+        "service), clear written and verbal communication, measurable "
+        "results, a business degree, and technical knowledge the role's "
+        "product needs.\n"
+        "- Tech sales (software, SaaS, cloud, cybersecurity, managed IT, "
+        "networking, IT hardware) is the candidate's goal: score these on "
+        "fit alone. For sales of anything else, subtract about 15 points, "
+        "so only a strong, high-upside non-tech role still passes.\n"
+        "- Entry-level titles (SDR, BDR, inside sales, sales development, "
+        "associate/junior account executive) fit a new graduate. A role "
+        "that REQUIRES prior closing experience or an existing book of "
+        "business is a poor fit.\n"
+        "- Real base-plus-commission or OTE pay is good. Commission-only "
+        "pay is allowed but riskier: subtract about 10 points unless the "
+        "posting names a real company and clear product.\n"
+        "Give a one-sentence reason. Also extract, strictly from REQUIRED "
+        "language (never preferred/nice-to-have): whether an active "
+        "security clearance must already be held at hire (false if only "
+        "'able to obtain' or ambiguous), the minimum years of experience "
+        "required (null if none), any required certifications or licenses "
+        "(e.g. a state insurance license), whether it's an internship and "
+        "whether it REQUIRES current enrollment, and any REQUIRED skills or "
+        "kinds of experience the resume does not show (e.g. 'B2B sales "
+        "experience', 'Salesforce', 'cold calling') as "
+        "missing_required_skills. Classify pay_structure and is_tech_sales. "
+        "Finally, write a one-sentence gap_note naming the single biggest "
+        "honest gap, if any.\n\n"
+        f"CANDIDATE RESUME SUMMARY:\n{resume_summary}\n\n"
+        f"JOB: {job_title} at {job_company}\n\n"
+        f"JOB DESCRIPTION:\n{job_description}\n"
+    )

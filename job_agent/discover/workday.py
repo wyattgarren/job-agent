@@ -162,7 +162,9 @@ class WorkdayFetcher(SourceFetcher):
     def fetch_jobs(self, source_cfg: dict) -> list[RawJob]:
         base_url = source_cfg["board_token"]
         company = source_cfg.get("name", base_url)
-        keywords = source_cfg.get("keywords", [])
+        # Sales titles too, so a sales posting reaches the track gate
+        # in discover/filters.py (which decides IT vs sales).
+        keywords = source_cfg.get("keywords", []) + source_cfg.get("sales_keywords", [])
         aliases = source_cfg.get("location_aliases", {})
         rejects = source_cfg.get("location_rejects", [])
         host, site, cxs_base = _parse_workday_base_url(base_url)
@@ -224,7 +226,9 @@ class WorkdayFetcher(SourceFetcher):
         isn't worth paying."""
         base_url = source_cfg["board_token"]
         company = source_cfg.get("name", base_url)
-        keywords = source_cfg.get("keywords", [])
+        # Sales titles too, so a sales posting reaches the track gate
+        # in discover/filters.py (which decides IT vs sales).
+        keywords = source_cfg.get("keywords", []) + source_cfg.get("sales_keywords", [])
         aliases = source_cfg.get("location_aliases", {})
         host, _site, cxs_base = _parse_workday_base_url(base_url)
 

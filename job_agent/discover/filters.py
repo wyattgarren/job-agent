@@ -4,7 +4,7 @@ import re
 
 from job_agent.config import LocationFilterSettings
 from job_agent.discover.base import RawJob
-from job_agent.models import ATSType
+from job_agent.models import ATSType, JobTrack
 
 # Word-boundary so "Gary, IN" or "Georgian cuisine" never match.
 _GA_STATE_RE = re.compile(r"\bga\.?\b|\bgeorgia\b")
@@ -62,6 +62,73 @@ def matches_series_or_it_keywords(job: RawJob, it_keywords: list[str]) -> bool:
         return True
     title_lower = job.title.lower()
     return any(kw.lower() in title_lower for kw in it_keywords)
+
+
+def matches_sales_title(job: RawJob, sales_keywords: list[str]) -> bool:
+    """Sales track gate: TITLE ONLY, whole words. No description fallback
+    -- almost every job description mentions "sales" or "customers"
+    somewhere, and each match costs an LLM scoring call. Whole words so
+    a short keyword like "SDR" or "AE" never matches inside another word."""
+    title_lower = job.title.lower()
+    return any(
+        re.search(rf"(?<![a-z0-9]){re.escape(kw.lower())}(?![a-z0-9])", title_lower)
+        for kw in sales_keywords
+    )
+
+
+def classify_track(
+    job: RawJob, keywords: list[str], ambiguous_titles: list[str], sales_keywords: list[str] = ()
+) -> JobTrack | None:
+    """Which track a posting belongs to, or None to drop it.
+
+    The IT gate runs first and is unchanged. A title that names a sales
+    keyword is sales before the IT description fallback gets a say --
+    otherwise "Sales Representative" (an ambiguous "Representative"
+    title) would count as IT just because the description says
+    "technical support" once. A source with no sales_keywords never
+    yields a sales job, so IT-only boards behave exactly as before."""
+    if job.ats_type == ATSType.USAJOBS:
+        return JobTrack.IT if matches_series_or_it_keywords(job, keywords) else None
+    title_lower = job.title.lower()
+    if keywords and any(kw.lower() in title_lower for kw in keywords):
+        return JobTrack.IT
+    if sales_keywords and matches_sales_title(job, list(sales_keywords)):
+        return JobTrack.SALES
+    # A sales-only board (no IT keywords) must not fall through to
+    # matches_keywords, which treats an empty keyword list as "keep all".
+    if (keywords or not sales_keywords) and matches_keywords(job, keywords, ambiguous_titles):
+        return JobTrack.IT
+    return None
+
+
+_OTHER_STATE_NAMES = [
+    "alabama", "alaska", "arizona", "arkansas", "california", "colorado", "connecticut",
+    "delaware", "florida", "hawaii", "idaho", "illinois", "indiana", "iowa", "kansas",
+    "kentucky", "louisiana", "maine", "maryland", "massachusetts", "michigan", "minnesota",
+    "mississippi", "missouri", "montana", "nebraska", "nevada", "new hampshire", "new jersey",
+    "new mexico", "new york", "north carolina", "north dakota", "ohio", "oklahoma", "oregon",
+    "pennsylvania", "rhode island", "south carolina", "south dakota", "tennessee", "texas",
+    "utah", "vermont", "virginia", "washington", "west virginia", "wisconsin", "wyoming",
+]
+_OTHER_STATE_NAME_RE = re.compile(
+    r"(?<![a-z])(" + "|".join(re.escape(n) for n in _OTHER_STATE_NAMES) + r")(?![a-z])"
+)
+
+
+def is_other_state_territory(job: RawJob, location_filter: LocationFilterSettings) -> bool:
+    """Sales track only. Sales roles are usually tied to a territory, and
+    big boards post "Remote - Ohio, USA" or "Account Executive - Florida"
+    that only hire people living there. The IT location check calls those
+    remote-US, so a sales posting that names another state (in its title
+    or location) and no Georgia place is dropped here."""
+    text = f"{job.title} | {job.location or ''}".lower()
+    other = bool(_OTHER_STATE_NAME_RE.search(text)) or _mentions_other_state(text)
+    if not other:
+        return False
+    names_georgia = bool(_GA_STATE_RE.search(text)) or _mentions_city(
+        text, _flatten_cities(location_filter.georgia_cities)
+    )
+    return not names_georgia
 
 
 def _flatten_cities(georgia_cities: dict[str, list[str]]) -> list[str]:
@@ -178,18 +245,29 @@ def filter_jobs(
     ambiguous_titles: list[str],
     title_exclude: list[str],
     title_exclude_override: list[str] = (),
+    sales_keywords: list[str] = (),
+    sales_title_exclude: list[str] = (),
 ) -> list[RawJob]:
-    return [
-        job
-        for job in jobs
-        if (
-            matches_series_or_it_keywords(job, keywords)
-            if job.ats_type == ATSType.USAJOBS
-            else matches_keywords(job, keywords, ambiguous_titles)
-        )
-        and (job.location_prefiltered or matches_location(job, location_filter))
-        and matches_title_exclude(job, title_exclude, title_exclude_override)
-    ]
+    """Keep the postings that pass the keyword, location and title-exclude
+    checks, and tag each with its track. Sales postings also have to pass
+    sales_title_exclude (retail floor and other non-career sales jobs)."""
+    kept = []
+    for job in jobs:
+        track = classify_track(job, keywords, ambiguous_titles, sales_keywords)
+        if track is None:
+            continue
+        if not (job.location_prefiltered or matches_location(job, location_filter)):
+            continue
+        if not matches_title_exclude(job, title_exclude, title_exclude_override):
+            continue
+        if track == JobTrack.SALES and (
+            not matches_title_exclude(job, sales_title_exclude)
+            or is_other_state_territory(job, location_filter)
+        ):
+            continue
+        job.track = track
+        kept.append(job)
+    return kept
 
 
 def dedupe_against_existing(jobs: list[RawJob], existing_urls: set[str]) -> list[RawJob]:

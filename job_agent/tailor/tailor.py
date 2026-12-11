@@ -68,8 +68,25 @@ class TailorResult:
     attempts: int
 
 
-def build_tailor_prompt(master_resume: dict, job_title: str, job_company: str, job_description: str) -> str:
+# Extra guidance for sales-track jobs (see JobTrack). It only changes
+# what to put first -- the no-fabrication rules and validator are the same.
+SALES_EMPHASIS = (
+    "This is a SALES role. Lead with the candidate's real customer-facing, "
+    "communication, persuasion and results-with-numbers content, and frame "
+    "their IT/technical knowledge as an asset for understanding and "
+    "explaining technical products to buyers. If the master resume has no "
+    "sales experience, do NOT imply any: never use words like quota, "
+    "pipeline, closed deals or revenue unless the master resume itself "
+    "says so. The cover letter should be honest about being new to sales "
+    "and point to the transferable strengths that are actually there.\n\n"
+)
+
+
+def build_tailor_prompt(
+    master_resume: dict, job_title: str, job_company: str, job_description: str, emphasis: str = ""
+) -> str:
     return (
+        emphasis +
         "Tailor this candidate's resume and write a short cover letter for "
         "the job below. You may reorder, reword, and emphasize existing "
         "content to best fit the job. Do not add any skill, certification, "
@@ -101,9 +118,14 @@ def _correction_prompt(original_prompt: str, report: ValidationReport) -> str:
 
 
 def tailor_with_retry(
-    llm: LLMClient, master_resume: dict, job_title: str, job_company: str, job_description: str
+    llm: LLMClient,
+    master_resume: dict,
+    job_title: str,
+    job_company: str,
+    job_description: str,
+    emphasis: str = "",
 ) -> TailorResult:
-    prompt = build_tailor_prompt(master_resume, job_title, job_company, job_description)
+    prompt = build_tailor_prompt(master_resume, job_title, job_company, job_description, emphasis)
     content: dict | None = None
     report: ValidationReport | None = None
 

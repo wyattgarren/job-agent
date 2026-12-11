@@ -8,8 +8,15 @@ from sqlmodel import Session, select
 from job_agent.config import Settings
 from job_agent.llm import get_llm_client
 from job_agent.llm.base import LLMError
-from job_agent.llm.prompts import SCORE_RESPONSE_SCHEMA, SCORE_SYSTEM_PROMPT, build_score_prompt
-from job_agent.models import Job, JobState, ScoreDetail, StateTransition
+from job_agent.llm.prompts import (
+    SALES_SCORE_RESPONSE_SCHEMA,
+    SALES_SCORE_SYSTEM_PROMPT,
+    SCORE_RESPONSE_SCHEMA,
+    SCORE_SYSTEM_PROMPT,
+    build_sales_score_prompt,
+    build_score_prompt,
+)
+from job_agent.models import Job, JobState, JobTrack, ScoreDetail, StateTransition
 from job_agent.resume import load_master_resume, summarize_master_resume
 from job_agent.score_rules import check_hard_blockers, classify_tier, enforce_company_caps
 
@@ -65,19 +72,28 @@ def score_job(
     session: Session, settings: Settings, job: Job, resume_summary: str, master_resume: dict
 ) -> Job:
     llm = get_llm_client(settings)
-    prompt = build_score_prompt(
-        resume_summary,
-        job.title,
-        job.company,
-        job.description_raw,
-        job.low_grade,
-        job.high_grade,
-        job.pay_plan,
-    )
+    # One scoring call either way -- the sales track only swaps in its
+    # own rubric and two extra output fields.
+    if job.track == JobTrack.SALES:
+        system, schema = SALES_SCORE_SYSTEM_PROMPT, SALES_SCORE_RESPONSE_SCHEMA
+        prompt = build_sales_score_prompt(
+            resume_summary, job.title, job.company, job.description_raw
+        )
+    else:
+        system, schema = SCORE_SYSTEM_PROMPT, SCORE_RESPONSE_SCHEMA
+        prompt = build_score_prompt(
+            resume_summary,
+            job.title,
+            job.company,
+            job.description_raw,
+            job.low_grade,
+            job.high_grade,
+            job.pay_plan,
+        )
 
     try:
         response = llm.complete(
-            prompt, system=SCORE_SYSTEM_PROMPT, response_schema=SCORE_RESPONSE_SCHEMA
+            prompt, system=system, response_schema=schema
         )
     except LLMError as exc:
         logger.error("Scoring failed for job %s: %s", job.id, exc)
@@ -97,7 +113,7 @@ def score_job(
         )
         try:
             response = llm.complete(
-                prompt, system=SCORE_SYSTEM_PROMPT, response_schema=SCORE_RESPONSE_SCHEMA
+                prompt, system=system, response_schema=schema
             )
             parsed = response.parsed
         except LLMError as exc:
@@ -126,6 +142,14 @@ def score_job(
     _save_score_detail(session, job, parsed)
     job.score = int(parsed["score"])
     job.score_reason = parsed["reason"]
+    if job.track == JobTrack.SALES:
+        job.pay_structure = parsed.get("pay_structure") or "unknown"
+        # No base pay is allowed (Wyatt wants high-upside roles) but
+        # worth a second look, so it joins the CHECK POSTING badge.
+        if job.pay_structure == "commission_only":
+            flags = job.ghost_flag_list
+            if "commission only, no base pay" not in flags:
+                job.ghost_flags = json.dumps([*flags, "commission only, no base pay"])
 
     blocked_reason = check_hard_blockers(parsed, settings, master_resume)
     if blocked_reason:

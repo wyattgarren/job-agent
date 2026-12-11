@@ -7,7 +7,7 @@ from job_agent.discover.pipeline import (
     get_safety_brake_events,
     get_stale_boards,
 )
-from job_agent.models import Job, JobState
+from job_agent.models import Job, JobState, JobTrack
 
 
 def compute_counts(session: Session) -> dict:
@@ -22,6 +22,11 @@ def compute_counts(session: Session) -> dict:
         "applied": count(JobState.APPLIED),
         "expired": count(JobState.EXPIRED),
         "tailored": count(JobState.TAILORED),
+        "tailored_sales": len(
+            session.exec(
+                select(Job).where(Job.state == JobState.TAILORED, Job.track == JobTrack.SALES)
+            ).all()
+        ),
     }
 
 
@@ -50,8 +55,9 @@ def build_scheduled_run_summary(session: Session) -> str:
     # snapshot totals rather than deltas.
     counts = compute_counts(session)
     failed = get_failed_sources()
+    sales_note = f" ({counts['tailored_sales']} sales)" if counts["tailored_sales"] else ""
     text = (
-        f"{counts['tailored']} new jobs ready, "
+        f"{counts['tailored']} new jobs ready{sales_note}, "
         f"{counts['needs_human']} need you, "
         f"{counts['expired']} expired, "
         f"{len(failed)} sources failed."
