@@ -104,11 +104,68 @@ DEFAULT_TITLE_EXCLUDE_OVERRIDE = [
 ]
 
 
+class GhostFilterSettings(BaseModel):
+    # Rule-based ghost/scam checks run at discovery, before scoring (see
+    # discover/ghost.py). A posting with no readable posted date is never
+    # dropped for age.
+    enabled: bool = True
+    # Drop postings first published more than this many days ago.
+    max_posting_age_days: int = 60
+    # Skip a whole board (and flag it in the run summary) when even its
+    # newest posting is older than this.
+    stale_board_days: int = 90
+    # Keep only the newest of several postings from one company with the
+    # same title and description.
+    collapse_reposts: bool = True
+    # Any of these in the title/description drops the posting outright.
+    # Kept narrow on purpose: a hard hit drops the posting with no human
+    # look, so a bare word like "WhatsApp" (real support desks use it as a
+    # ticket channel) or "wire transfer" (bank ops roles) only warns.
+    scam_phrases: list[str] = [
+        "interview via telegram",
+        "interview on telegram",
+        "interview via whatsapp",
+        "interview on whatsapp",
+        "contact us on telegram",
+        "contact us on whatsapp",
+        "text us on whatsapp",
+        "google hangouts interview",
+        "purchase your own equipment",
+        "purchase equipment with a check",
+        "pay for training",
+        "training fee",
+        "registration fee",
+        "application fee",
+        "deposit a check",
+        "deposit the check",
+        "send you a check",
+        "cashier's check",
+    ]
+    # A posting whose contact email is a personal webmail address
+    # (gmail, yahoo, ...) is dropped.
+    reject_freemail_contact: bool = True
+    # These only add a warning badge on the dashboard.
+    warning_phrases: list[str] = [
+        "telegram",
+        "whatsapp",
+        "gift card",
+        "money order",
+        "immediate start no experience",
+        "no interview",
+        "hiring immediately",
+        "unlimited earning",
+        "work from your phone",
+        "text me at",
+    ]
+    min_description_chars: int = 400
+
+
 class FilterSettings(BaseModel):
     title_exclude: list[str] = list(DEFAULT_TITLE_EXCLUDE)
     title_exclude_override: list[str] = list(DEFAULT_TITLE_EXCLUDE_OVERRIDE)
     ambiguous_titles: list[str] = list(DEFAULT_AMBIGUOUS_TITLES)
     location: LocationFilterSettings = LocationFilterSettings()
+    ghost: GhostFilterSettings = GhostFilterSettings()
 
 
 class HardBlockerSettings(BaseModel):

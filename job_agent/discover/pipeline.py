@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import time
 from datetime import UTC, datetime, timedelta
@@ -12,6 +13,14 @@ from job_agent.config import Settings, load_sources
 from job_agent.discover.ashby import AshbyFetcher
 from job_agent.discover.base import RawJob
 from job_agent.discover.filters import filter_jobs
+from job_agent.discover.ghost import (
+    check_red_flags,
+    collapse_reposts,
+    is_too_old,
+    posting_age_days,
+    repost_key,
+    stale_board_reason,
+)
 from job_agent.discover.greenhouse import GreenhouseFetcher
 from job_agent.discover.lever import LeverFetcher
 from job_agent.discover.smartrecruiters import SmartRecruitersFetcher
@@ -45,6 +54,16 @@ _EXPIRABLE_STATES = {
     JobState.FAILED,
 }
 
+# Aging out only clears jobs you haven't acted on yet. Something you
+# approved, or that is waiting on you, stays until the posting is
+# actually delisted.
+_AGE_EXPIRABLE_STATES = {
+    JobState.DISCOVERED,
+    JobState.SCORED,
+    JobState.TAILORED,
+    JobState.PENDING_APPROVAL,
+}
+
 _BASE_BACKOFF_SECONDS = 60
 _MAX_BACKOFF_SECONDS = 3600
 
@@ -69,6 +88,19 @@ _safety_brake_events: list[str] = []
 # Read via get_failed_sources() so network failures are visible in the
 # scheduled-run summary, not just the log.
 _failed_sources: list[str] = []
+
+
+# Boards skipped as stale (newest posting too old) on the most recent
+# run_discovery() call only -- reset at the top of every call.
+_stale_boards: list[str] = []
+
+# Fetchers whose raw list is already title/location filtered, so "newest
+# posting is old" says nothing about the board as a whole.
+_PREFILTERED_ATS = {ATSType.WORKDAY, ATSType.USAJOBS}
+
+
+def get_stale_boards() -> list[str]:
+    return list(_stale_boards)
 
 
 def get_safety_brake_events() -> list[str]:
@@ -121,6 +153,8 @@ def _upsert_job(session: Session, raw: RawJob) -> Job:
         high_grade=raw.grade_high,
         pay_plan=raw.pay_plan,
         description_raw=raw.description_raw,
+        posted_at=raw.posted_at,
+        ghost_flags=json.dumps(raw.ghost_flags),
         apply_mode=raw.apply_mode,
         manual_apply_reason=raw.manual_apply_reason,
         state=JobState.DISCOVERED,
@@ -230,11 +264,77 @@ def _expire_missing_jobs(
         transition(session, job, JobState.EXPIRED, f"no longer listed on {company}", settings)
 
 
+def retire_source(session: Session, settings: Settings, company: str) -> int:
+    """Expire every not-yet-applied job from one source (by its
+    sources.yaml name), for a board that was removed from the config.
+    Applied and rejected jobs keep their state. Returns how many changed."""
+    jobs = session.exec(
+        select(Job).where(Job.company == company, Job.state.in_(_EXPIRABLE_STATES))
+    ).all()
+    for job in jobs:
+        transition(session, job, JobState.EXPIRED, f"source {company!r} retired", settings)
+    return len(jobs)
+
+
+def _existing_repost_keys(session: Session, company: str) -> set[str]:
+    rows = session.exec(select(Job.company, Job.title, Job.description_raw).where(Job.company == company)).all()
+    return {repost_key(c, t, d) for c, t, d in rows if (d or "").strip()}
+
+
+def _expire_aged_out_jobs(session: Session, settings: Settings, raw_jobs: list[RawJob], now: datetime) -> None:
+    """A job already in the DB whose posting has since aged past the
+    cutoff is expired, the same way a delisted one is -- otherwise a
+    zombie posting imported before this filter existed stays in the
+    queue forever."""
+    max_age = settings.filters.ghost.max_posting_age_days
+    old_urls = {r.url: posting_age_days(r, now) for r in raw_jobs if is_too_old(r, now, max_age)}
+    if not old_urls:
+        return
+    for job in session.exec(
+        select(Job).where(Job.url.in_(list(old_urls)), Job.state.in_(_AGE_EXPIRABLE_STATES))
+    ).all():
+        transition(
+            session, job, JobState.EXPIRED, f"posting is {old_urls[job.url]} days old", settings
+        )
+
+
+def _apply_ghost_checks(
+    session: Session, settings: Settings, source_name: str, jobs: list[RawJob], now: datetime
+) -> list[RawJob]:
+    """Drop too-old, scam-flagged and reposted postings; attach soft
+    warnings to the rest. Pure rules, no LLM."""
+    cfg = settings.filters.ghost
+    kept: list[RawJob] = []
+    too_old = scam = 0
+    for job in jobs:
+        if is_too_old(job, now, cfg.max_posting_age_days):
+            too_old += 1
+            continue
+        flags = check_red_flags(job, cfg)
+        if flags.hard:
+            scam += 1
+            logger.info("%s: dropped %r (%s) -- %s", source_name, job.title, job.url, flags.hard)
+            continue
+        job.ghost_flags = flags.soft
+        kept.append(job)
+    reposts = 0
+    if cfg.collapse_reposts and kept:
+        kept, reposts = collapse_reposts(kept, _existing_repost_keys(session, kept[0].company))
+    if too_old or scam or reposts:
+        logger.info(
+            "%s: ghost filter dropped %d too old, %d scam-flagged, %d reposts",
+            source_name, too_old, scam, reposts,
+        )
+    return kept
+
+
 def run_discovery(session: Session, settings: Settings) -> list[Job]:
     sources_cfg = load_sources()
     discovered: list[Job] = []
     _safety_brake_events.clear()
     _failed_sources.clear()
+    _stale_boards.clear()
+    ghost_cfg = settings.filters.ghost
 
     for source_cfg in sources_cfg.get("sources", []):
         source_name = source_cfg.get("name") or source_cfg.get("board_token", "unknown")
@@ -282,6 +382,22 @@ def run_discovery(session: Session, settings: Settings) -> list[Job]:
             _expire_missing_jobs(session, settings, source_name, ats, source_cfg, fetcher, raw_jobs)
             session.commit()
 
+        now = datetime.now(UTC)
+        if ghost_cfg.enabled:
+            _expire_aged_out_jobs(session, settings, raw_jobs, now)
+            session.commit()
+            stale = (
+                None
+                if ats in _PREFILTERED_ATS
+                else stale_board_reason(raw_jobs, now, ghost_cfg.stale_board_days)
+            )
+            if stale:
+                message = f"{source_name} looks abandoned ({stale}); skipped. Consider removing it from sources.yaml."
+                logger.warning(message)
+                _stale_boards.append(message)
+                time.sleep(settings.rate_limit_seconds)
+                continue
+
         apply_mode = ApplyMode(source_cfg.get("apply_mode", "automated"))
         manual_apply_reason = source_cfg.get("manual_apply_reason")
         for raw in raw_jobs:
@@ -298,6 +414,8 @@ def run_discovery(session: Session, settings: Settings) -> list[Job]:
         )
 
         new_jobs = [j for j in filtered if j.url not in _existing_urls(session)]
+        if ghost_cfg.enabled:
+            new_jobs = _apply_ghost_checks(session, settings, source_name, new_jobs, now)
         for raw in new_jobs:
             discovered.append(_upsert_job(session, raw))
         session.commit()

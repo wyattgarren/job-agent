@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime
 from enum import Enum
 
@@ -60,6 +61,11 @@ class Job(SQLModel, table=True):
     # leaving it DISCOVERED forever.
     degenerate_score_count: int = 0
     description_raw: str = ""
+    # When the source says the posting was first published (UTC), or None.
+    posted_at: datetime | None = None
+    # JSON list of soft ghost/scam warnings from discover/ghost.py, shown
+    # as a badge on the dashboard (e.g. "obfuscated recruiter email").
+    ghost_flags: str = "[]"
     keywords_matched: str = "[]"
     state: JobState = Field(default=JobState.DISCOVERED, index=True)
     score: int | None = None
@@ -73,6 +79,14 @@ class Job(SQLModel, table=True):
 
     applications: list["Application"] = Relationship(back_populates="job")
     transitions: list["StateTransition"] = Relationship(back_populates="job")
+
+    @property
+    def ghost_flag_list(self) -> list[str]:
+        try:
+            flags = json.loads(self.ghost_flags or "[]")
+        except ValueError:
+            return []
+        return flags if isinstance(flags, list) else []
 
 
 class Application(SQLModel, table=True):
