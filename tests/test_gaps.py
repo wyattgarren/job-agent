@@ -237,3 +237,52 @@ def test_gpa_and_academic_honors_never_show_up_as_gaps(session):
     report = build_gap_report(session, MASTER, ALIASES)
 
     assert [r.name for r in report.rows] == ["ServiceNow"]
+
+
+def test_non_technology_requirements_are_left_out_but_listed(session):
+    _job(
+        session,
+        details=_details(
+            certs=["CPR certification", "Secret clearance", "Security+"],
+            skills=[
+                "Valid driver's license",
+                "Bachelor's degree in Computer Science",
+                "Strong communication skills",
+                "customer service experience",
+                "Ability to lift 50 lbs",
+                "retail management experience",
+                "ServiceNow",
+                "experience with Kubernetes",
+                "SIEM tools",
+            ],
+        ),
+    )
+    _job(session, details=_details(skills=["Valid driver's license", "Jamf Pro"]))
+
+    report = build_gap_report(session, MASTER, ALIASES)
+
+    assert [r.name for r in report.by_kind(CERT)] == ["CompTIA Security+"]
+    assert sorted(r.name for r in report.by_kind(SKILL)) == [
+        "Jamf Pro",
+        "Kubernetes",
+        "SIEM tools",
+        "ServiceNow",
+    ]
+    assert report.left_out["Valid driver's license"] == 2
+    assert "Secret clearance" in report.left_out
+    assert "Bachelor's degree in Computer Science" in report.left_out
+    assert report.sorted_left_out[0] == ("Valid driver's license", 2)
+
+    text = format_gap_report(report)
+    assert "Left out as not technology-related: Valid driver's license (2)" in text
+
+
+def test_alias_entries_count_as_technical_even_next_to_soft_skill_words():
+    from job_agent.gaps import is_technical
+
+    # "customer service" is a non_tech phrase, but the alias match wins.
+    assert is_technical("help desk / customer service experience", SKILL, ALIASES)
+    assert is_technical("CCNA", CERT, ALIASES)
+    assert not is_technical("CDL Class A", CERT, ALIASES)
+    # Unrecognized and not tech-sounding: left out.
+    assert not is_technical("Experience in a healthcare setting", SKILL, ALIASES)

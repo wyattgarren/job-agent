@@ -3,7 +3,8 @@
 {% block content %}
 <h1>Skill gaps</h1>
 <p>What jobs rejected as out of reach (a hard blocker, or a score below the stretch threshold)
-asked for that your master resume doesn't show, most common first. Built from data already
+asked for that your master resume doesn't show, most common first. Only technology skills,
+certifications and experience are ranked. Built from data already
 saved at scoring time, so this page never calls the LLM.</p>
 
 <p class="window-links">
@@ -63,6 +64,22 @@ saved at scoring time, so this page never calls the LLM.</p>
   {% endif %}
 </section>
 {% endfor %}
+
+{% if report.left_out %}
+<section id="left-out">
+  <details>
+    <summary>Left out as not technology-related ({{ report.left_out | length }})</summary>
+    <p class="footnote">Licenses, clearances, degrees, soft skills and other non-tech requirements
+    these jobs listed. If a real tech skill or cert is here, add a word for it to
+    <code>tech_terms</code> in <code>config/skill_aliases.yaml</code>.</p>
+    <ul class="left-out">
+      {% for name, n in report.sorted_left_out %}
+      <li>{{ name }} &middot; {{ n }} job{{ "s" if n != 1 else "" }}</li>
+      {% endfor %}
+    </ul>
+  </details>
+</section>
+{% endif %}
 {% endif %}
 
 <p class="footnote">Folding near-duplicates together (like "AWS cert" and "AWS Certified Cloud Practitioner")

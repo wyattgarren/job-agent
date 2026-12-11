@@ -14,7 +14,11 @@ No LLM calls happen here. Requirements come from, in order of trust:
      from a scan.
 Near-duplicates are folded together through config/skill_aliases.yaml,
 and anything already in the master resume (earned certs, skills, bullets)
-is left out.
+is left out. So is anything that isn't a technology skill, cert or kind
+of tech experience (a driver's license, a clearance, a degree, soft
+skills...): see is_technical() and the alias file's tech_terms/non_tech
+lists. Those are counted in GapReport.left_out so nothing vanishes
+silently.
 """
 
 from __future__ import annotations
@@ -80,6 +84,8 @@ class Aliases:
     certifications: list[AliasEntry]
     skills: list[AliasEntry]
     ignore: list[str] = field(default_factory=list)
+    tech_terms: list[str] = field(default_factory=list)
+    non_tech: list[str] = field(default_factory=list)
 
     def entries(self, kind: str) -> list[AliasEntry]:
         return self.certifications if kind == CERT else self.skills
@@ -103,6 +109,8 @@ def load_aliases(path: Path = DEFAULT_ALIASES_PATH) -> Aliases:
         certifications=_entries("certifications"),
         skills=_entries("skills"),
         ignore=list(data.get("ignore") or []),
+        tech_terms=list(data.get("tech_terms") or []),
+        non_tech=list(data.get("non_tech") or []),
     )
 
 
@@ -111,6 +119,26 @@ def is_ignored(raw: str, aliases: Aliases) -> bool:
     academic honors) -- never reported as a gap."""
     normalized = normalize_text(raw)
     return any(_contains_phrase(normalized, phrase) for phrase in aliases.ignore)
+
+
+def is_technical(raw: str, kind: str, aliases: Aliases) -> bool:
+    """True when a requirement is about technology: a tech cert, tool,
+    platform or kind of IT experience. Rule-based, no LLM call:
+      1. Anything an alias entry recognizes is tech (that list is curated).
+      2. Anything naming a non_tech phrase (license, clearance, degree,
+         soft skill, physical demand...) is not.
+      3. Otherwise it's tech only if it names one of the tech_terms.
+    Unrecognized requirements are left out (and counted in
+    GapReport.left_out), so add a word to tech_terms when a real tech
+    requirement lands there."""
+    normalized = normalize_text(raw)
+    for entry in aliases.entries(kind):
+        words = entry.phrases + (entry.keywords if kind == CERT else [])
+        if any(_contains_phrase(normalized, w) for w in words):
+            return True
+    if any(_contains_phrase(normalized, p) for p in aliases.non_tech):
+        return False
+    return any(_contains_phrase(normalized, t) for t in aliases.tech_terms)
 
 
 def canonicalize(raw: str, kind: str, aliases: Aliases) -> str:
@@ -262,6 +290,12 @@ class GapReport:
     total_jobs: int
     jobs_with_details: int
     rows: list[GapRow]
+    # Requirements dropped as not technology-related: name -> job count.
+    left_out: dict[str, int] = field(default_factory=dict)
+
+    @property
+    def sorted_left_out(self) -> list[tuple[str, int]]:
+        return sorted(self.left_out.items(), key=lambda kv: (-kv[1], kv[0].lower()))
 
     def by_kind(self, kind: str) -> list[GapRow]:
         return [r for r in self.rows if r.kind == kind]
@@ -297,12 +331,17 @@ def build_gap_report(
     )
 
     rows: dict[tuple[str, str], GapRow] = {}
+    left_out: dict[str, int] = {}
     for job in jobs:
+        left_out_in_job: set[str] = set()
         # One job counts once per requirement, however many times it (or
         # the blocker text and a scan together) names it.
         seen_in_job: dict[tuple[str, str], bool] = {}
         for req in requirements_for_job(job, details.get(job.id), aliases):
             if req.kind != YEARS and is_ignored(req.raw, aliases):
+                continue
+            if req.kind != YEARS and not is_technical(req.raw, req.kind, aliases):
+                left_out_in_job.add(req.raw.strip().strip("."))
                 continue
             name = req.raw if req.kind == YEARS else canonicalize(req.raw, req.kind, aliases)
             if req.kind != YEARS and held.holds(req.kind, name):
@@ -320,11 +359,15 @@ def build_gap_report(
             row.jobs.append(job)
             if not confirmed:
                 row.scan_only_count += 1
+        for raw in left_out_in_job:
+            left_out[raw] = left_out.get(raw, 0) + 1
 
     ranked = sorted(rows.values(), key=lambda r: (-r.count, r.name.lower()))
     for row in ranked:
         row.variants.discard(row.name)
-    return GapReport(total_jobs=len(jobs), jobs_with_details=len(details), rows=ranked)
+    return GapReport(
+        total_jobs=len(jobs), jobs_with_details=len(details), rows=ranked, left_out=left_out
+    )
 
 
 def format_gap_report(report: GapReport, limit: int = 15) -> str:
@@ -356,4 +399,11 @@ def format_gap_report(report: GapReport, limit: int = 15) -> str:
             )
             if row.variants:
                 lines.append(f"      also written as: {', '.join(row.sorted_variants)}")
+    if report.left_out:
+        names = ", ".join(f"{name} ({n})" for name, n in report.sorted_left_out)
+        lines += [
+            "",
+            f"Left out as not technology-related: {names}",
+            "  (add a word to tech_terms in config/skill_aliases.yaml if one of these belongs)",
+        ]
     return "\n".join(lines)
