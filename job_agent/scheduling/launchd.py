@@ -94,32 +94,137 @@ def _plist_path(label: str) -> Path:
     return LAUNCH_AGENTS_DIR / f"{label}.plist"
 
 
-def install(label: str, plist_xml: str) -> None:
+def _domain_target(label: str) -> str:
+    return f"gui/{os.getuid()}/{label}"
+
+
+class InstallError(RuntimeError):
+    """Raised when an install can't work, with a message for the user."""
+
+
+def preflight(plist_xml: str) -> None:
+    """Check the paths a plist points at before handing it to launchd.
+
+    launchd fails silently when these are wrong: a missing interpreter or
+    working directory means the job never spawns, and a missing log folder
+    means nothing is ever written to say why.
+    """
+    plist = plistlib.loads(plist_xml.encode("utf-8"))
+    args = plist.get("ProgramArguments", [])
+    interpreter = next((a for a in args if a.endswith(("python", "python3"))), None)
+    if interpreter and not Path(interpreter).exists():
+        raise InstallError(
+            f"{interpreter} does not exist. Create the venv first: "
+            f"python3 -m venv .venv && .venv/bin/pip install -e ."
+        )
+    workdir = plist.get("WorkingDirectory")
+    if workdir and not Path(workdir).is_dir():
+        raise InstallError(f"Working directory {workdir} does not exist.")
+    for key in ("StandardOutPath", "StandardErrorPath"):
+        if plist.get(key):
+            Path(plist[key]).parent.mkdir(parents=True, exist_ok=True)
+
+
+def install(label: str, plist_xml: str) -> Path:
+    """Write the plist and (re)load it. Safe to run again: an agent that is
+    already loaded, maybe from an old checkout path, is booted out first,
+    because `launchctl bootstrap` refuses a label that is already loaded
+    ("Bootstrap failed: 5: Input/output error")."""
+    preflight(plist_xml)
     LAUNCH_AGENTS_DIR.mkdir(parents=True, exist_ok=True)
     path = _plist_path(label)
+    # check=False: bootout errors harmlessly when the label isn't loaded.
+    subprocess.run(
+        ["launchctl", "bootout", _domain_target(label)], check=False, capture_output=True
+    )
     path.write_text(plist_xml)
-    uid = os.getuid()
-    subprocess.run(["launchctl", "bootstrap", f"gui/{uid}", str(path)], check=True)
+    result = subprocess.run(
+        ["launchctl", "bootstrap", f"gui/{os.getuid()}", str(path)],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        raise InstallError(
+            f"launchctl bootstrap failed ({result.returncode}): "
+            f"{(result.stderr or result.stdout or '').strip()}"
+        )
     logger.info("Installed and bootstrapped %s (%s)", label, path)
+    return path
 
 
 def uninstall(label: str) -> None:
-    uid = os.getuid()
     # check=False: bootout fails harmlessly if it's already not loaded
     # (e.g. a previous uninstall was interrupted after this point) --
     # the plist file should still be removed either way.
-    subprocess.run(["launchctl", "bootout", f"gui/{uid}/{label}"], check=False)
+    subprocess.run(["launchctl", "bootout", _domain_target(label)], check=False)
     path = _plist_path(label)
     if path.exists():
         path.unlink()
     logger.info("Uninstalled %s", label)
 
 
-def status(label: str) -> str:
-    uid = os.getuid()
+def kickstart(label: str) -> None:
+    """Start the agent right now, the same way launchd would at a scheduled time."""
     result = subprocess.run(
-        ["launchctl", "print", f"gui/{uid}/{label}"], capture_output=True, text=True
+        ["launchctl", "kickstart", _domain_target(label)], capture_output=True, text=True
+    )
+    if result.returncode != 0:
+        raise InstallError(
+            f"{label} is not loaded. Run `python -m job_agent schedule install` first. "
+            f"({(result.stderr or '').strip()})"
+        )
+
+
+def installed_paths_problem(label: str, expected_xml: str) -> str | None:
+    """Compare the plist on disk with the one this checkout would write.
+
+    Returns a sentence describing the mismatch, or None when they agree.
+    Catches the case where the repo folder moved after install, so the
+    agent still points at the old path and never runs.
+    """
+    path = _plist_path(label)
+    if not path.exists():
+        return f"No plist at {path}. Run `python -m job_agent schedule install`."
+    try:
+        installed = plistlib.loads(path.read_bytes())
+    except Exception as exc:  # noqa: BLE001 - any parse failure means reinstall
+        return f"{path} could not be read ({exc}). Reinstall it."
+    expected = plistlib.loads(expected_xml.encode("utf-8"))
+    for key in ("ProgramArguments", "WorkingDirectory", "StartCalendarInterval"):
+        if installed.get(key) != expected.get(key):
+            return (
+                f"The installed {key} doesn't match this checkout "
+                f"({installed.get(key)!r} vs {expected.get(key)!r}). "
+                "Run `python -m job_agent schedule install` again."
+            )
+    return None
+
+
+def status(label: str) -> str:
+    result = subprocess.run(
+        ["launchctl", "print", _domain_target(label)], capture_output=True, text=True
     )
     if result.returncode != 0:
         return f"{label}: not loaded"
     return result.stdout
+
+
+def status_summary(label: str, expected_xml: str) -> str:
+    """Short, readable status: loaded or not, last exit code, and any path mismatch."""
+    raw = status(label)
+    lines = [f"{label}"]
+    if raw.endswith("not loaded"):
+        lines.append("  loaded: no")
+    else:
+        lines.append("  loaded: yes")
+        for field in ("state", "runs", "last exit code"):
+            match = next(
+                (ln.strip() for ln in raw.splitlines() if ln.strip().startswith(f"{field} =")),
+                None,
+            )
+            if match:
+                lines.append(f"  {match}")
+    lines.append(f"  plist: {_plist_path(label)}")
+    problem = installed_paths_problem(label, expected_xml)
+    lines.append(f"  problem: {problem}" if problem else "  paths: match this checkout")
+    return "\n".join(lines)

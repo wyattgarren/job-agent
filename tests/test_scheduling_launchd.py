@@ -2,15 +2,21 @@ from __future__ import annotations
 
 import plistlib
 
+import pytest
+
 import job_agent.scheduling.launchd as launchd_module
 from job_agent.config import PROJECT_ROOT, Settings
 from job_agent.scheduling.launchd import (
     DASHBOARD_LABEL,
     SCHEDULED_LABEL,
+    InstallError,
     install,
+    installed_paths_problem,
+    kickstart,
     render_dashboard_plist,
     render_scheduled_plist,
     status,
+    status_summary,
     uninstall,
 )
 
@@ -83,22 +89,125 @@ def test_render_dashboard_plist_has_expected_keys(monkeypatch):
     assert "DYLD" not in xml
 
 
-def test_install_writes_plist_and_calls_launchctl_bootstrap(tmp_path, monkeypatch):
-    monkeypatch.setattr(launchd_module, "LAUNCH_AGENTS_DIR", tmp_path)
-    monkeypatch.setattr(launchd_module.os, "getuid", lambda: 501)
-    captured = {}
+def _fake_plist(tmp_path) -> str:
+    """A plist whose interpreter and working dir exist, logging under tmp_path/logs."""
+    python = tmp_path / ".venv" / "bin" / "python3"
+    python.parent.mkdir(parents=True)
+    python.write_text("")
+    return plistlib.dumps(
+        {
+            "Label": "com.example.test",
+            "ProgramArguments": [str(python), "-m", "job_agent", "scheduled-run"],
+            "WorkingDirectory": str(tmp_path),
+            "StandardOutPath": str(tmp_path / "logs" / "scheduled.log"),
+            "StandardErrorPath": str(tmp_path / "logs" / "scheduled.log"),
+        }
+    ).decode("utf-8")
+
+
+def _record_runs(monkeypatch, returncode=0, stderr=""):
+    calls = []
 
     def fake_run(argv, **kwargs):
-        captured["argv"] = argv
-        return type("R", (), {"returncode": 0})()
+        calls.append(argv)
+        return type("R", (), {"returncode": returncode, "stdout": "", "stderr": stderr})()
 
     monkeypatch.setattr(launchd_module.subprocess, "run", fake_run)
+    return calls
 
-    install("com.example.test", "<xml>fake-plist</xml>")
 
-    plist_path = tmp_path / "com.example.test.plist"
-    assert plist_path.read_text() == "<xml>fake-plist</xml>"
-    assert captured["argv"] == ["launchctl", "bootstrap", "gui/501", str(plist_path)]
+def test_install_boots_out_then_bootstraps(tmp_path, monkeypatch):
+    agents = tmp_path / "LaunchAgents"
+    monkeypatch.setattr(launchd_module, "LAUNCH_AGENTS_DIR", agents)
+    monkeypatch.setattr(launchd_module.os, "getuid", lambda: 501)
+    calls = _record_runs(monkeypatch)
+    xml = _fake_plist(tmp_path)
+
+    install("com.example.test", xml)
+
+    plist_path = agents / "com.example.test.plist"
+    assert plist_path.read_text() == xml
+    # bootout first so reinstalling (e.g. after moving the repo) doesn't
+    # hit "Bootstrap failed: 5: Input/output error".
+    assert calls == [
+        ["launchctl", "bootout", "gui/501/com.example.test"],
+        ["launchctl", "bootstrap", "gui/501", str(plist_path)],
+    ]
+    # launchd won't create the log folder itself.
+    assert (tmp_path / "logs").is_dir()
+
+
+def test_install_raises_readable_error_when_bootstrap_fails(tmp_path, monkeypatch):
+    monkeypatch.setattr(launchd_module, "LAUNCH_AGENTS_DIR", tmp_path / "LaunchAgents")
+    monkeypatch.setattr(launchd_module.os, "getuid", lambda: 501)
+    _record_runs(monkeypatch, returncode=5, stderr="Bootstrap failed: 5: Input/output error")
+
+    with pytest.raises(InstallError, match="Input/output error"):
+        install("com.example.test", _fake_plist(tmp_path))
+
+
+def test_install_refuses_when_venv_python_missing(tmp_path, monkeypatch):
+    monkeypatch.setattr(launchd_module, "LAUNCH_AGENTS_DIR", tmp_path / "LaunchAgents")
+    calls = _record_runs(monkeypatch)
+    xml = plistlib.dumps(
+        {"Label": "x", "ProgramArguments": [str(tmp_path / "nope" / "python3")]}
+    ).decode("utf-8")
+
+    with pytest.raises(InstallError, match="does not exist"):
+        install("com.example.test", xml)
+    assert calls == []
+
+
+def test_installed_paths_problem_flags_moved_checkout(tmp_path, monkeypatch):
+    monkeypatch.setattr(launchd_module, "LAUNCH_AGENTS_DIR", tmp_path)
+    old = plistlib.dumps(
+        {"ProgramArguments": ["/old/job-agent/.venv/bin/python3"], "WorkingDirectory": "/old/job-agent"}
+    )
+    (tmp_path / "com.example.test.plist").write_bytes(old)
+    current = plistlib.dumps(
+        {"ProgramArguments": ["/new/job-agent/.venv/bin/python3"], "WorkingDirectory": "/new/job-agent"}
+    ).decode("utf-8")
+
+    problem = installed_paths_problem("com.example.test", current)
+
+    assert problem is not None and "/old/job-agent" in problem
+    assert installed_paths_problem("com.example.test", old.decode("utf-8")) is None
+
+
+def test_installed_paths_problem_when_never_installed(tmp_path, monkeypatch):
+    monkeypatch.setattr(launchd_module, "LAUNCH_AGENTS_DIR", tmp_path)
+    assert "schedule install" in installed_paths_problem("com.example.test", "")
+
+
+def test_kickstart_calls_launchctl_and_explains_when_not_loaded(monkeypatch):
+    monkeypatch.setattr(launchd_module.os, "getuid", lambda: 501)
+    calls = _record_runs(monkeypatch)
+    kickstart("com.example.test")
+    assert calls == [["launchctl", "kickstart", "gui/501/com.example.test"]]
+
+    _record_runs(monkeypatch, returncode=113, stderr="Could not find service")
+    with pytest.raises(InstallError, match="schedule install"):
+        kickstart("com.example.test")
+
+
+def test_status_summary_shows_last_exit_code(tmp_path, monkeypatch):
+    monkeypatch.setattr(launchd_module, "LAUNCH_AGENTS_DIR", tmp_path)
+    monkeypatch.setattr(launchd_module.os, "getuid", lambda: 501)
+    xml = plistlib.dumps({"ProgramArguments": ["p"], "WorkingDirectory": "/w"}).decode("utf-8")
+    (tmp_path / "com.example.test.plist").write_text(xml)
+    monkeypatch.setattr(
+        launchd_module.subprocess, "run",
+        lambda argv, **k: type(
+            "R", (), {"returncode": 0, "stdout": "\tstate = not running\n\truns = 2\n\tlast exit code = 1\n"}
+        )(),
+    )
+
+    out = status_summary("com.example.test", xml)
+
+    assert "loaded: yes" in out
+    assert "last exit code = 1" in out
+    assert "runs = 2" in out
+    assert "paths: match this checkout" in out
 
 
 def test_uninstall_calls_launchctl_bootout_and_removes_plist(tmp_path, monkeypatch):
