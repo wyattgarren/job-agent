@@ -1,0 +1,7 @@
+{# Track + pay badges for one job. Expects `job`. The SALES badge only
+   shows in the All view, since a one-track view already says it. #}
+{% if job.track and job.track.value == "SALES" %}
+{% if request.cookies.get("track", "all") == "all" %}<span class="badge badge-sales">SALES</span>{% endif %}
+{% set pay_labels = {"base_plus_commission": "BASE + COMMISSION", "commission_only": "COMMISSION ONLY", "salary": "SALARY"} %}
+{% if job.pay_structure in pay_labels %}<span class="badge badge-pay">{{ pay_labels[job.pay_structure] }}</span>{% endif %}
+{% endif %}

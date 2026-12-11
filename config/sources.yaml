@@ -36,76 +36,167 @@ keywords: &it_keywords
   - "Application Analyst"
   - "HRIS Analyst"
 
+# Sales track (added Dec 2026): entry-level, preferably IT/tech sales.
+# Matched against the job TITLE only, as whole words -- see
+# discover/filters.py classify_track. A source only yields sales jobs if
+# it lists sales_keywords, so hospitals, schools, government and staffing
+# boards stay IT-only. Seniority words (Senior, Manager, Lead...) and
+# filters.sales_title_exclude in settings.yaml still apply.
+sales_keywords: &sales_keywords
+  - "Sales Development"
+  - "Business Development Representative"
+  - "Business Development Rep"
+  - "Business Development Associate"
+  - "SDR"
+  - "BDR"
+  - "Account Executive"
+  - "Inside Sales"
+  - "Sales Representative"
+  - "Sales Rep"
+  - "Digital Sales"
+  - "Technical Sales"
+  - "Solutions Sales"
+  - "Channel Sales"
+  - "Territory Sales"
+  - "Account Representative"
+  - "Sales Associate"
+  - "Sales Consultant"
+  - "Sales Specialist"
+  - "Sales Executive"
+
 sources:
   - name: "New Relic"
     ats: greenhouse
     board_token: "newrelic"
     keywords: *it_keywords
+    sales_keywords: *sales_keywords
 
   - name: "Geotab"
     ats: greenhouse
     board_token: "geotab"
     keywords: *it_keywords
+    sales_keywords: *sales_keywords
 
   - name: "Illumia"
     ats: greenhouse
     board_token: "illumiallc"
     keywords: *it_keywords
+    sales_keywords: *sales_keywords
 
   - name: "Infomedia"
     ats: greenhouse
     board_token: "infomedia"
     keywords: *it_keywords
+    sales_keywords: *sales_keywords
 
   - name: "Zinnia"
     ats: greenhouse
     board_token: "zinnia"
     keywords: *it_keywords
+    sales_keywords: *sales_keywords
 
   - name: "Cook Systems"
     ats: greenhouse
     board_token: "cooksys"
     keywords: *it_keywords
+    sales_keywords: *sales_keywords
 
   - name: "Electrosoft"
     ats: greenhouse
     board_token: "electrosoft"
     keywords: *it_keywords
+    sales_keywords: *sales_keywords
 
   - name: "QGenda"
     ats: greenhouse
     board_token: "qgenda"
     keywords: *it_keywords
+    sales_keywords: *sales_keywords
 
   - name: "1Path Managed Services"
     ats: greenhouse
     board_token: "onepath"
     keywords: *it_keywords
+    sales_keywords: *sales_keywords
 
   - name: "CompTech Computer Technologies"
     ats: greenhouse
     board_token: "comptechcomputertechnologies"
     keywords: *it_keywords
+    sales_keywords: *sales_keywords
 
   - name: "Surefire Cyber"
     ats: greenhouse
     board_token: "surefirecyber"
     keywords: *it_keywords
+    sales_keywords: *sales_keywords
 
   - name: "Datacor"
     ats: greenhouse
     board_token: "datacor"
     keywords: *it_keywords
+    sales_keywords: *sales_keywords
 
   - name: "CyberSheath"
     ats: greenhouse
     board_token: "cybersheath"
     keywords: *it_keywords
+    sales_keywords: *sales_keywords
 
   - name: "Interdependence"
     ats: greenhouse
     board_token: "interdependence"
     keywords: *it_keywords
+    sales_keywords: *sales_keywords
+
+  # Sales-track boards (Dec 2026): tech companies hiring SDR/BDR/AE roles
+  # in Georgia or remote US. Verified live 2026-12-11 (each board resolved
+  # and had at least one matching posting). sales_keywords only -- no IT
+  # keywords, so these never add IT-track jobs.
+  - name: "Samsara"   # IoT/fleet SaaS with a large Atlanta sales office
+    ats: greenhouse
+    board_token: "samsara"
+    sales_keywords: *sales_keywords
+
+  - name: "OneTrust"   # privacy/security SaaS, Atlanta HQ
+    ats: greenhouse
+    board_token: "onetrust"
+    sales_keywords: *sales_keywords
+
+  - name: "Vonage"   # communications APIs, Atlanta SDR team
+    ats: greenhouse
+    board_token: "vonage"
+    sales_keywords: *sales_keywords
+
+  - name: "Flexport"   # logistics software, Atlanta AE roles
+    ats: greenhouse
+    board_token: "flexport"
+    sales_keywords: *sales_keywords
+
+  - name: "Huntress"   # cybersecurity sold through MSPs, remote US SDRs
+    ats: greenhouse
+    board_token: "huntress"
+    sales_keywords: *sales_keywords
+
+  - name: "ConnectWise"   # MSP software, remote US AEs
+    ats: greenhouse
+    board_token: "connectwise"
+    sales_keywords: *sales_keywords
+
+  - name: "Twilio"   # communications APIs, remote US digital sales
+    ats: greenhouse
+    board_token: "twilio"
+    sales_keywords: *sales_keywords
+
+  - name: "Airtable"   # SaaS, remote US AEs
+    ats: greenhouse
+    board_token: "airtable"
+    sales_keywords: *sales_keywords
+
+  - name: "Zscaler"   # cloud security, remote US AEs
+    ats: greenhouse
+    board_token: "zscaler"
+    sales_keywords: *sales_keywords
 
   - name: "Contact Government Services"
     ats: lever
@@ -202,6 +293,7 @@ sources:
     apply_mode: manual
     manual_apply_reason: "no Ashby form prefill yet"
     keywords: *it_keywords
+    sales_keywords: *sales_keywords
 
   - name: "Onebrief"
     ats: ashby
@@ -209,6 +301,7 @@ sources:
     apply_mode: manual
     manual_apply_reason: "no Ashby form prefill yet"
     keywords: *it_keywords
+    sales_keywords: *sales_keywords
 
   - name: "Expressable"
     ats: ashby
@@ -230,6 +323,7 @@ sources:
     apply_mode: manual
     manual_apply_reason: "no Ashby form prefill yet"
     keywords: *it_keywords
+    sales_keywords: *sales_keywords
 
   - name: "Apex Technology"
     ats: ashby
@@ -237,6 +331,7 @@ sources:
     apply_mode: manual
     manual_apply_reason: "no Ashby form prefill yet"
     keywords: *it_keywords
+    sales_keywords: *sales_keywords
 
   # SmartRecruiters boards (ats: smartrecruiters) use SmartRecruiters'
   # public Posting API -- board_token is the company identifier in

@@ -66,6 +66,11 @@ def _ensure_job_grade_columns(engine) -> None:
             conn.exec_driver_sql(
                 "ALTER TABLE job ADD COLUMN degenerate_score_count INTEGER DEFAULT 0"
             )
+        if "track" not in existing:
+            conn.exec_driver_sql("ALTER TABLE job ADD COLUMN track VARCHAR(5) DEFAULT 'IT' NOT NULL")
+            conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_job_track ON job (track)")
+        if "pay_structure" not in existing:
+            conn.exec_driver_sql("ALTER TABLE job ADD COLUMN pay_structure TEXT")
         conn.commit()
 
 

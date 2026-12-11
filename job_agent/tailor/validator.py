@@ -367,6 +367,44 @@ def check_certification_claims(text: str, field_name: str, master: dict) -> list
     return flags
 
 
+# Sales-experience claims (added with the sales job track). A sales-track
+# tailoring prompt is told not to imply sales experience, but hard rule 1
+# says the validator is the gate, so these are checked here too, for both
+# tracks: each one is allowed only if the master resume itself uses it.
+# (label, pattern, the root that must appear in the master resume)
+_SALES_CLAIM_TERMS = [
+    ("quota", re.compile(r"(?i)(?<![a-z])quotas?(?![a-z])"), "quota"),
+    ("pipeline", re.compile(r"(?i)(?<![a-z])pipelines?(?![a-z])"), "pipeline"),
+    (
+        "closed deals",
+        re.compile(r"(?i)(?<![a-z])(?:closed|closing|close)\s+(?:\w+\s+){0,2}deals?(?![a-z])"),
+        "deal",
+    ),
+    ("revenue", re.compile(r"(?i)(?<![a-z])revenues?(?![a-z])"), "revenue"),
+    ("book of business", re.compile(r"(?i)(?<![a-z])books?\s+of\s+business(?![a-z])"), "book of business"),
+    ("cold calling", re.compile(r"(?i)(?<![a-z])cold[\s\-]?call(?:s|ed|er|ers|ing)?(?![a-z])"), "cold call"),
+]
+
+
+def _sales_master_text(master: dict) -> str:
+    """Lowercased master corpus with hyphens as spaces, so "cold-calling"
+    in the resume allows "cold calling" in tailored text."""
+    return re.sub(r"[\s\-]+", " ", _master_corpus_text(master).lower())
+
+
+def check_sales_claims(text: str, field_name: str, master_sales_text: str) -> list[FlagItem]:
+    flags: list[FlagItem] = []
+    for _label, pattern, root in _SALES_CLAIM_TERMS:
+        # Start-of-word match, so "deals" in the resume counts for "deal"
+        # but "ideal" doesn't.
+        if re.search(rf"(?<![a-z]){re.escape(root)}", master_sales_text):
+            continue
+        match = pattern.search(text)
+        if match:
+            flags.append(FlagItem(category="sales_claim", token=match.group(0), field=field_name))
+    return flags
+
+
 def check_not_json_object(text: str, field_name: str) -> list[FlagItem]:
     """Catches an LLM answer that's still JSON-object-shaped (e.g.
     '{"screening_answer": "..."}') instead of plain text -- a real
@@ -404,6 +442,7 @@ def validate_free_text(
         check_numbers(text, field_name, master_numbers)
         + check_capitalized_terms(text, field_name, master_words, master_skills)
         + check_certification_claims(text, field_name, master)
+        + check_sales_claims(text, field_name, _sales_master_text(master))
         + check_not_json_object(text, field_name)
     )
     return ValidationReport(passed=len(flags) == 0, flags=flags)
@@ -420,6 +459,7 @@ def validate_tailored_content(
         | _master_org_abbrev_words(master)
     )
     master_skills = _master_skill_set(master)
+    master_sales_text = _sales_master_text(master)
 
     flags: list[FlagItem] = []
 
@@ -443,6 +483,7 @@ def validate_tailored_content(
         flags += check_numbers(text, field_name, master_numbers)
         flags += check_capitalized_terms(text, field_name, master_words, master_skills)
         flags += check_certification_claims(text, field_name, master)
+        flags += check_sales_claims(text, field_name, master_sales_text)
 
     flags += check_skills_subset(tailored.get("skills", []) or [], master_skills)
     flags += check_experience_identity(

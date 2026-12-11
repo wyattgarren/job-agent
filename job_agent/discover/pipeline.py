@@ -26,7 +26,7 @@ from job_agent.discover.lever import LeverFetcher
 from job_agent.discover.smartrecruiters import SmartRecruitersFetcher
 from job_agent.discover.usajobs import UsaJobsFetcher
 from job_agent.discover.workday import WorkdayFetcher, _parse_workday_base_url, workday_path_suffix
-from job_agent.models import ApplyMode, ATSType, Job, JobState, StateTransition
+from job_agent.models import ApplyMode, ATSType, Job, JobState, JobTrack, StateTransition
 from job_agent.transitions import transition
 
 logger = logging.getLogger(__name__)
@@ -153,6 +153,7 @@ def _upsert_job(session: Session, raw: RawJob) -> Job:
         description_raw=raw.description_raw,
         posted_at=raw.posted_at,
         ghost_flags=json.dumps(raw.ghost_flags),
+        track=raw.track,
         apply_mode=raw.apply_mode,
         manual_apply_reason=raw.manual_apply_reason,
         state=JobState.DISCOVERED,
@@ -420,6 +421,8 @@ def run_discovery(session: Session, settings: Settings) -> list[Job]:
             ambiguous_titles=settings.filters.ambiguous_titles,
             title_exclude=settings.filters.title_exclude,
             title_exclude_override=settings.filters.title_exclude_override,
+            sales_keywords=source_cfg.get("sales_keywords", []),
+            sales_title_exclude=settings.filters.sales_title_exclude,
         )
 
         new_jobs = [j for j in filtered if j.url not in _existing_urls(session)]
@@ -430,11 +433,12 @@ def run_discovery(session: Session, settings: Settings) -> list[Job]:
         session.commit()
 
         logger.info(
-            "%s: %d fetched, %d matched filters, %d new",
+            "%s: %d fetched, %d matched filters, %d new (%d sales)",
             source_name,
             len(raw_jobs),
             len(filtered),
             len(new_jobs),
+            sum(1 for j in new_jobs if j.track == JobTrack.SALES),
         )
 
         time.sleep(settings.rate_limit_seconds)

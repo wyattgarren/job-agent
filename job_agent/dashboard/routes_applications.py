@@ -9,7 +9,12 @@ from fastapi.templating import Jinja2Templates
 from sqlmodel import Session, func, select
 
 from job_agent.dashboard.deps import session_dependency
-from job_agent.dashboard.view_helpers import applied_count, ready_to_prefill_count
+from job_agent.dashboard.view_helpers import (
+    applied_count,
+    current_track,
+    for_track,
+    ready_to_prefill_count,
+)
 from job_agent.models import Application, Job, JobState, StateTransition
 
 router = APIRouter()
@@ -32,25 +37,25 @@ def _latest_application(session: Session, job_id: int) -> Application | None:
     return apps[0] if apps else None
 
 
-def _other_status_counts(session: Session) -> list[dict]:
-    rows = session.exec(
+def _other_status_counts(session: Session, track=None) -> list[dict]:
+    query = (
         select(Job.state, func.count())
         # APPLIED and REJECTED have their own counters at the top of the page.
         .where(Job.state.not_in([JobState.APPLIED, JobState.REJECTED]))
-        .group_by(Job.state)
-    ).all()
+    )
+    rows = session.exec(for_track(query, track).group_by(Job.state)).all()
     return sorted(
         ({"state": state.value, "count": count} for state, count in rows),
         key=lambda r: r["state"],
     )
 
 
-def _rejected_count(session: Session) -> int:
+def _rejected_count(session: Session, track=None) -> int:
     # REJECTED = jobs the agent screened out (hard blocker, low score,
     # per-company cap) or that were rejected by hand on the dashboard.
     # The app doesn't track employer rejections, so this is the only kind.
     return session.exec(
-        select(func.count()).select_from(Job).where(Job.state == JobState.REJECTED)
+        for_track(select(func.count()).select_from(Job).where(Job.state == JobState.REJECTED), track)
     ).one()
 
 
@@ -65,7 +70,8 @@ def _start_of_month(now: datetime) -> datetime:
 
 @router.get("/applications", response_class=HTMLResponse)
 def applications(request: Request, session: Session = Depends(session_dependency)):
-    jobs = session.exec(select(Job).where(Job.state == JobState.APPLIED)).all()
+    track = current_track(request)
+    jobs = session.exec(for_track(select(Job).where(Job.state == JobState.APPLIED), track)).all()
 
     entries = []
     for job in jobs:
@@ -97,8 +103,8 @@ def applications(request: Request, session: Session = Depends(session_dependency
             "total_applied": total_applied,
             "this_week": this_week,
             "this_month": this_month,
-            "total_rejected": _rejected_count(session),
-            "other_status_counts": _other_status_counts(session),
+            "total_rejected": _rejected_count(session, track),
+            "other_status_counts": _other_status_counts(session, track),
             "applied_count": applied_count(session),
             "ready_to_prefill_count": ready_to_prefill_count(session),
         },

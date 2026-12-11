@@ -69,8 +69,25 @@ class TailorResult:
     attempts: int
 
 
-def build_tailor_prompt(master_resume: dict, job_title: str, job_company: str, job_description: str) -> str:
+# Extra guidance for sales-track jobs (see JobTrack). It only changes
+# what to put first -- the no-fabrication rules and validator are the same.
+SALES_EMPHASIS = (
+    "This is a SALES role. Lead with the candidate's real customer-facing, "
+    "communication, persuasion and results-with-numbers content, and frame "
+    "their IT/technical knowledge as an asset for understanding and "
+    "explaining technical products to buyers. If the master resume has no "
+    "sales experience, do NOT imply any: never use words like quota, "
+    "pipeline, closed deals or revenue unless the master resume itself "
+    "says so. The cover letter should be honest about being new to sales "
+    "and point to the transferable strengths that are actually there.\n\n"
+)
+
+
+def build_tailor_prompt(
+    master_resume: dict, job_title: str, job_company: str, job_description: str, emphasis: str = ""
+) -> str:
     return (
+        emphasis +
         "Tailor this candidate's resume and write a short cover letter for "
         "the job below. You may reorder, reword, and emphasize existing "
         "content to best fit the job. Do not add any skill, certification, "
@@ -102,6 +119,7 @@ _FLAG_HINTS = {
     "experience_identity": "a company/title pair that doesn't exactly match a master resume experience entry",
     "certification_claim": "claims a certification/license the master resume doesn't mark as earned",
     "malformed_json": "an answer wrapped in JSON instead of plain text",
+    "sales_claim": "a sales-experience word (quota, pipeline, deals, revenue...) the master resume never uses",
 }
 
 
@@ -143,10 +161,17 @@ def clean_job_title(job_title: str) -> str:
 
 
 def tailor_with_retry(
-    llm: LLMClient, master_resume: dict, job_title: str, job_company: str, job_description: str
+    llm: LLMClient,
+    master_resume: dict,
+    job_title: str,
+    job_company: str,
+    job_description: str,
+    emphasis: str = "",
 ) -> TailorResult:
     display_title = clean_job_title(job_title)
-    prompt = build_tailor_prompt(master_resume, display_title, job_company, job_description)
+    prompt = build_tailor_prompt(
+        master_resume, display_title, job_company, job_description, emphasis
+    )
     allowed_terms = [job_title, display_title, job_company]
     content: dict | None = None
     report: ValidationReport | None = None

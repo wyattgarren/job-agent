@@ -7,6 +7,9 @@
   <a href="{{ job.url }}" target="_blank" rel="noopener">original posting</a>
 </p>
 <p class="score">Fit score: {{ job.score }}/100
+  <span class="badge {{ 'badge-sales' if job.track.value == 'SALES' else 'badge-pay' }}">{{ "SALES" if job.track.value == "SALES" else "IT SUPPORT" }}</span>
+  {% set pay_labels = {"base_plus_commission": "BASE + COMMISSION", "commission_only": "COMMISSION ONLY", "salary": "SALARY"} %}
+  {% if job.pay_structure in pay_labels %}<span class="badge badge-pay">{{ pay_labels[job.pay_structure] }}</span>{% endif %}
   {% if job.fit_tier and job.fit_tier.value == "stretch" %}
   <span class="badge badge-stretch">STRETCH</span>
   {% endif %}

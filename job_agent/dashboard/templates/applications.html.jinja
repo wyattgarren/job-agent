@@ -36,7 +36,7 @@
       <tr>
         <td>{{ entry.order_number }}</td>
         <td>{{ entry.job.company }}</td>
-        <td>{{ entry.job.title }}</td>
+        <td>{{ entry.job.title }} {% with job = entry.job %}{% include "_track_badges.html.jinja" %}{% endwith %}</td>
         <td>{{ entry.job.location or ("Remote" if entry.job.remote else "") }}</td>
         <td>
           {% if entry.job.fit_tier and entry.job.fit_tier.value == "stretch" %}

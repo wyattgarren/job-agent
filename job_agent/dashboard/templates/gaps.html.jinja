@@ -3,9 +3,11 @@
 {% block content %}
 <h1>Skill gaps</h1>
 <p>What jobs rejected as out of reach (a hard blocker, or a score below the stretch threshold)
-asked for that your master resume doesn't show, most common first. Only technology skills,
-certifications and experience are ranked. Built from data already
-saved at scoring time, so this page never calls the LLM.</p>
+asked for that your master resume doesn't show, most common first.
+{% if track and track.value == "SALES" %}Sales jobs keep every requirement (e.g. B2B sales experience, CRM tools).
+{% elif track and track.value == "IT" %}Only technology skills, certifications and experience are ranked.
+{% else %}IT jobs only count technology skills, certifications and experience; sales jobs keep every requirement.
+{% endif %}Built from data already saved at scoring time, so this page never calls the LLM.</p>
 
 <p class="window-links">
   {% for value, label in window_choices %}

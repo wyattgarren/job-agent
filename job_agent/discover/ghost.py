@@ -19,6 +19,7 @@ from datetime import UTC, datetime, timedelta
 
 from job_agent.config import GhostFilterSettings
 from job_agent.discover.base import RawJob
+from job_agent.models import JobTrack
 
 _WORKDAY_DAYS_AGO_RE = re.compile(r"posted\s+(\d+)\s+days?\s+ago", re.IGNORECASE)
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
@@ -152,6 +153,32 @@ _PAY_RE = re.compile(
 )
 
 
+def _word_hits(text_lower: str, phrases: list[str]) -> list[str]:
+    """Like _phrase_hits but whole words only, so "1099" never matches
+    inside a longer number like a requisition id."""
+    return [
+        p for p in phrases
+        if re.search(rf"(?<![a-z0-9]){re.escape(p.lower())}(?![a-z0-9])", text_lower)
+    ]
+
+
+_COMMISSION_ONLY_PHRASES = ("commission only", "commission-only", "100% commission", "straight commission")
+
+
+def _sales_hard_flag(text_lower: str, settings: GhostFilterSettings) -> str | None:
+    """Sales-track-only drops: pay-to-join/MLM phrases, or commission-only
+    pay pitched with get-rich language. Plain commission or OTE wording
+    never drops a posting."""
+    hits = _word_hits(text_lower, settings.sales_scam_phrases)
+    if hits:
+        return f"sales scam phrase: {hits[0]!r}"
+    commission_only = any(p in text_lower for p in _COMMISSION_ONLY_PHRASES)
+    pitch = _word_hits(text_lower, settings.sales_pitch_phrases)
+    if commission_only and pitch:
+        return f"commission-only pay with {pitch[0]!r} pitch"
+    return None
+
+
 def check_red_flags(job: RawJob, settings: GhostFilterSettings) -> RedFlagResult:
     """Hard flags drop the posting; soft flags keep it but show a warning
     badge on the dashboard. Hard flags are things a real employer never
@@ -164,11 +191,22 @@ def check_red_flags(job: RawJob, settings: GhostFilterSettings) -> RedFlagResult
     hard_hits = _phrase_hits(text_lower, settings.scam_phrases)
     if hard_hits:
         return RedFlagResult(hard=f"scam phrase: {hard_hits[0]!r}", soft=[])
+    is_sales = job.track == JobTrack.SALES
+    if is_sales:
+        sales_hard = _sales_hard_flag(text_lower, settings)
+        if sales_hard:
+            return RedFlagResult(hard=sales_hard, soft=[])
     freemail = _FREEMAIL_RE.search(job.description_raw or "")
     if freemail and settings.reject_freemail_contact:
         return RedFlagResult(hard=f"personal email contact ({freemail.group(1)})", soft=[])
 
     soft: list[str] = [f"phrase: {p}" for p in _phrase_hits(text_lower, settings.warning_phrases)]
+    if is_sales:
+        soft += [
+            f"phrase: {p}"
+            for p in _word_hits(text_lower, settings.sales_warning_phrases)
+            if f"phrase: {p}" not in soft
+        ]
     if freemail:
         soft.append(f"personal email contact ({freemail.group(1)})")
     if _OBFUSCATED_EMAIL_RE.search(job.description_raw or ""):

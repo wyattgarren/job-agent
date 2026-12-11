@@ -4,12 +4,21 @@ import json
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlmodel import Session, select
 
 from job_agent.dashboard.deps import session_dependency
-from job_agent.dashboard.view_helpers import applied_count, build_resume_diff, ready_to_prefill_count
+from job_agent.dashboard.view_helpers import (
+    TRACK_CHOICES,
+    TRACK_COOKIE,
+    applied_count,
+    build_resume_diff,
+    current_track,
+    for_track,
+    ready_to_prefill_count,
+    track_counts,
+)
 from job_agent.models import Application, Job, JobState, StateTransition
 from job_agent.resume import load_master_resume
 
@@ -20,28 +29,43 @@ templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 QUEUE_STATE = JobState.PENDING_APPROVAL
 
 
-def _queue_jobs(session: Session) -> list[Job]:
+def _queue_jobs(session: Session, track=None) -> list[Job]:
     return session.exec(
-        select(Job).where(Job.state == QUEUE_STATE).order_by(Job.score.desc())
+        for_track(select(Job).where(Job.state == QUEUE_STATE), track).order_by(Job.score.desc())
     ).all()
 
 
-def _tailored_jobs(session: Session) -> list[Job]:
+def _tailored_jobs(session: Session, track=None) -> list[Job]:
     return session.exec(
-        select(Job).where(Job.state == JobState.TAILORED).order_by(Job.score.desc())
+        for_track(select(Job).where(Job.state == JobState.TAILORED), track).order_by(Job.score.desc())
     ).all()
 
 
-def _queue_live_context(session: Session) -> dict:
+@router.get("/track/{key}")
+def set_track(key: str, next: str = "/queue"):
+    """The nav's All / IT support / Sales toggle. Remembers the choice in
+    a cookie and goes back to the page it was clicked on."""
+    if key not in dict(TRACK_CHOICES):
+        raise HTTPException(status_code=404, detail="Unknown track")
+    # Only same-site paths -- never bounce to another host.
+    if not next.startswith("/") or next.startswith("//"):
+        next = "/queue"
+    response = RedirectResponse(next, status_code=303)
+    response.set_cookie(TRACK_COOKIE, key, max_age=60 * 60 * 24 * 365, samesite="lax")
+    return response
+
+
+def _queue_live_context(session: Session, request: Request) -> dict:
     # Shared by the full page and the 10s-polled partial. Imported here
     # rather than at module level purely to keep routes_actions's own
     # prefill-all state as its own module's concern, not pulled into
     # routes_queue's top-level namespace.
     from job_agent.dashboard.routes_actions import get_prefill_all_status
 
+    track = current_track(request)
     return {
-        "jobs": _queue_jobs(session),
-        "tailored_jobs": _tailored_jobs(session),
+        "jobs": _queue_jobs(session, track),
+        "tailored_jobs": _tailored_jobs(session, track),
         "prefill_all_status": get_prefill_all_status(),
     }
 
@@ -57,9 +81,10 @@ def queue(request: Request, session: Session = Depends(session_dependency)):
         request,
         "queue.html.jinja",
         {
-            **_queue_live_context(session),
+            **_queue_live_context(session, request),
+            "track_counts": track_counts(session),
             "needs_human_count": _needs_human_count(session),
-            "needs_human_entries": _needs_human_entries(session),
+            "needs_human_entries": _needs_human_entries(session, current_track(request)),
             "applied_count": applied_count(session),
             "ready_to_prefill_count": ready_to_prefill_count(session),
         },
@@ -68,7 +93,7 @@ def queue(request: Request, session: Session = Depends(session_dependency)):
 
 @router.get("/queue/partial", response_class=HTMLResponse)
 def queue_partial(request: Request, session: Session = Depends(session_dependency)):
-    return templates.TemplateResponse(request, "_queue_rows.html.jinja", _queue_live_context(session))
+    return templates.TemplateResponse(request, "_queue_rows.html.jinja", _queue_live_context(session, request))
 
 
 def _needs_human_count(session: Session) -> int:
@@ -86,15 +111,17 @@ def _last_transition(session: Session, job_id: int) -> StateTransition | None:
     ).first()
 
 
-def _needs_human_jobs(session: Session) -> list[Job]:
+def _needs_human_jobs(session: Session, track=None) -> list[Job]:
     return session.exec(
-        select(Job).where(Job.state == JobState.NEEDS_HUMAN).order_by(Job.score.desc())
+        for_track(select(Job).where(Job.state == JobState.NEEDS_HUMAN), track).order_by(
+            Job.score.desc()
+        )
     ).all()
 
 
-def _needs_human_entries(session: Session) -> list[dict]:
+def _needs_human_entries(session: Session, track=None) -> list[dict]:
     entries = []
-    for job in _needs_human_jobs(session):
+    for job in _needs_human_jobs(session, track):
         last_transition = _last_transition(session, job.id)
         entries.append({"job": job, "reason": last_transition.reason if last_transition else None})
     return entries

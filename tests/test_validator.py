@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from job_agent.tailor.validator import validate_free_text, validate_tailored_content
 
 MASTER = {
@@ -474,3 +476,93 @@ def test_prefix_certified_adjective_earned_passes():
 def test_real_employer_near_earned_claim_passes():
     report = validate_free_text("I am Network+ certified and worked at Acme Corp.", _CLAIM_MASTER)
     assert report.passed, report.flags
+
+
+# --- Sales-experience claims (sales job track) -------------------------------
+
+_SALES_MASTER = {
+    "summary": "MIS graduate with help desk experience and an ideal mix of skills.",
+    "skills": ["Active Directory"],
+    "experience": [
+        {
+            "company": "Acme Corp",
+            "title": "Help Desk Technician",
+            "bullets": ["Resolved tickets for faculty and students."],
+        }
+    ],
+    "certifications": [],
+}
+
+
+def _sales_content(bullet: str, cover_letter: str = "I would love to join the team.") -> dict:
+    return {
+        "summary": "MIS graduate with help desk experience.",
+        "skills": ["Active Directory"],
+        "experience": [{"company": "Acme Corp", "title": "Help Desk Technician", "bullets": [bullet]}],
+        "cover_letter": cover_letter,
+    }
+
+
+@pytest.mark.parametrize(
+    "bullet",
+    [
+        "Exceeded quota while resolving tickets for faculty and students.",
+        "Built a pipeline of faculty and students.",
+        "Closed several deals with faculty and students.",
+        "Grew revenue by resolving tickets for faculty and students.",
+        "Managed a book of business of faculty and students.",
+        "Cold-called faculty and students.",
+    ],
+)
+def test_sales_claims_not_in_master_are_flagged(bullet):
+    report = validate_tailored_content(_sales_content(bullet), _SALES_MASTER)
+    assert not report.passed
+    assert [f.category for f in report.flags] == ["sales_claim"]
+
+
+def test_sales_claim_in_the_cover_letter_is_flagged_too():
+    content = _sales_content(
+        "Resolved tickets for faculty and students.",
+        cover_letter="I am ready to start cold calling on day one.",
+    )
+    report = validate_tailored_content(content, _SALES_MASTER)
+    assert [(f.category, f.field) for f in report.flags] == [("sales_claim", "cover_letter")]
+
+
+def test_sales_claim_already_in_master_passes():
+    master = {
+        **_SALES_MASTER,
+        "experience": [
+            {
+                "company": "Acme Corp",
+                "title": "Help Desk Technician",
+                "bullets": ["Resolved tickets and made cold-calls to renew software licenses."],
+            }
+        ],
+    }
+    content = _sales_content("Made cold calls to renew software licenses.")
+    assert validate_tailored_content(content, master).passed
+
+
+def test_ideal_in_master_does_not_allow_deals():
+    # "ideal" contains "deal" -- the master's root must start a word.
+    report = validate_tailored_content(
+        _sales_content("Closed deals with faculty and students."), _SALES_MASTER
+    )
+    assert [f.category for f in report.flags] == ["sales_claim"]
+
+
+def test_ordinary_help_desk_text_has_no_sales_claims():
+    report = validate_tailored_content(
+        _sales_content("Resolved tickets for faculty and students."), _SALES_MASTER
+    )
+    assert report.passed
+
+
+def test_sales_claim_in_a_screening_answer_is_flagged():
+    report = validate_free_text("I consistently exceeded quota.", _SALES_MASTER, field_name="answer")
+    assert [(f.category, f.token) for f in report.flags] == [("sales_claim", "quota")]
+
+
+def test_screening_answer_without_sales_claims_passes():
+    assert validate_free_text("I resolved tickets for faculty and students.", _SALES_MASTER).passed

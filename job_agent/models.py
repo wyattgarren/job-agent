@@ -31,6 +31,15 @@ class ATSType(str, Enum):
     SMARTRECRUITERS = "smartrecruiters"
 
 
+class JobTrack(str, Enum):
+    """Which search a job came from. IT support is the original track;
+    sales (preferably IT/tech sales) was added Dec 2026 with its own
+    keywords, scoring rubric and dashboard view."""
+
+    IT = "IT"
+    SALES = "SALES"
+
+
 class FitTier(str, Enum):
     GOOD_FIT = "good_fit"
     STRETCH = "stretch"
@@ -67,6 +76,12 @@ class Job(SQLModel, table=True):
     # as a badge on the dashboard (e.g. "obfuscated recruiter email").
     ghost_flags: str = "[]"
     keywords_matched: str = "[]"
+    # IT support or sales -- decided at discovery by which keyword list
+    # the title matched (discover/filters.py).
+    track: JobTrack = Field(default=JobTrack.IT, index=True)
+    # Sales track only: how the role pays, from the scoring call
+    # ("base_plus_commission", "commission_only", "salary", "unknown").
+    pay_structure: str | None = None
     state: JobState = Field(default=JobState.DISCOVERED, index=True)
     score: int | None = None
     score_reason: str | None = None

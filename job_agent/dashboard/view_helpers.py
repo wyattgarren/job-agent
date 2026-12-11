@@ -1,8 +1,49 @@
 from __future__ import annotations
 
+from fastapi import Request
 from sqlmodel import Session, func, select
 
-from job_agent.models import Job, JobState
+from job_agent.models import Job, JobState, JobTrack
+
+# The dashboard's IT support / Sales toggle. The choice lives in a cookie
+# so every page (and the queue's 10s refresh) shows the same view.
+TRACK_COOKIE = "track"
+TRACK_CHOICES = [("all", "All"), ("it", "IT support"), ("sales", "Sales")]
+_TRACK_BY_KEY = {"it": JobTrack.IT, "sales": JobTrack.SALES}
+
+# The per-track counts strip at the top of the queue page.
+_STRIP_STATES = [
+    ("To score", [JobState.DISCOVERED]),
+    ("To prefill", [JobState.TAILORED]),
+    ("To approve", [JobState.PENDING_APPROVAL]),
+    ("Needs you", [JobState.NEEDS_HUMAN]),
+    ("Applied", [JobState.APPLIED]),
+]
+
+
+def current_track(request: Request) -> JobTrack | None:
+    """The track picked on the toggle, or None for "All"."""
+    return _TRACK_BY_KEY.get(request.cookies.get(TRACK_COOKIE, "all"))
+
+
+def for_track(query, track: JobTrack | None):
+    """Narrow a select(Job) query to one track; None leaves it alone."""
+    return query if track is None else query.where(Job.track == track)
+
+
+def track_counts(session: Session) -> dict:
+    """{"columns": [...], "rows": [{"key", "label", "counts": [...]}]} for
+    both tracks, from one GROUP BY query."""
+    rows = session.exec(
+        select(Job.track, Job.state, func.count()).group_by(Job.track, Job.state)
+    ).all()
+    by_key = {(track, state): n for track, state, n in rows}
+    out = []
+    for key, label in TRACK_CHOICES[1:]:
+        track = _TRACK_BY_KEY[key]
+        counts = [sum(by_key.get((track, s), 0) for s in states) for _label, states in _STRIP_STATES]
+        out.append({"key": key, "label": label, "counts": counts})
+    return {"columns": [label for label, _states in _STRIP_STATES], "rows": out}
 
 
 def applied_count(session: Session) -> int:
