@@ -281,3 +281,89 @@ def test_fabricated_company_ending_in_abbreviation_still_flagged():
     assert not report.passed
     flagged_tokens = {f.token for f in report.flags}
     assert "Quantum" in flagged_tokens or "Dynamics" in flagged_tokens
+
+
+# --- False positives seen in real runs (2026-12) -------------------------
+
+_CERT_MASTER = {
+    **MASTER,
+    "certifications": [
+        {"name": "CompTIA Competency Certificate: Networking", "status": "earned"},
+    ],
+    "projects": [
+        {
+            "name": "Job Agent",
+            "bullets": ["Validator that checks every AI-tailored resume against real data."],
+        }
+    ],
+}
+
+
+def test_plural_of_a_real_word_passes():
+    report = validate_free_text("I hold two CompTIA Competency Certificates.", _CERT_MASTER)
+    assert report.passed, report.flags
+
+
+def test_hyphen_compound_of_a_real_capitalized_part_passes():
+    # "AI" only appears in the master as part of "AI-tailored".
+    report = validate_free_text("It flags inaccurate AI-generated content.", _CERT_MASTER)
+    assert report.passed, report.flags
+
+
+def test_hyphen_compound_with_an_invented_capitalized_part_still_flags():
+    report = validate_free_text("I ran the Kubernetes-based cluster.", _CERT_MASTER)
+    assert not report.passed
+    assert report.flags[0].token == "Kubernetes-based"
+
+
+def test_digits_inside_the_exact_job_title_pass():
+    title = "Customer Services Rep 1 GW Help Desk (CAS)"
+    report = validate_free_text(
+        f"I am applying for the {title} position.", MASTER, extra_allowed_terms=[title, "State of Georgia"]
+    )
+    assert report.passed, report.flags
+
+
+def test_same_number_outside_the_job_title_still_flags():
+    title = "Customer Services Rep 1"
+    report = validate_free_text(
+        f"For the {title} role, I bring 1 year of help desk work.", MASTER, extra_allowed_terms=[title]
+    )
+    assert [f.token for f in report.flags] == ["1"]
+
+
+def test_company_initialism_passes():
+    company = "National Oceanic and Atmospheric Administration"
+    report = validate_free_text("I would bring this to NOAA.", MASTER, extra_allowed_terms=[company])
+    assert report.passed, report.flags
+
+
+def test_job_description_division_names_still_flag():
+    company = "National Oceanic and Atmospheric Administration"
+    report = validate_free_text(
+        "I want to support the Marine Fisheries team.", MASTER, extra_allowed_terms=[company]
+    )
+    assert {f.token for f in report.flags} == {"Marine", "Fisheries"}
+
+
+def test_bullet_leading_verbs_are_sentence_initial():
+    tailored = {
+        "summary": "",
+        "skills": [],
+        "experience": [
+            {
+                "company": "Acme Corp",
+                "title": "IT Support Intern",
+                "bullets": ["Handled 50+ help desk tickets per week", "Oversaw a 200+ device network"],
+            }
+        ],
+        "cover_letter": "",
+    }
+    report = validate_tailored_content(tailored, MASTER)
+    assert report.passed, report.flags
+
+
+def test_invented_skill_still_flags_with_plural_rule():
+    # Plural matching must not turn a new skill into a known one.
+    report = validate_free_text("Experienced with Kubernetes and Terraform.", MASTER)
+    assert {f.token for f in report.flags} == {"Kubernetes", "Terraform"}

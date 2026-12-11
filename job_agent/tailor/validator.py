@@ -100,7 +100,16 @@ def _master_skill_set(master: dict) -> set[str]:
 
 
 def _master_word_set(master_text: str) -> set[str]:
-    return {normalize(w) for w in _WORD_RE.findall(master_text)}
+    """Every word in the master corpus. A slash/hyphen compound like
+    "AI-assisted" or "Python/FastAPI" also contributes its parts ("ai",
+    "fastapi"), since each part genuinely appears in the resume."""
+    words: set[str] = set()
+    for raw in _WORD_RE.findall(master_text):
+        w = normalize(raw).rstrip(".")
+        words.add(normalize(raw))
+        words.add(w)
+        words |= {p for p in re.split(r"[/\-]", w) if p}
+    return words
 
 
 def _org_name_fields(master: dict) -> list[str]:
@@ -136,6 +145,43 @@ def check_numbers(text: str, field_name: str, master_numbers: set[str]) -> list[
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+")
 
 
+def _inflection_variants(word: str) -> set[str]:
+    """Singular/plural forms of `word`, so "Certificates" matches a real
+    "Certificate" (and vice versa). Only regular English plurals -- no
+    stemming -- so a genuinely different word can't sneak through."""
+    variants = {word}
+    if word.endswith("ies") and len(word) > 4:
+        variants.add(word[:-3] + "y")
+    if word.endswith("es") and len(word) > 3:
+        variants.add(word[:-2])
+    if word.endswith("s") and not word.endswith("ss") and len(word) > 2:
+        variants.add(word[:-1])
+    variants.add(word + "s")
+    variants.add(word + "es")
+    if word.endswith("y"):
+        variants.add(word[:-1] + "ies")
+    return variants
+
+
+def _is_known_word(normalized: str, master_words: set[str], master_skills: set[str]) -> bool:
+    return any(v in master_words or v in master_skills for v in _inflection_variants(normalized))
+
+
+def _is_known_compound(term: str, master_words: set[str], master_skills: set[str]) -> bool:
+    """A slash- or hyphen-joined compound ("Python/JavaScript", "AI-generated")
+    is one token to _CAP_TERM_RE, but the master corpus lists the words
+    separately. Every capitalized part must independently be a real fact;
+    lowercase parts are ordinary English, which this check never examines
+    anywhere else either."""
+    parts = [p for p in re.split(r"[/\-]", term) if p]
+    if len(parts) < 2:
+        return False
+    capitalized = [p for p in parts if p[0].isupper()]
+    if not capitalized:
+        return False
+    return all(_is_known_word(normalize(p), master_words, master_skills) for p in capitalized)
+
+
 def check_capitalized_terms(
     text: str, field_name: str, master_words: set[str], master_skills: set[str]
 ) -> list[FlagItem]:
@@ -154,17 +200,10 @@ def check_capitalized_terms(
                 # sentence-initial capitalization is just English grammar,
                 # not evidence of a proper noun -- skip it.
                 continue
-            if normalized_term in master_words or normalized_term in master_skills:
+            if _is_known_word(normalized_term, master_words, master_skills):
                 continue
-            if "/" in normalized_term:
-                # A slash-joined compound like "Python/JavaScript" is one
-                # token to this regex, but the master corpus lists each
-                # word separately (space-joined, not slash-joined) -- if
-                # every individual part is independently a real fact,
-                # restating them together isn't fabricating anything new.
-                parts = [p for p in normalized_term.split("/") if p]
-                if parts and all(p in master_words or p in master_skills for p in parts):
-                    continue
+            if _is_known_compound(term, master_words, master_skills):
+                continue
             flags.append(FlagItem(category="capitalized_term", token=term, field=field_name))
     return flags
 
@@ -198,13 +237,36 @@ def check_experience_identity(
     return flags
 
 
+_ACRONYM_SKIP_WORDS = {"and", "of", "the", "for", "&", "at", "in", "on"}
+
+
 def _extra_allowed_word_set(extra_allowed_terms: list[str] | None) -> set[str]:
+    """Words of the job title/company, plus the company's initialism
+    (e.g. "NOAA" for "National Oceanic and Atmospheric Administration")."""
     if not extra_allowed_terms:
         return set()
     words: set[str] = set()
     for term in extra_allowed_terms:
-        words |= {normalize(w) for w in _WORD_RE.findall(term or "")}
+        term_words = [normalize(w) for w in _WORD_RE.findall(term or "")]
+        words |= set(term_words)
+        initials = "".join(w[0] for w in term_words if w not in _ACRONYM_SKIP_WORDS)
+        if len(initials) >= 3:
+            words.add(initials)
     return words
+
+
+def _strip_allowed_phrases(text: str, extra_allowed_terms: list[str] | None) -> str:
+    """Blank out exact (case-insensitive) occurrences of the job title and
+    company name before checking. Quoting the posting's own title verbatim
+    ("Customer Services Rep 1 ...") isn't a claim about the candidate, but
+    its digits would otherwise trip check_numbers. Only the exact phrase is
+    removed, so the same number used anywhere else is still checked."""
+    for term in sorted(extra_allowed_terms or [], key=len, reverse=True):
+        term = (term or "").strip()
+        if len(term) < 3:
+            continue
+        text = re.sub(re.escape(term), " ", text, flags=re.IGNORECASE)
+    return text
 
 
 def check_not_json_object(text: str, field_name: str) -> list[FlagItem]:
@@ -239,6 +301,7 @@ def validate_free_text(
     )
     master_skills = _master_skill_set(master)
 
+    text = _strip_allowed_phrases(text, extra_allowed_terms)
     flags = (
         check_numbers(text, field_name, master_numbers)
         + check_capitalized_terms(text, field_name, master_words, master_skills)
@@ -267,11 +330,14 @@ def validate_tailored_content(
     }
     for exp in tailored.get("experience", []) or []:
         key = f"experience_bullets:{exp.get('company')}"
-        free_text_fields[key] = " ".join(exp.get("bullets", []) or [])
+        # Newline-joined so each bullet's leading verb counts as
+        # sentence-initial, same as it does in the master resume.
+        free_text_fields[key] = "\n".join(exp.get("bullets", []) or [])
 
     for field_name, text in free_text_fields.items():
         if not text:
             continue
+        text = _strip_allowed_phrases(text, extra_allowed_terms)
         flags += check_numbers(text, field_name, master_numbers)
         flags += check_capitalized_terms(text, field_name, master_words, master_skills)
 

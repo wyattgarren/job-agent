@@ -214,7 +214,8 @@ def test_tailor_job_manual_apply_validation_failure_keeps_validation_reason(
 
     assert result.state == JobState.NEEDS_HUMAN
     transitions = session.exec(select(StateTransition).where(StateTransition.job_id == job.id)).all()
-    assert transitions[-1].reason == "tailored content failed no-fabrication validation twice"
+    assert transitions[-1].reason.startswith("tailored content failed no-fabrication validation twice")
+    assert "Kubernetes" in transitions[-1].reason  # names what was flagged
 
 
 def test_tailor_job_llm_failure_moves_to_needs_human(session, monkeypatch, tmp_path):
