@@ -437,3 +437,25 @@ def test_job_title_phrase_only_allowed_in_cover_letter():
     }
     report = validate_tailored_content(tailored, MASTER, extra_allowed_terms=[title])
     assert [(f.field, f.token) for f in report.flags] == [("summary", "1")]
+
+
+def test_reversed_certified_in_unearned_flags():
+    for text in ("I am certified in AWS.", "Licensed as a CCNA engineer.", "I am certified in the A+ exam."):
+        report = validate_free_text(text, _CLAIM_MASTER)
+        assert "certification_claim" in [f.category for f in report.flags], text
+
+
+def test_reversed_certified_in_earned_passes():
+    for text in ("I am certified in Network+.", "I am certified in CompTIA Network+, and more."):
+        report = validate_free_text(text, _CLAIM_MASTER)
+        assert report.passed, (text, report.flags)
+
+
+def test_hyphenated_certified_professional_flags():
+    report = validate_free_text("A CompTIA-certified professional.", _CLAIM_MASTER)
+    assert [f.category for f in report.flags] == ["certification_claim"]
+
+
+def test_pursuing_certification_in_passes():
+    report = validate_free_text("I am pursuing certification in CompTIA A+.", _CLAIM_MASTER)
+    assert report.passed, report.flags

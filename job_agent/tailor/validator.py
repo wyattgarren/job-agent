@@ -272,6 +272,7 @@ def _strip_allowed_phrases(text: str, extra_allowed_terms: list[str] | None) -> 
 _CLAIM_WORD_RE = re.compile(
     r"(?i)(?<![A-Za-z])(certified|certifications?|licensed|accredited)(?![A-Za-z])"
 )
+_CLAIM_REVERSED_RE = re.compile(r"(?i)\s+(?:in|as|on|for|by)\s+(?:(?:the|an?)\s+)?")
 _POSSESSIVES = {"my", "our", "your", "his", "her", "their"}
 _CLAIM_NAME_TOKEN_RE = re.compile(r"[A-Za-z0-9+#.:/&]+$")
 # Honest in-progress wording: "pursuing CompTIA Network+ certification".
@@ -294,7 +295,7 @@ def _earned_cert_suffixes(master: dict) -> set[str]:
 
 def check_certification_claims(text: str, field_name: str, master: dict) -> list[FlagItem]:
     """Hard rule: "X certified" / "X-certified" / "X certification" /
-    "X licensed" claims a credential. Flag it unless X names a cert the
+    "X licensed", or reversed "certified in/as/on/for X", claims a credential. Flag it unless X names a cert the
     master resume marks `earned`. A lowercase word before the claim word
     ("my certification") isn't a credential name, so it's left alone, as
     is honest in-progress wording ("pursuing Network+ certification")."""
@@ -305,41 +306,57 @@ def check_certification_claims(text: str, field_name: str, master: dict) -> list
         if (c.get("status") or "").strip().lower() == "earned"
     }
     earned_full = {" ".join(n.split()) for n in earned_full if n}
+
+    def is_name_word(w: str) -> bool:
+        return bool(
+            w
+            and _CLAIM_NAME_TOKEN_RE.match(w)
+            and (w[0].isupper() or any(ch.isdigit() or ch == "+" for ch in w))
+            and normalize(w) not in _COMMON_CAPITALIZED_WORDS
+            and normalize(w) not in _POSSESSIVES
+        )
+
+    def is_earned(name_words: list[str]) -> bool:
+        name = normalize(" ".join(name_words).replace("-", " ").replace(":", " "))
+        return name in earned or any(name.endswith(" " + full) for full in earned_full)
+
     flags: list[FlagItem] = []
     for m in _CLAIM_WORD_RE.finditer(text):
-        before = text[: m.start()]
-        if not before or before[-1] not in " -":
-            continue
-        before = before.rstrip(" -")
-        words = before.split()
-        if not words:
-            continue
-        last = words[-1].strip("\"'(,;")
-        if not last or not (last[0].isupper() or any(ch.isdigit() or ch == "+" for ch in last)):
-            continue
-        # The credential name: trailing run of name-like words (capitalized,
-        # digits, or "+"), up to 5 words, hyphens treated as spaces.
+        before_raw = text[: m.start()]
+        before_words = before_raw.rstrip(" -").split()
+
+        # Forward form: "AWS certified", "AWS-certified professional".
         name_words: list[str] = []
-        for w in reversed(words[-5:]):
-            w = w.strip("\"'(,;")
-            if not w or not _CLAIM_NAME_TOKEN_RE.match(w):
-                break
-            if not (w[0].isupper() or any(ch.isdigit() or ch == "+" for ch in w)):
-                break
-            if normalize(w) in _COMMON_CAPITALIZED_WORDS or normalize(w) in _POSSESSIVES:
-                break
-            name_words.insert(0, w)
+        if before_raw and before_raw[-1] in " -":
+            for w in reversed(before_words[-5:]):
+                w = w.strip("\"'(,;")
+                if not is_name_word(w):
+                    break
+                name_words.insert(0, w)
+        context_words = before_words[: len(before_words) - len(name_words)]
+        token = f"{' '.join(name_words)} {m.group(1)}"
+
+        # Reversed form: "certified in AWS", "licensed as a CCNA".
         if not name_words:
+            after = _CLAIM_REVERSED_RE.match(text[m.end():])
+            if not after:
+                continue
+            for w in text[m.end() + after.end():].split()[:5]:
+                stripped = w.strip("\"'(),;.!?")
+                if not is_name_word(stripped):
+                    break
+                name_words.append(stripped)
+                if w != w.rstrip(",;.!?)"):
+                    break  # punctuation ends the name
+            if not name_words:
+                continue
+            token = f"{m.group(1)}{after.group(0).rstrip()} {' '.join(name_words)}"
+
+        if is_earned(name_words):
             continue
-        name = normalize(" ".join(name_words).replace("-", " ").replace(":", " "))
-        if name in earned or any(name.endswith(" " + full) for full in earned_full):
+        if _IN_PROGRESS_RE.search(" ".join(context_words[-4:])):
             continue
-        window = " ".join(words[-(len(name_words) + 4):-len(name_words) or None])
-        if _IN_PROGRESS_RE.search(window):
-            continue
-        flags.append(
-            FlagItem(category="certification_claim", token=f"{' '.join(name_words)} {m.group(1)}", field=field_name)
-        )
+        flags.append(FlagItem(category="certification_claim", token=token, field=field_name))
     return flags
 
 
