@@ -269,6 +269,80 @@ def _strip_allowed_phrases(text: str, extra_allowed_terms: list[str] | None) -> 
     return text
 
 
+_CLAIM_WORD_RE = re.compile(
+    r"(?i)(?<![A-Za-z])(certified|certifications?|licensed|accredited)(?![A-Za-z])"
+)
+_POSSESSIVES = {"my", "our", "your", "his", "her", "their"}
+_CLAIM_NAME_TOKEN_RE = re.compile(r"[A-Za-z0-9+#.:/&]+$")
+# Honest in-progress wording: "pursuing CompTIA Network+ certification".
+_IN_PROGRESS_RE = re.compile(r"(?i)\b(pursuing|toward|towards|preparing for|studying for|working on)\b")
+
+
+def _earned_cert_suffixes(master: dict) -> set[str]:
+    """Every trailing word sequence of an earned certification's name, so
+    "A+ certified" and "CompTIA A+ certified" both match an earned
+    "CompTIA A+", while "CompTIA-certified" (no specific cert) doesn't."""
+    suffixes: set[str] = set()
+    for cert in master.get("certifications", []) or []:
+        if (cert.get("status") or "").strip().lower() != "earned":
+            continue
+        words = normalize(cert.get("name") or "").replace(":", " ").split()
+        for i in range(len(words)):
+            suffixes.add(" ".join(words[i:]))
+    return suffixes
+
+
+def check_certification_claims(text: str, field_name: str, master: dict) -> list[FlagItem]:
+    """Hard rule: "X certified" / "X-certified" / "X certification" /
+    "X licensed" claims a credential. Flag it unless X names a cert the
+    master resume marks `earned`. A lowercase word before the claim word
+    ("my certification") isn't a credential name, so it's left alone, as
+    is honest in-progress wording ("pursuing Network+ certification")."""
+    earned = _earned_cert_suffixes(master)
+    earned_full = {
+        normalize(c.get("name") or "").replace(":", " ")
+        for c in master.get("certifications", []) or []
+        if (c.get("status") or "").strip().lower() == "earned"
+    }
+    earned_full = {" ".join(n.split()) for n in earned_full if n}
+    flags: list[FlagItem] = []
+    for m in _CLAIM_WORD_RE.finditer(text):
+        before = text[: m.start()]
+        if not before or before[-1] not in " -":
+            continue
+        before = before.rstrip(" -")
+        words = before.split()
+        if not words:
+            continue
+        last = words[-1].strip("\"'(,;")
+        if not last or not (last[0].isupper() or any(ch.isdigit() or ch == "+" for ch in last)):
+            continue
+        # The credential name: trailing run of name-like words (capitalized,
+        # digits, or "+"), up to 5 words, hyphens treated as spaces.
+        name_words: list[str] = []
+        for w in reversed(words[-5:]):
+            w = w.strip("\"'(,;")
+            if not w or not _CLAIM_NAME_TOKEN_RE.match(w):
+                break
+            if not (w[0].isupper() or any(ch.isdigit() or ch == "+" for ch in w)):
+                break
+            if normalize(w) in _COMMON_CAPITALIZED_WORDS or normalize(w) in _POSSESSIVES:
+                break
+            name_words.insert(0, w)
+        if not name_words:
+            continue
+        name = normalize(" ".join(name_words).replace("-", " ").replace(":", " "))
+        if name in earned or any(name.endswith(" " + full) for full in earned_full):
+            continue
+        window = " ".join(words[-(len(name_words) + 4):-len(name_words) or None])
+        if _IN_PROGRESS_RE.search(window):
+            continue
+        flags.append(
+            FlagItem(category="certification_claim", token=f"{' '.join(name_words)} {m.group(1)}", field=field_name)
+        )
+    return flags
+
+
 def check_not_json_object(text: str, field_name: str) -> list[FlagItem]:
     """Catches an LLM answer that's still JSON-object-shaped (e.g.
     '{"screening_answer": "..."}') instead of plain text -- a real
@@ -305,6 +379,7 @@ def validate_free_text(
     flags = (
         check_numbers(text, field_name, master_numbers)
         + check_capitalized_terms(text, field_name, master_words, master_skills)
+        + check_certification_claims(text, field_name, master)
         + check_not_json_object(text, field_name)
     )
     return ValidationReport(passed=len(flags) == 0, flags=flags)
@@ -337,9 +412,13 @@ def validate_tailored_content(
     for field_name, text in free_text_fields.items():
         if not text:
             continue
-        text = _strip_allowed_phrases(text, extra_allowed_terms)
+        if field_name == "cover_letter":
+            # Naming the target role/employer belongs in the cover letter,
+            # not in the summary or a bullet about past work.
+            text = _strip_allowed_phrases(text, extra_allowed_terms)
         flags += check_numbers(text, field_name, master_numbers)
         flags += check_capitalized_terms(text, field_name, master_words, master_skills)
+        flags += check_certification_claims(text, field_name, master)
 
     flags += check_skills_subset(tailored.get("skills", []) or [], master_skills)
     flags += check_experience_identity(

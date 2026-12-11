@@ -367,3 +367,73 @@ def test_invented_skill_still_flags_with_plural_rule():
     # Plural matching must not turn a new skill into a known one.
     report = validate_free_text("Experienced with Kubernetes and Terraform.", MASTER)
     assert {f.token for f in report.flags} == {"Kubernetes", "Terraform"}
+
+
+# --- Certification claims (hard rule: never fabricate) -------------------
+
+_CLAIM_MASTER = {
+    **MASTER,
+    "summary": "Completed AWS Cloud Practitioner coursework.",
+    "certifications": [
+        {"name": "CompTIA A+", "status": "in_progress"},
+        {"name": "CompTIA Network+", "status": "earned"},
+    ],
+}
+
+
+def test_aws_certified_hyphenated_flags():
+    report = validate_free_text("I am AWS-certified.", _CLAIM_MASTER)
+    assert [f.category for f in report.flags] == ["certification_claim"]
+
+
+def test_aws_certified_spaced_flags():
+    report = validate_free_text("I am AWS certified.", _CLAIM_MASTER)
+    assert [f.category for f in report.flags] == ["certification_claim"]
+
+
+def test_comptia_certified_with_only_in_progress_a_plus_flags():
+    master = {**_CLAIM_MASTER, "certifications": [{"name": "CompTIA A+", "status": "in_progress"}]}
+    report = validate_free_text("A CompTIA-certified technician.", master)
+    assert [f.category for f in report.flags] == ["certification_claim"]
+
+
+def test_in_progress_cert_claimed_as_held_flags():
+    report = validate_free_text("I am CompTIA A+ certified.", _CLAIM_MASTER)
+    assert [f.category for f in report.flags] == ["certification_claim"]
+
+
+def test_earned_cert_followed_by_certified_passes():
+    for text in ("I am CompTIA Network+ certified.", "I am Network+ certified.", "I hold the CompTIA Network+ certification."):
+        report = validate_free_text(text, _CLAIM_MASTER)
+        assert report.passed, (text, report.flags)
+
+
+def test_honest_in_progress_and_generic_certification_wording_passes():
+    for text in ("I am pursuing CompTIA A+ certification.", "My certification coursework helped."):
+        report = validate_free_text(text, _CLAIM_MASTER)
+        assert report.passed, (text, report.flags)
+
+
+def test_certification_claim_checked_in_tailored_bullets():
+    tailored = {
+        "summary": "",
+        "skills": [],
+        "experience": [
+            {"company": "Acme Corp", "title": "IT Support Intern", "bullets": ["Supported users as an AWS-certified tech"]}
+        ],
+        "cover_letter": "",
+    }
+    report = validate_tailored_content(tailored, _CLAIM_MASTER)
+    assert "certification_claim" in [f.category for f in report.flags]
+
+
+def test_job_title_phrase_only_allowed_in_cover_letter():
+    title = "Customer Services Rep 1"
+    tailored = {
+        "summary": f"Seeking a {title} role.",
+        "skills": [],
+        "experience": [{"company": "Acme Corp", "title": "IT Support Intern", "bullets": []}],
+        "cover_letter": f"I am applying for the {title} position.",
+    }
+    report = validate_tailored_content(tailored, MASTER, extra_allowed_terms=[title])
+    assert [(f.field, f.token) for f in report.flags] == [("summary", "1")]

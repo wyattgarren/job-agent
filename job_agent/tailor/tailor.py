@@ -100,6 +100,7 @@ _FLAG_HINTS = {
     "capitalized_term": "a name/term that isn't in the master resume, JOB TITLE, or COMPANY",
     "skill": "a skills-list entry that isn't spelled exactly like one of the master resume's skills",
     "experience_identity": "a company/title pair that doesn't exactly match a master resume experience entry",
+    "certification_claim": "claims a certification/license the master resume doesn't mark as earned",
     "malformed_json": "an answer wrapped in JSON instead of plain text",
 }
 
