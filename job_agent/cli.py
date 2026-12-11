@@ -27,10 +27,12 @@ from job_agent.runner.summary import build_scheduled_run_summary
 from job_agent.scheduling.launchd import (
     DASHBOARD_LABEL,
     SCHEDULED_LABEL,
+    InstallError,
     install,
+    kickstart,
     render_dashboard_plist,
     render_scheduled_plist,
-    status,
+    status_summary,
     uninstall,
 )
 from job_agent.score import score_pending_jobs
@@ -210,30 +212,56 @@ def cmd_dashboard(args: argparse.Namespace) -> None:
     uvicorn.run("job_agent.dashboard.app:app", host=args.host, port=args.port, reload=False)
 
 
+def _install_agent(label: str, plist_xml: str) -> None:
+    try:
+        path = install(label, plist_xml)
+    except InstallError as exc:
+        print(f"Install failed: {exc}")
+        raise SystemExit(1) from exc
+    print(f"Installed {label} ({path}).")
+
+
 def cmd_schedule_install(args: argparse.Namespace) -> None:
     settings = get_settings()
-    install(SCHEDULED_LABEL, render_scheduled_plist(settings))
-    logger.info("Installed %s", SCHEDULED_LABEL)
+    _install_agent(SCHEDULED_LABEL, render_scheduled_plist(settings))
+    print(
+        f"Runs daily at {settings.schedule.morning_time} and {settings.schedule.evening_time}. "
+        "Test it now with `python -m job_agent schedule run-now`, then check the dashboard's "
+        f"Runs page and {SCHEDULED_LOG_PATH}."
+    )
 
 
 def cmd_schedule_uninstall(args: argparse.Namespace) -> None:
     uninstall(SCHEDULED_LABEL)
-    logger.info("Uninstalled %s", SCHEDULED_LABEL)
+    print(f"Uninstalled {SCHEDULED_LABEL}.")
 
 
 def cmd_schedule_status(args: argparse.Namespace) -> None:
-    print(status(SCHEDULED_LABEL))
+    settings = get_settings()
+    print(status_summary(SCHEDULED_LABEL, render_scheduled_plist(settings)))
+    print(status_summary(DASHBOARD_LABEL, render_dashboard_plist(settings)))
+
+
+def cmd_schedule_run_now(args: argparse.Namespace) -> None:
+    try:
+        kickstart(SCHEDULED_LABEL)
+    except InstallError as exc:
+        print(str(exc))
+        raise SystemExit(1) from exc
+    print(
+        "Started a scheduled run in the background. It shows on the Runs page right away "
+        f"and logs to {SCHEDULED_LOG_PATH}."
+    )
 
 
 def cmd_schedule_install_dashboard(args: argparse.Namespace) -> None:
     settings = get_settings()
-    install(DASHBOARD_LABEL, render_dashboard_plist(settings))
-    logger.info("Installed %s", DASHBOARD_LABEL)
+    _install_agent(DASHBOARD_LABEL, render_dashboard_plist(settings))
 
 
 def cmd_schedule_uninstall_dashboard(args: argparse.Namespace) -> None:
     uninstall(DASHBOARD_LABEL)
-    logger.info("Uninstalled %s", DASHBOARD_LABEL)
+    print(f"Uninstalled {DASHBOARD_LABEL}.")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -320,8 +348,13 @@ def build_parser() -> argparse.ArgumentParser:
         "uninstall", help="Uninstall the twice-daily LaunchAgent."
     ).set_defaults(func=cmd_schedule_uninstall)
     schedule_subparsers.add_parser(
-        "status", help="Show whether the twice-daily LaunchAgent is loaded."
+        "status",
+        help="Show whether both LaunchAgents are loaded, their last exit code, and whether "
+        "their paths still match this checkout.",
     ).set_defaults(func=cmd_schedule_status)
+    schedule_subparsers.add_parser(
+        "run-now", help="Start the scheduled run immediately through launchd, to test the install."
+    ).set_defaults(func=cmd_schedule_run_now)
     schedule_subparsers.add_parser(
         "install-dashboard", help="Install the always-on dashboard LaunchAgent."
     ).set_defaults(func=cmd_schedule_install_dashboard)

@@ -136,7 +136,7 @@ def build_run_status(
         return RunStatusCard(
             level="none",
             headline="No scheduled runs recorded yet",
-            detail="Runs show up here once `python -m job_agent schedule install` is set up.",
+            detail="Run `python -m job_agent schedule install`, then `schedule run-now` to test it.",
             key="none",
         )
 

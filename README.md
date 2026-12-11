@@ -164,12 +164,17 @@ LaunchAgents, instead of leaving a terminal running:
 
 ```bash
 python -m job_agent schedule install              # twice-daily discover -> score -> tailor
-python -m job_agent schedule status               # is it loaded? when does it next run?
+python -m job_agent schedule run-now              # fire it once right now to test the install
+python -m job_agent schedule status               # loaded? last exit code? paths still match?
 python -m job_agent schedule uninstall
 
 python -m job_agent schedule install-dashboard     # dashboard always reachable at :8000
 python -m job_agent schedule uninstall-dashboard
 ```
+
+Run these from the repo with the `.venv` active. `install` is safe to run again. If you move the repo
+folder, both agents keep pointing at the old path and stop working, so re-run `install` and
+`install-dashboard` from the new location; `schedule status` flags this as a path mismatch.
 
 The scheduled run (times set in `config/settings.yaml`'s `schedule:` block, 7:30 AM / 6:00 PM by
 default) does **discover → score → tailor only — never prefill, never opens a browser.** Jobs that
@@ -197,7 +202,7 @@ is a new result. The **Runs** page lists the full history.
 pytest
 ```
 
-596 tests, no live network/LLM calls in the suite, and no real external browser calls (automated
+602 tests, no live network/LLM calls in the suite, and no real external browser calls (automated
 fixtures navigate to local files only) — external interactions (the Greenhouse,
 Lever, Workday, and USAJobs APIs, the `claude` CLI, a real application form) were verified by hand during
 development and are then exercised in tests against saved fixtures or mocks. The Ashby and SmartRecruiters
