@@ -286,3 +286,10 @@ def test_alias_entries_count_as_technical_even_next_to_soft_skill_words():
     assert not is_technical("CDL Class A", CERT, ALIASES)
     # Unrecognized and not tech-sounding: left out.
     assert not is_technical("Experience in a healthcare setting", SKILL, ALIASES)
+
+
+def test_on_site_and_customer_service_wording_does_not_drop_it_work():
+    from job_agent.gaps import is_technical
+
+    assert is_technical("on-site network support", SKILL, ALIASES)
+    assert is_technical("customer service in an IT support environment", SKILL, ALIASES)
