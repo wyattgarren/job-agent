@@ -5,6 +5,7 @@ import os
 import plistlib
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 from job_agent.config import PROJECT_ROOT, Settings
@@ -125,6 +126,28 @@ def preflight(plist_xml: str) -> None:
             Path(plist[key]).parent.mkdir(parents=True, exist_ok=True)
 
 
+_BOOTOUT_WAIT_SECONDS = 5.0
+_POLL_SECONDS = 0.25
+_BOOTSTRAP_RETRY_DELAY = 2.0
+_BOOTSTRAP_ATTEMPTS = 3
+
+
+def _is_loaded(label: str) -> bool:
+    result = subprocess.run(
+        ["launchctl", "print", _domain_target(label)], capture_output=True, text=True
+    )
+    return result.returncode == 0
+
+
+def _wait_until_unloaded(label: str) -> None:
+    """`launchctl bootout` returns before launchd has finished tearing a
+    running job down (the dashboard is KeepAlive, so it usually is
+    running). Bootstrapping during that window fails with error 5."""
+    deadline = time.monotonic() + _BOOTOUT_WAIT_SECONDS
+    while _is_loaded(label) and time.monotonic() < deadline:
+        time.sleep(_POLL_SECONDS)
+
+
 def install(label: str, plist_xml: str) -> Path:
     """Write the plist and (re)load it. Safe to run again: an agent that is
     already loaded, maybe from an old checkout path, is booted out first,
@@ -137,17 +160,31 @@ def install(label: str, plist_xml: str) -> Path:
     subprocess.run(
         ["launchctl", "bootout", _domain_target(label)], check=False, capture_output=True
     )
-    path.write_text(plist_xml)
-    result = subprocess.run(
-        ["launchctl", "bootstrap", f"gui/{os.getuid()}", str(path)],
-        capture_output=True,
-        text=True,
+    _wait_until_unloaded(label)
+    # A label left disabled (e.g. by `launchctl disable` or an old unload -w)
+    # also makes bootstrap fail with error 5; enabling is a no-op otherwise.
+    subprocess.run(
+        ["launchctl", "enable", _domain_target(label)], check=False, capture_output=True
     )
-    if result.returncode != 0:
-        raise InstallError(
-            f"launchctl bootstrap failed ({result.returncode}): "
-            f"{(result.stderr or result.stdout or '').strip()}"
+    path.write_text(plist_xml)
+    for attempt in range(1, _BOOTSTRAP_ATTEMPTS + 1):
+        result = subprocess.run(
+            ["launchctl", "bootstrap", f"gui/{os.getuid()}", str(path)],
+            capture_output=True,
+            text=True,
         )
+        if result.returncode == 0:
+            break
+        if result.returncode != 5 or attempt == _BOOTSTRAP_ATTEMPTS:
+            raise InstallError(
+                f"launchctl bootstrap failed ({result.returncode}): "
+                f"{(result.stderr or result.stdout or '').strip()} "
+                f"If it keeps failing, run `launchctl bootout {_domain_target(label)}`, "
+                "wait a few seconds, and try again."
+            )
+        logger.info("bootstrap returned 5 (attempt %d); retrying", attempt)
+        time.sleep(_BOOTSTRAP_RETRY_DELAY)
+        _wait_until_unloaded(label)
     logger.info("Installed and bootstrapped %s (%s)", label, path)
     return path
 

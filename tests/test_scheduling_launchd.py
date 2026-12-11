@@ -105,12 +105,16 @@ def _fake_plist(tmp_path) -> str:
     ).decode("utf-8")
 
 
-def _record_runs(monkeypatch, returncode=0, stderr=""):
+def _record_runs(monkeypatch, returncode=0, stderr="", print_returncode=1):
+    """Fake launchctl. `print` (the is-loaded check) returns print_returncode;
+    every other verb returns returncode."""
     calls = []
+    monkeypatch.setattr(launchd_module.time, "sleep", lambda s: None)
 
     def fake_run(argv, **kwargs):
         calls.append(argv)
-        return type("R", (), {"returncode": returncode, "stdout": "", "stderr": stderr})()
+        rc = print_returncode if argv[1] == "print" else returncode
+        return type("R", (), {"returncode": rc, "stdout": "", "stderr": stderr})()
 
     monkeypatch.setattr(launchd_module.subprocess, "run", fake_run)
     return calls
@@ -131,6 +135,8 @@ def test_install_boots_out_then_bootstraps(tmp_path, monkeypatch):
     # hit "Bootstrap failed: 5: Input/output error".
     assert calls == [
         ["launchctl", "bootout", "gui/501/com.example.test"],
+        ["launchctl", "print", "gui/501/com.example.test"],
+        ["launchctl", "enable", "gui/501/com.example.test"],
         ["launchctl", "bootstrap", "gui/501", str(plist_path)],
     ]
     # launchd won't create the log folder itself.
@@ -144,6 +150,57 @@ def test_install_raises_readable_error_when_bootstrap_fails(tmp_path, monkeypatc
 
     with pytest.raises(InstallError, match="Input/output error"):
         install("com.example.test", _fake_plist(tmp_path))
+
+
+def test_install_waits_for_bootout_to_finish_before_bootstrap(tmp_path, monkeypatch):
+    monkeypatch.setattr(launchd_module, "LAUNCH_AGENTS_DIR", tmp_path / "LaunchAgents")
+    monkeypatch.setattr(launchd_module.os, "getuid", lambda: 501)
+    monkeypatch.setattr(launchd_module.time, "sleep", lambda s: None)
+    calls = []
+    still_loaded = iter([0, 0, 1])  # loaded twice after bootout, then gone
+
+    def fake_run(argv, **kwargs):
+        calls.append(argv[1])
+        rc = next(still_loaded) if argv[1] == "print" else 0
+        return type("R", (), {"returncode": rc, "stdout": "", "stderr": ""})()
+
+    monkeypatch.setattr(launchd_module.subprocess, "run", fake_run)
+
+    install("com.example.test", _fake_plist(tmp_path))
+
+    assert calls == ["bootout", "print", "print", "print", "enable", "bootstrap"]
+
+
+def test_install_retries_bootstrap_on_error_5(tmp_path, monkeypatch):
+    monkeypatch.setattr(launchd_module, "LAUNCH_AGENTS_DIR", tmp_path / "LaunchAgents")
+    monkeypatch.setattr(launchd_module.os, "getuid", lambda: 501)
+    monkeypatch.setattr(launchd_module.time, "sleep", lambda s: None)
+    bootstrap_results = iter([5, 0])
+    calls = []
+
+    def fake_run(argv, **kwargs):
+        calls.append(argv[1])
+        if argv[1] == "bootstrap":
+            rc = next(bootstrap_results)
+        else:
+            rc = 1 if argv[1] == "print" else 0
+        return type("R", (), {"returncode": rc, "stdout": "", "stderr": "5: Input/output error"})()
+
+    monkeypatch.setattr(launchd_module.subprocess, "run", fake_run)
+
+    install("com.example.test", _fake_plist(tmp_path))
+
+    assert calls.count("bootstrap") == 2
+
+
+def test_install_does_not_retry_other_bootstrap_errors(tmp_path, monkeypatch):
+    monkeypatch.setattr(launchd_module, "LAUNCH_AGENTS_DIR", tmp_path / "LaunchAgents")
+    monkeypatch.setattr(launchd_module.os, "getuid", lambda: 501)
+    calls = _record_runs(monkeypatch, returncode=37, stderr="nope")
+
+    with pytest.raises(InstallError, match="37"):
+        install("com.example.test", _fake_plist(tmp_path))
+    assert [c[1] for c in calls].count("bootstrap") == 1
 
 
 def test_install_refuses_when_venv_python_missing(tmp_path, monkeypatch):
