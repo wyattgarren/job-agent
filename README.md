@@ -155,13 +155,20 @@ Logs to `logs/scheduled.log`; the dashboard agent logs to `logs/dashboard.log` (
 gitignored). Installing either writes a plist to `~/Library/LaunchAgents/` with this machine's
 resolved `.venv` and `claude` CLI paths baked in — nothing machine-specific is committed to the repo.
 
+Every scheduled run is recorded in the `scheduledrun` table (success, finished with errors, skipped,
+or failed, plus discovered/scored/tailored counts), including runs that skipped or failed before
+doing any work. Every dashboard page shows a small card in the bottom-right corner with the latest
+result, and it turns red if a run failed, never finished, or a scheduled slot was missed (nothing
+started within `internet_wait_minutes` + 60 minutes of it). Dismissing the card hides it until there
+is a new result. The **Runs** page lists the full history.
+
 ## Tests
 
 ```bash
 pytest
 ```
 
-431 tests, no live network/LLM calls in the suite, and no real external browser calls (automated
+446 tests, no live network/LLM calls in the suite, and no real external browser calls (automated
 fixtures navigate to local files only) — external interactions (the Greenhouse,
 Lever, Workday, and USAJobs APIs, the `claude` CLI, a real application form) were verified by hand during
 development and are then exercised in tests against saved fixtures or mocks. See `tests/fixtures/`

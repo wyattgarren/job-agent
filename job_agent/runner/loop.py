@@ -21,9 +21,13 @@ logger = logging.getLogger(__name__)
 DEFAULT_CYCLE_SECONDS = 300
 
 
-def run_cycle(settings: Settings, include_prefill: bool = True) -> None:
+def run_cycle(settings: Settings, include_prefill: bool = True) -> dict[str, int | str]:
+    """Runs each stage and returns {stage name: items processed} for the
+    stages that worked, or {stage name: error message} for ones that raised.
+    """
     # Opens its own short-lived session rather than taking one as a
     # parameter, so each cycle's DB work is fully self-contained.
+    results: dict[str, int | str] = {}
     with get_session(settings.database_path) as session:
         stages = [
             ("discover", lambda: run_discovery(session, settings)),
@@ -36,8 +40,11 @@ def run_cycle(settings: Settings, include_prefill: bool = True) -> None:
             try:
                 result = stage_fn()
                 logger.info("Stage %s processed %d item(s)", name, len(result))
+                results[name] = len(result)
             except Exception as exc:  # noqa: BLE001 -- one bad cycle must not kill the loop
                 logger.error("Stage %s failed: %s", name, exc)
+                results[name] = str(exc) or type(exc).__name__
+    return results
 
 
 def run_for_duration(

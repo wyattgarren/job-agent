@@ -5,7 +5,16 @@ import argparse
 import job_agent.cli as cli_module
 import job_agent.runner.loop as loop_module
 from job_agent.config import Settings
-from job_agent.runner.lock import try_acquire_run_lock, release_run_lock
+from job_agent.db import get_session
+from job_agent.models import ScheduledRun, ScheduledRunStatus
+from job_agent.runner.lock import release_run_lock, try_acquire_run_lock
+
+
+def _scheduled_runs(settings) -> list[ScheduledRun]:
+    from sqlmodel import select
+
+    with get_session(settings.database_path) as session:
+        return list(session.exec(select(ScheduledRun).order_by(ScheduledRun.id)).all())
 
 
 def test_cmd_run_does_not_crash_after_session_closes(tmp_path, monkeypatch):
@@ -87,6 +96,10 @@ def test_cmd_scheduled_run_skips_when_lock_already_held(tmp_path, monkeypatch):
 
     assert called == []
     assert notified == []
+    runs = _scheduled_runs(settings)
+    assert [(r.status, r.detail) for r in runs] == [
+        (ScheduledRunStatus.SKIPPED, "another run was already in progress")
+    ]
 
 
 def test_cmd_scheduled_run_skips_and_notifies_when_offline(tmp_path, monkeypatch):
@@ -106,6 +119,8 @@ def test_cmd_scheduled_run_skips_and_notifies_when_offline(tmp_path, monkeypatch
 
     assert called == []
     assert notified == ["skipped: no internet"]
+    runs = _scheduled_runs(settings)
+    assert [(r.status, r.detail) for r in runs] == [(ScheduledRunStatus.SKIPPED, "no internet")]
 
 
 class _FakeLLMClient:
@@ -145,6 +160,67 @@ def test_cmd_scheduled_run_runs_one_cycle_and_sends_summary(tmp_path, monkeypatc
 
     assert calls == [False]
     assert len(notified) == 1
+    runs = _scheduled_runs(settings)
+    assert len(runs) == 1
+    assert runs[0].status == ScheduledRunStatus.SUCCESS
+    assert runs[0].ended_at is not None
+    assert runs[0].summary_text == notified[0]
+
+
+def _setup_healthy_scheduled_run(tmp_path, monkeypatch, run_cycle_fn):
+    settings = Settings()
+    settings.paths.database = str(tmp_path / "scheduled_test.db")
+    monkeypatch.setattr(cli_module, "get_settings", lambda: settings)
+    monkeypatch.setattr(cli_module, "RUN_LOCK_PATH", tmp_path / "run.lock")
+    monkeypatch.setattr(cli_module, "configure_logging", lambda *a, **k: None)
+    monkeypatch.setattr(cli_module, "wait_for_internet", lambda **k: True)
+    monkeypatch.setattr(cli_module, "get_llm_client", lambda settings: _FakeLLMClient("OK"))
+    monkeypatch.setattr(cli_module.time, "sleep", lambda s: None)
+    monkeypatch.setattr(cli_module, "send_notification", lambda settings, text: None)
+    monkeypatch.setattr(cli_module, "run_cycle", run_cycle_fn)
+    return settings
+
+
+def test_cmd_scheduled_run_records_stage_counts(tmp_path, monkeypatch):
+    settings = _setup_healthy_scheduled_run(
+        tmp_path, monkeypatch,
+        lambda settings, include_prefill=True: {"discover": 12, "score": 8, "tailor": 3},
+    )
+    cli_module.cmd_scheduled_run(argparse.Namespace())
+
+    (run,) = _scheduled_runs(settings)
+    assert run.status == ScheduledRunStatus.SUCCESS
+    assert (run.discovered, run.scored, run.tailored) == (12, 8, 3)
+
+
+def test_cmd_scheduled_run_records_partial_when_a_stage_fails(tmp_path, monkeypatch):
+    settings = _setup_healthy_scheduled_run(
+        tmp_path, monkeypatch,
+        lambda settings, include_prefill=True: {"discover": 5, "score": "LLM timed out", "tailor": 0},
+    )
+    cli_module.cmd_scheduled_run(argparse.Namespace())
+
+    (run,) = _scheduled_runs(settings)
+    assert run.status == ScheduledRunStatus.PARTIAL
+    assert run.detail == "score failed: LLM timed out"
+    assert run.discovered == 5
+
+
+def test_cmd_scheduled_run_records_crash_as_failed_and_reraises(tmp_path, monkeypatch):
+    def boom(settings, include_prefill=True):
+        raise RuntimeError("disk full")
+
+    settings = _setup_healthy_scheduled_run(tmp_path, monkeypatch, boom)
+    try:
+        cli_module.cmd_scheduled_run(argparse.Namespace())
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("expected the crash to propagate")
+
+    (run,) = _scheduled_runs(settings)
+    assert run.status == ScheduledRunStatus.FAILED
+    assert run.detail == "crashed: disk full"
 
 
 def test_cmd_scheduled_run_skips_and_alerts_when_claude_health_check_fails(tmp_path, monkeypatch):
@@ -162,8 +238,6 @@ def test_cmd_scheduled_run_skips_and_alerts_when_claude_health_check_fails(tmp_p
     sleeps = []
     monkeypatch.setattr(cli_module.time, "sleep", lambda s: sleeps.append(s))
 
-    init_db_calls = []
-    monkeypatch.setattr(cli_module, "init_db", lambda path: init_db_calls.append(path))
     run_cycle_calls = []
     monkeypatch.setattr(cli_module, "run_cycle", lambda *a, **k: run_cycle_calls.append(1))
     notified = []
@@ -173,8 +247,12 @@ def test_cmd_scheduled_run_skips_and_alerts_when_claude_health_check_fails(tmp_p
 
     assert fake_client.calls == 2  # one retry, then gave up
     assert sleeps == [15]
-    assert init_db_calls == []
     assert run_cycle_calls == []
+    # No job work happened, but the failed run is on record for the dashboard.
+    runs = _scheduled_runs(settings)
+    assert [(r.status, r.detail) for r in runs] == [
+        (ScheduledRunStatus.FAILED, "claude CLI not working (check login)")
+    ]
     assert notified == ["scheduled run failed: claude CLI not working (check login)"]
 
 

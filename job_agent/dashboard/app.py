@@ -10,6 +10,7 @@ from job_agent.dashboard import (
     routes_applications,
     routes_gaps,
     routes_queue,
+    routes_runs,
     routes_settings,
 )
 
@@ -30,6 +31,7 @@ def create_app() -> FastAPI:
     app.include_router(routes_settings.router)
     app.include_router(routes_applications.router)
     app.include_router(routes_gaps.router)
+    app.include_router(routes_runs.router)
     return app
 
 

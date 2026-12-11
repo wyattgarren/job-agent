@@ -1,0 +1,11 @@
+<div class="run-card run-{{ card.level }}" data-key="{{ card.key }}" role="status">
+  <div class="run-card-head">
+    <strong>
+      {% if card.level == "ok" %}&#10003;{% elif card.level == "running" %}&#8635;{% elif card.level == "none" %}&#8505;{% else %}&#9888;{% endif %}
+      {{ card.headline }}
+    </strong>
+    <button type="button" class="run-card-close" aria-label="Dismiss" onclick="dismissRunCard(this)">&times;</button>
+  </div>
+  <div class="run-card-detail">{{ card.detail }}</div>
+  <a class="run-card-link" href="/runs">Run history</a>
+</div>

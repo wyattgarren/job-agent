@@ -1,0 +1,35 @@
+{% extends "base.html.jinja" %}
+{% block title %}Scheduled runs -- job-agent{% endblock %}
+{% block content %}
+<h1>Scheduled runs</h1>
+<p class="footnote">Runs at {{ schedule.morning_time }} and {{ schedule.evening_time }} (24-hour, this Mac's time).
+  Times below are this Mac's local time.</p>
+
+<section>
+  <p class="run-now run-{{ card.level }}"><strong>{{ card.headline }}</strong><br>{{ card.detail }}</p>
+</section>
+
+<section>
+  {% if runs %}
+  <table>
+    <thead>
+      <tr><th>Started</th><th>Result</th><th>Discovered</th><th>Scored</th><th>Tailored</th><th>Details</th></tr>
+    </thead>
+    <tbody>
+      {% for run in runs %}
+      <tr>
+        <td>{{ run.started_at | local_time }}</td>
+        <td><span class="run-pill run-pill-{{ run.status.value }}">{{ run.status.value }}</span></td>
+        <td>{{ run.discovered }}</td>
+        <td>{{ run.scored }}</td>
+        <td>{{ run.tailored }}</td>
+        <td>{{ run.detail or run.summary_text }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty-state">No scheduled runs recorded yet.</p>
+  {% endif %}
+</section>
+{% endblock %}
