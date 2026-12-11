@@ -249,8 +249,11 @@ sources:
     board_token: "KellyRecruiting"
     apply_mode: manual
     manual_apply_reason: "no SmartRecruiters form prefill yet"
-    # Kelly's board is national and large: list US postings only, and
-    # read up to 3000 of them (30 list calls) per run.
+    # Kelly's board was national and large when verified in Dec 2026, so
+    # this lists US postings only and caps reads at 3000 (30 list calls)
+    # per run. As of Dec 2026 the live board has shrunk to ~14 postings
+    # total -- that's the board itself, not this filter -- but the US-only
+    # scope and headroom are left in place for whenever it grows back.
     search_params: {country: "us"}
     max_postings: 3000
     keywords: *it_keywords
