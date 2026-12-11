@@ -128,7 +128,7 @@ What's different for sales jobs:
 | Discover | `filters.sales_title_exclude` drops retail-floor and enterprise/strategic AE titles, and a posting tied to another state's territory ("Remote - Ohio, USA") is dropped. Seniority words still apply. |
 | Ghost filter | Pay-to-join, starter kits, MLM / "network marketing", and commission-only pay pitched with "be your own boss"-style lines are dropped. Commission-only, 1099 and similar get a CHECK POSTING badge. Real base + commission or uncapped OTE roles pass with no flag. |
 | Score | Still **one** LLM call per job, with a sales rubric: customer-facing work, communication and your IT background count, tech sales scores highest, and non-tech sales loses about 15 points. The same call reports the pay structure (shown as a badge) and whether it's tech sales. |
-| Tailor | A short emphasis note puts real customer-facing and communication content first. It never adds sales experience, and the no-fabrication validator is unchanged. |
+| Tailor | A short emphasis note puts real customer-facing and communication content first. The validator also flags sales-experience words (quota, pipeline, closed deals, revenue, book of business, cold calling) in any tailored resume or cover letter unless your master resume already uses them, so a sales claim can't be invented. |
 | Skill gaps | Sales jobs keep every requirement (e.g. "B2B sales experience", CRM tools), since the tech-only filter would hide exactly the gaps that matter there. |
 
 The dashboard has an **All / IT support / Sales** toggle under the nav (remembered in a cookie). It
@@ -197,7 +197,7 @@ is a new result. The **Runs** page lists the full history.
 pytest
 ```
 
-558 tests, no live network/LLM calls in the suite, and no real external browser calls (automated
+594 tests, no live network/LLM calls in the suite, and no real external browser calls (automated
 fixtures navigate to local files only) — external interactions (the Greenhouse,
 Lever, Workday, and USAJobs APIs, the `claude` CLI, a real application form) were verified by hand during
 development and are then exercised in tests against saved fixtures or mocks. The Ashby and SmartRecruiters

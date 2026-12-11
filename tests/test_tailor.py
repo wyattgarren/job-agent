@@ -132,3 +132,26 @@ def test_draft_screening_answer_rejects_answer_that_is_still_json_after_unwrap()
     assert result.report.passed
     assert len(llm.calls) == 2
     assert result.content["answer"] == "I worked with Active Directory at Acme Corp."
+
+
+def test_correction_prompt_includes_previous_answer_and_specific_flags():
+    llm = FakeLLMClient([BAD_CONTENT, GOOD_CONTENT])
+    tailor_with_retry(llm, MASTER, "IT Support Technician", "GitLab", "Help desk role.")
+    retry = llm.calls[1]
+    assert "YOUR PREVIOUS ANSWER" in retry
+    assert "MIS graduate skilled in Kubernetes." in retry
+    assert "'Kubernetes' in skills" in retry
+    assert "ONLY those items fixed" in retry
+
+
+def test_requisition_id_is_dropped_from_prompt_title_but_still_allowed():
+    from job_agent.tailor.tailor import clean_job_title
+
+    assert clean_job_title("AI & Technology Support Intern (Job 1552)") == "AI & Technology Support Intern"
+    assert clean_job_title("IT Specialist (Applications Software)") == "IT Specialist (Applications Software)"
+
+    content = {**GOOD_CONTENT, "cover_letter": "I'm applying for the IT Support Technician (Job 1552) role."}
+    llm = FakeLLMClient([content])
+    result = tailor_with_retry(llm, MASTER, "IT Support Technician (Job 1552)", "GitLab", "Help desk role.")
+    assert "JOB TITLE: IT Support Technician\n" in llm.calls[0]
+    assert result.report.passed, result.report.flags

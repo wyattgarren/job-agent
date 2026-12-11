@@ -55,7 +55,12 @@ def tailor_job(session: Session, settings: Settings, job: Job, master_resume: di
     if not application.validator_passed:
         session.add(application)
         session.commit()
-        _transition(session, job, JobState.NEEDS_HUMAN, "tailored content failed no-fabrication validation twice", settings)
+        flagged = sorted({f.token for f in result.report.flags}) if result.report else []
+        reason = "tailored content failed no-fabrication validation twice"
+        if flagged:
+            shown = ", ".join(repr(t) for t in flagged[:5])
+            reason += f" (flagged: {shown}{', ...' if len(flagged) > 5 else ''})"
+        _transition(session, job, JobState.NEEDS_HUMAN, reason, settings)
         return job
 
     output_dir = settings.output_dir / str(job.id)
