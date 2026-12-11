@@ -49,7 +49,7 @@ def test_fetch_maps_fields_and_uses_detail():
     assert first.ats_type == ATSType.SMARTRECRUITERS
     assert first.company == "Example Staffing"
     assert first.external_id == "744000012345678"
-    assert first.url == DETAIL_PAYLOAD["postingUrl"]
+    assert first.url == "https://jobs.smartrecruiters.com/ExampleStaffing/744000012345678"
     assert first.location == "Atlanta, GA"
     assert first.remote is False
     assert "Active Directory" in first.description_raw
@@ -69,10 +69,21 @@ def test_only_title_matches_get_a_detail_call():
     assert forklift.url == "https://jobs.smartrecruiters.com/ExampleStaffing/744000011112222"
 
 
-def test_failed_detail_call_keeps_the_job():
-    raw_jobs = _fetcher(detail_status=500).fetch_jobs(SOURCE)
-    help_desk = next(j for j in raw_jobs if j.title == "IT Help Desk Technician")
-    assert help_desk.description_raw == ""
+def test_failed_detail_call_fails_the_whole_source():
+    # A title match without a description must never be returned: it
+    # would be scored on its title alone and never refilled.
+    with pytest.raises(httpx.HTTPStatusError):
+        _fetcher(detail_status=500).fetch_jobs(SOURCE)
+
+
+def test_url_is_stable_whether_or_not_detail_was_fetched():
+    # URL is the dedupe key: the same posting must get the same URL from
+    # a run that fetched its detail and one that didn't.
+    with_detail = _fetcher().fetch_jobs(SOURCE)
+    without_detail = _fetcher().fetch_jobs({**SOURCE, "keywords": ["no such title"]})
+    urls_with = {j.external_id: j.url for j in with_detail}
+    urls_without = {j.external_id: j.url for j in without_detail}
+    assert urls_with == urls_without
 
 
 def test_remote_location():

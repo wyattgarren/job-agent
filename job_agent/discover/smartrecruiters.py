@@ -70,17 +70,24 @@ class SmartRecruitersFetcher(SourceFetcher):
         postings = self._list_postings(list_url, search_params, max_postings)
 
         raw_jobs = []
+        detail_error: Exception | None = None
         for posting in postings:
             description = ""
-            posting_url = None
             if title_matches_keywords(posting.get("name", ""), keywords):
-                detail = self._fetch_detail(f"{list_url}/{posting['id']}")
-                if detail is not None:
-                    description = _detail_description(detail)
-                    posting_url = detail.get("postingUrl")
-            raw = self._to_raw_job(posting, company, company_id, description, posting_url)
+                try:
+                    description = _detail_description(self._fetch_detail(f"{list_url}/{posting['id']}"))
+                except (httpx.HTTPError, ValueError) as exc:
+                    detail_error = exc
+                    continue
+            raw = self._to_raw_job(posting, company, company_id, description)
             if raw is not None:
                 raw_jobs.append(raw)
+        if detail_error is not None:
+            # All-or-nothing, like USAJobs: a title match without its
+            # description would be scored on the title alone and never
+            # refilled later (its URL is already known), so fail the whole
+            # source and let the pipeline's retry/backoff handle it.
+            raise detail_error
         return raw_jobs
 
     def _list_postings(self, list_url: str, search_params: dict, max_postings: int) -> list[dict]:
@@ -101,21 +108,14 @@ class SmartRecruitersFetcher(SourceFetcher):
                 self.truncated = True
                 return postings[:max_postings]
 
-    def _fetch_detail(self, url: str) -> dict | None:
+    def _fetch_detail(self, url: str) -> dict:
         time.sleep(self._detail_delay)
-        try:
-            response = self._client.get(url)
-            response.raise_for_status()
-            return response.json()
-        except (httpx.HTTPError, ValueError):
-            # One bad detail call shouldn't sink the whole board; the job
-            # just goes through the filter on its title alone.
-            return None
+        response = self._client.get(url)
+        response.raise_for_status()
+        return response.json()
 
     @staticmethod
-    def _to_raw_job(
-        posting: dict, company: str, company_id: str, description: str, posting_url: str | None
-    ) -> RawJob | None:
+    def _to_raw_job(posting: dict, company: str, company_id: str, description: str) -> RawJob | None:
         posting_id = posting.get("id")
         title = posting.get("name")
         if not posting_id or not title:
@@ -126,7 +126,10 @@ class SmartRecruitersFetcher(SourceFetcher):
             ats_type=ATSType.SMARTRECRUITERS,
             company=company,
             title=title,
-            url=posting_url or f"https://jobs.smartrecruiters.com/{company_id}/{posting_id}",
+            # Always this built URL, never the detail's postingUrl: URL is
+            # the pipeline's dedupe key, so one job must have one URL no
+            # matter which call it came from.
+            url=f"https://jobs.smartrecruiters.com/{company_id}/{posting_id}",
             location=smartrecruiters_location(location),
             remote=bool(location.get("remote")),
             description_raw=description,
