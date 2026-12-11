@@ -8,6 +8,7 @@ import httpx
 from job_agent.config import LocationFilterSettings, get_settings
 from job_agent.discover.base import RawJob, SourceFetcher
 from job_agent.discover.filters import _flatten_cities, _mentions_city
+from job_agent.discover.ghost import parse_posted_at
 from job_agent.discover.greenhouse import strip_html
 from job_agent.models import ATSType
 
@@ -238,4 +239,5 @@ class UsaJobsFetcher(SourceFetcher):
             grade_low=details.get("LowGrade") or None,
             grade_high=details.get("HighGrade") or None,
             pay_plan=((descriptor.get("JobGrade") or [{}])[0].get("Code")) or None,
+            posted_at=parse_posted_at(descriptor.get("PublicationStartDate")),
         )

@@ -7,7 +7,7 @@ import time
 from job_agent.apply.runner import prefill_tailored_jobs, submit_approved_jobs
 from job_agent.config import PROJECT_ROOT, get_settings
 from job_agent.db import get_session, init_db
-from job_agent.discover.pipeline import run_discovery
+from job_agent.discover.pipeline import retire_source, run_discovery
 from job_agent.gaps import build_gap_report, format_gap_report
 from job_agent.llm import get_llm_client
 from job_agent.llm.base import LLMError
@@ -54,6 +54,18 @@ def cmd_discover(args: argparse.Namespace) -> None:
     with get_session(settings.database_path) as session:
         discovered = run_discovery(session, settings)
     logger.info("Discovered %d new job(s)", len(discovered))
+
+
+def cmd_retire_source(args: argparse.Namespace) -> None:
+    settings = get_settings()
+    init_db(settings.database_path)
+    total = 0
+    with get_session(settings.database_path) as session:
+        for name in args.names:
+            count = retire_source(session, settings, name)
+            logger.info("%s: expired %d job(s)", name, count)
+            total += count
+    logger.info("Retired %d source(s), expired %d job(s) in all", len(args.names), total)
 
 
 def cmd_score(args: argparse.Namespace) -> None:
@@ -235,6 +247,13 @@ def build_parser() -> argparse.ArgumentParser:
         "discover", help="Fetch jobs from configured ATS boards and store new ones."
     )
     discover_parser.set_defaults(func=cmd_discover)
+
+    retire_parser = subparsers.add_parser(
+        "retire-source",
+        help="Expire every not-yet-applied job from sources removed from sources.yaml.",
+    )
+    retire_parser.add_argument("names", nargs="+", help='Source name(s) as in sources.yaml, e.g. "Kelly".')
+    retire_parser.set_defaults(func=cmd_retire_source)
 
     score_parser = subparsers.add_parser(
         "score", help="Score all DISCOVERED jobs against the master resume."

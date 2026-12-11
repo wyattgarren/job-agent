@@ -16,10 +16,20 @@
   {% if job.is_pathways %}
   <span class="badge badge-pathways">PATHWAYS</span>
   {% endif %}
+  {% set flags = job.ghost_flag_list %}
+  {% if flags %}
+  <span class="badge badge-ghost">CHECK POSTING</span>
+  {% endif %}
   {% if job.low_grade %}
   <span class="badge badge-grade">{{ job.pay_plan or "GS" }}-{{ job.low_grade }}{% if job.high_grade and job.high_grade != job.low_grade %}-{{ job.high_grade }}{% endif %}</span>
   {% endif %}
 </p>
+{% if flags %}
+<p class="ghost-note">Possible ghost or scam posting: {{ flags | join("; ") }}.
+  {% if job.posted_at %}First posted {{ job.posted_at.date().isoformat() }}.{% endif %}</p>
+{% elif job.posted_at %}
+<p class="posted-at">First posted {{ job.posted_at.date().isoformat() }}.</p>
+{% endif %}
 {% if job.fit_gap_note %}
 <p class="gap-note">{{ job.fit_gap_note }}</p>
 {% endif %}

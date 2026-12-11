@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from job_agent.models import ApplyMode, ATSType
 
@@ -42,6 +43,11 @@ class RawJob:
     # Schedule at all -- labeling that "GS-25" would be wrong, since
     # grade 25 doesn't even exist on the GS scale).
     pay_plan: str | None = None
+    # When the posting was first published (aware UTC), from the source's
+    # own date field via discover.ghost.parse_posted_at. None = unknown.
+    posted_at: datetime | None = None
+    # Soft ghost/scam warnings set by the pipeline (discover/ghost.py).
+    ghost_flags: list[str] = field(default_factory=list)
 
 
 class SourceFetcher(ABC):

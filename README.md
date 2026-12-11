@@ -50,7 +50,7 @@ CAPTCHA or login wall mid-automation — tailoring still happens, but prefill/su
 
 | Stage | Module | What it does |
 |---|---|---|
-| Discover | `discover/` | Pulls jobs from each board in `config/sources.yaml`, filters by keyword/location/seniority, dedupes by URL. |
+| Discover | `discover/` | Pulls jobs from each board in `config/sources.yaml`, filters by keyword/location/seniority, dedupes by URL, then drops ghost postings: older than 60 days, reposted copies, scam phrases, and whole boards whose newest posting is over 90 days old (`discover/ghost.py`, no LLM calls). Softer warning signs get a CHECK POSTING badge. |
 | Score | `score.py` | LLM rates fit 0–100 against the master resume with a one-line reason; below-threshold jobs are auto-rejected. |
 | Tailor | `tailor/` | LLM produces a tailored resume + cover letter, the no-fabrication validator checks it (retry once, then flag), WeasyPrint renders both to PDF. |
 | Prefill | `apply/` | Playwright opens the real application, fills known fields and uploads the PDFs, fills matched eligibility questions from your saved Standard Answers, drafts answers for the remaining freeform screening questions, and **stops before submit**. |
@@ -102,6 +102,7 @@ python -m job_agent prefill           # Playwright fills the real form, stops be
 python -m job_agent submit            # submit all APPROVED jobs (headed browser, final click)
 python -m job_agent dashboard         # review queue at http://127.0.0.1:8000
 python -m job_agent gaps              # most-requested certs/skills you're missing (no LLM calls)
+python -m job_agent retire-source "Kelly"  # expire unapplied jobs from a board you removed
 
 python -m job_agent run --hours 3     # the whole loop, on a schedule, for N hours
 ```
@@ -168,7 +169,7 @@ is a new result. The **Runs** page lists the full history.
 pytest
 ```
 
-477 tests, no live network/LLM calls in the suite, and no real external browser calls (automated
+515 tests, no live network/LLM calls in the suite, and no real external browser calls (automated
 fixtures navigate to local files only) — external interactions (the Greenhouse,
 Lever, Workday, and USAJobs APIs, the `claude` CLI, a real application form) were verified by hand during
 development and are then exercised in tests against saved fixtures or mocks. The Ashby and SmartRecruiters

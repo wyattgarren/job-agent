@@ -132,6 +132,23 @@ filters:
     - "Coordinator"
     - "Representative"
     - "Intern"
+  # Ghost/stale/scam posting checks, run before scoring with no LLM calls
+  # (job_agent/discover/ghost.py). Phrase lists default to the ones in
+  # job_agent/config.py (GhostFilterSettings); add scam_phrases or
+  # warning_phrases here to replace them.
+  ghost:
+    enabled: true
+    # Drop postings first published more than this many days ago.
+    max_posting_age_days: 60
+    # Skip a board whose newest posting is older than this, and say so in
+    # the run summary.
+    stale_board_days: 90
+    # Keep only the newest of a company's postings with the same title
+    # and description.
+    collapse_reposts: true
+    # A personal Gmail/Yahoo/etc. contact gets a CHECK POSTING badge; set
+    # true to drop those postings outright instead.
+    reject_freemail_contact: false
   location:
     accept_remote_us: true
     accept_bare_georgia: true

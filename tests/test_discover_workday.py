@@ -100,6 +100,26 @@ def test_fetch_jobs_maps_fields():
     assert job.location == "Marietta, GA"
     assert "<" not in job.description_raw
     assert "help desk" in job.description_raw.lower()
+    # The fixture detail has no startDate, so the list's "Posted Today"
+    # is the posted date.
+    assert job.posted_at is not None
+
+
+def test_fetch_jobs_prefers_detail_start_date_for_posted_at():
+    from datetime import UTC, datetime
+
+    page = {
+        "total": 1,
+        "jobPostings": [_listing("IT Support Technician", "/job/Marietta-GA/IT-Support_JR-1001", "Marietta, GA")],
+    }
+    detail = _detail_fixture("workday_detail_it_support.json")
+    detail["jobPostingInfo"]["startDate"] = "2025-06-02"
+    transport = RecordingTransport([page], {"/job/Marietta-GA/IT-Support_JR-1001": detail})
+    fetcher = WorkdayFetcher(client=_client(transport), location_filter=DEFAULT_LOCATION_FILTER)
+
+    raw_jobs = fetcher.fetch_jobs({"board_token": BASE_URL, "name": "Wellstar", "keywords": KEYWORDS})
+
+    assert raw_jobs[0].posted_at == datetime(2025, 6, 2, tzinfo=UTC)
 
 
 def test_title_prefilter_whole_word_skips_unit_and_security_without_detail_call():

@@ -5,6 +5,7 @@ import time
 import httpx
 
 from job_agent.discover.base import RawJob, SourceFetcher
+from job_agent.discover.ghost import parse_posted_at
 from job_agent.discover.greenhouse import USER_AGENT, strip_html
 from job_agent.models import ATSType
 
@@ -133,6 +134,10 @@ class SmartRecruitersFetcher(SourceFetcher):
             location=smartrecruiters_location(location),
             remote=bool(location.get("remote")),
             description_raw=description,
+            # releasedDate is on the list response, so every posting has it,
+            # not just title matches. SmartRecruiters keeps "active" postings
+            # up for years (see discover/ghost.py), so this date matters.
+            posted_at=parse_posted_at(posting.get("releasedDate")),
         )
 
 

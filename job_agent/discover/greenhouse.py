@@ -6,6 +6,7 @@ import re
 import httpx
 
 from job_agent.discover.base import RawJob, SourceFetcher
+from job_agent.discover.ghost import parse_posted_at
 from job_agent.models import ATSType
 
 USER_AGENT = "job-agent/0.1 (personal job search tool; contact: wyattgarren@proton.me)"
@@ -48,4 +49,8 @@ class GreenhouseFetcher(SourceFetcher):
             location=location_name,
             remote=remote,
             description_raw=strip_html(job.get("content", "")),
+            # first_published is the original post date. updated_at moves
+            # on every edit, so it is only a fallback: it can make a
+            # posting look newer than it is, never older.
+            posted_at=parse_posted_at(job.get("first_published") or job.get("updated_at")),
         )
