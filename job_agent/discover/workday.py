@@ -10,6 +10,7 @@ import httpx
 from job_agent.config import LocationFilterSettings, get_settings
 from job_agent.discover.base import RawJob, SourceFetcher
 from job_agent.discover.filters import _mentions_other_state, matches_location
+from job_agent.discover.ghost import parse_posted_at
 from job_agent.discover.greenhouse import USER_AGENT, strip_html
 from job_agent.models import ATSType
 
@@ -203,6 +204,11 @@ class WorkdayFetcher(SourceFetcher):
                     description_raw=strip_html(info.get("jobDescription", "")),
                     location_verified=verified,
                     location_prefiltered=True,
+                    # startDate is the exact posting date; the list's
+                    # postedOn ("Posted 5 Days Ago") is the fallback, and its
+                    # "Posted 30+ Days Ago" reads as unknown.
+                    posted_at=parse_posted_at(info.get("startDate"))
+                    or parse_posted_at(info.get("postedOn") or posting.get("postedOn")),
                 )
             )
             time.sleep(_DETAIL_PAUSE_SECONDS)

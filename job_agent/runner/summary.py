@@ -2,7 +2,11 @@ from __future__ import annotations
 
 from sqlmodel import Session, select
 
-from job_agent.discover.pipeline import get_failed_sources, get_safety_brake_events
+from job_agent.discover.pipeline import (
+    get_failed_sources,
+    get_safety_brake_events,
+    get_stale_boards,
+)
 from job_agent.models import Job, JobState
 
 
@@ -32,6 +36,9 @@ def build_summary(session: Session) -> tuple[str, dict]:
     brake_events = get_safety_brake_events()
     if brake_events:
         text += " " + " ".join(brake_events)
+    stale_boards = get_stale_boards()
+    if stale_boards:
+        text += " " + " ".join(stale_boards)
     return text, counts
 
 
@@ -43,9 +50,13 @@ def build_scheduled_run_summary(session: Session) -> str:
     # snapshot totals rather than deltas.
     counts = compute_counts(session)
     failed = get_failed_sources()
-    return (
+    text = (
         f"{counts['tailored']} new jobs ready, "
         f"{counts['needs_human']} need you, "
         f"{counts['expired']} expired, "
         f"{len(failed)} sources failed."
     )
+    stale = get_stale_boards()
+    if stale:
+        text += f" {len(stale)} stale boards skipped."
+    return text

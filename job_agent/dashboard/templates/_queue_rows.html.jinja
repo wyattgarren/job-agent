@@ -18,6 +18,10 @@
         {% if job.is_pathways %}
         <span class="badge badge-pathways">PATHWAYS</span>
         {% endif %}
+        {% set flags = job.ghost_flag_list %}
+        {% if flags %}
+        <span class="badge badge-ghost" title="{{ flags | join('; ') }}">CHECK POSTING</span>
+        {% endif %}
         {% if job.low_grade %}
         <span class="badge badge-grade">{{ job.pay_plan or "GS" }}-{{ job.low_grade }}{% if job.high_grade and job.high_grade != job.low_grade %}-{{ job.high_grade }}{% endif %}</span>
         {% endif %}

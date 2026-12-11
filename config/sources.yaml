@@ -240,38 +240,17 @@ sources:
 
   # SmartRecruiters boards (ats: smartrecruiters) use SmartRecruiters'
   # public Posting API -- board_token is the company identifier in
-  # https://jobs.smartrecruiters.com/<board_token>. These are IT staffing
-  # firms seen posting Atlanta help desk / desktop support roles in Dec
-  # 2026. search_params narrows a very large board at the API itself;
+  # https://jobs.smartrecruiters.com/<board_token>. search_params (e.g.
+  # {country: "us"}) narrows a very large board at the API itself;
   # max_postings caps how many listings one run reads (default 1000).
-  - name: "Kelly"
-    ats: smartrecruiters
-    board_token: "KellyRecruiting"
-    apply_mode: manual
-    manual_apply_reason: "no SmartRecruiters form prefill yet"
-    # Kelly's board was national and large when verified in Dec 2026, so
-    # this lists US postings only and caps reads at 3000 (30 list calls)
-    # per run. As of Dec 2026 the live board has shrunk to ~14 postings
-    # total -- that's the board itself, not this filter -- but the US-only
-    # scope and headroom are left in place for whenever it grows back.
-    search_params: {country: "us"}
-    max_postings: 3000
-    keywords: *it_keywords
-
-  - name: "Artech"
-    ats: smartrecruiters
-    board_token: "ArtechInformationSystemLLC"
-    apply_mode: manual
-    manual_apply_reason: "no SmartRecruiters form prefill yet"
-    search_params: {country: "us"}
-    keywords: *it_keywords
-
-  - name: "Ask IT Consulting"
-    ats: smartrecruiters
-    board_token: "AskITConsulting"
-    apply_mode: manual
-    manual_apply_reason: "no SmartRecruiters form prefill yet"
-    keywords: *it_keywords
+  #
+  # None are configured right now. The three IT staffing boards added in
+  # Dec 2026 (KellyRecruiting, ArtechInformationSystemLLC, AskITConsulting)
+  # were removed after a live check found them abandoned: SmartRecruiters
+  # still marked every posting active, but the newest was from Sept 2017
+  # (Artech, Ask IT) or Mar 2024 (Kelly). Before adding a SmartRecruiters
+  # board, check that its newest releasedDate is recent; the ghost filter
+  # (filters.ghost in settings.yaml) now skips stale boards on its own.
 
   - name: "USAJobs"
     ats: usajobs
