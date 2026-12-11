@@ -442,6 +442,7 @@ def validate_free_text(
         check_numbers(text, field_name, master_numbers)
         + check_capitalized_terms(text, field_name, master_words, master_skills)
         + check_certification_claims(text, field_name, master)
+        + check_sales_claims(text, field_name, _sales_master_text(master))
         + check_not_json_object(text, field_name)
     )
     return ValidationReport(passed=len(flags) == 0, flags=flags)

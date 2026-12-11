@@ -557,3 +557,12 @@ def test_ordinary_help_desk_text_has_no_sales_claims():
         _sales_content("Resolved tickets for faculty and students."), _SALES_MASTER
     )
     assert report.passed
+
+
+def test_sales_claim_in_a_screening_answer_is_flagged():
+    report = validate_free_text("I consistently exceeded quota.", _SALES_MASTER, field_name="answer")
+    assert [(f.category, f.token) for f in report.flags] == [("sales_claim", "quota")]
+
+
+def test_screening_answer_without_sales_claims_passes():
+    assert validate_free_text("I resolved tickets for faculty and students.", _SALES_MASTER).passed
