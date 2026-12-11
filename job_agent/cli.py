@@ -12,7 +12,7 @@ from job_agent.gaps import build_gap_report, format_gap_report
 from job_agent.llm import get_llm_client
 from job_agent.llm.base import LLMError
 from job_agent.logging_conf import configure_logging
-from job_agent.models import JobTrack, ScheduledRunStatus
+from job_agent.models import ScheduledRunStatus
 from job_agent.notify.ntfy import send_notification
 from job_agent.resume import load_master_resume
 from job_agent.runner.lock import RUN_LOCK_PATH, run_lock
@@ -199,8 +199,7 @@ def cmd_gaps(args: argparse.Namespace) -> None:
     settings = get_settings()
     init_db(settings.database_path)
     with get_session(settings.database_path) as session:
-        track = {"it": JobTrack.IT, "sales": JobTrack.SALES}.get(getattr(args, "track", "all"))
-        report = build_gap_report(session, load_master_resume(), days=args.days, track=track)
+        report = build_gap_report(session, load_master_resume(), days=args.days)
     print(format_gap_report(report, limit=args.limit))
 
 
@@ -331,9 +330,6 @@ def build_parser() -> argparse.ArgumentParser:
     gaps_parser.add_argument("--limit", type=int, default=15, help="Rows per section (default 15).")
     gaps_parser.add_argument(
         "--days", type=int, default=None, help="Only jobs discovered in the last N days."
-    )
-    gaps_parser.add_argument(
-        "--track", choices=["all", "it", "sales"], default="all", help="Which job track (default all)."
     )
     gaps_parser.set_defaults(func=cmd_gaps)
 

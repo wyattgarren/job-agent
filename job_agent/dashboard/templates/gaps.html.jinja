@@ -2,12 +2,14 @@
 {% block title %}Skill gaps -- job-agent{% endblock %}
 {% block content %}
 <h1>Skill gaps</h1>
-<p>What jobs rejected as out of reach (a hard blocker, or a score below the stretch threshold)
-asked for that your master resume doesn't show, most common first.
-{% if track and track.value == "SALES" %}Sales jobs keep every requirement (e.g. B2B sales experience, CRM tools).
-{% elif track and track.value == "IT" %}Only technology skills, certifications and experience are ranked.
-{% else %}IT jobs only count technology skills, certifications and experience; sales jobs keep every requirement.
-{% endif %}Built from data already saved at scoring time, so this page never calls the LLM.</p>
+{% if track and track.value == "SALES" %}
+<p class="empty-state">Skill gaps cover IT support jobs only.
+  <a href="/track/it?next=/gaps">Switch to IT support</a></p>
+{% else %}
+<p>What IT support jobs rejected as out of reach (a hard blocker, or a score below the stretch
+threshold) asked for that your master resume doesn't show, most common first. Only technology
+skills, certifications and experience are ranked, and sales jobs are never counted. Built from
+data already saved at scoring time, so this page never calls the LLM.</p>
 
 <p class="window-links">
   {% for value, label in window_choices %}
@@ -86,4 +88,5 @@ asked for that your master resume doesn't show, most common first.
 
 <p class="footnote">Folding near-duplicates together (like "AWS cert" and "AWS Certified Cloud Practitioner")
 is set in <code>config/skill_aliases.yaml</code>. Add an entry there when two rows should be one.</p>
+{% endif %}
 {% endblock %}

@@ -129,21 +129,21 @@ What's different for sales jobs:
 | Ghost filter | Pay-to-join, starter kits, MLM / "network marketing", and commission-only pay pitched with "be your own boss"-style lines are dropped. Commission-only, 1099 and similar get a CHECK POSTING badge. Real base + commission or uncapped OTE roles pass with no flag. |
 | Score | Still **one** LLM call per job, with a sales rubric: customer-facing work, communication and your IT background count, tech sales scores highest, and non-tech sales loses about 15 points. The same call reports the pay structure (shown as a badge) and whether it's tech sales. |
 | Tailor | A short emphasis note puts real customer-facing and communication content first. The validator also flags sales-experience words (quota, pipeline, closed deals, revenue, book of business, cold calling) in any tailored resume, cover letter or drafted screening answer unless your master resume already uses them, so a sales claim can't be invented. |
-| Skill gaps | Sales jobs keep every requirement (e.g. "B2B sales experience", CRM tools), since the tech-only filter would hide exactly the gaps that matter there. |
+| Skill gaps | Not tracked: the report covers IT support jobs only. |
 
 The dashboard has an **All / IT support / Sales** toggle under the nav (remembered in a cookie). It
-filters the queue, Needs-you list, applications and skill gaps. The queue page also shows a small
-per-track table: to score, to prefill, to approve, needs you, and applied.
-`python -m job_agent gaps --track sales` does the same for the CLI report. The per-company cap
+filters the queue, Needs-you list and applications. The queue page also shows a small per-track
+table: to score, to prefill, to approve, needs you, and applied. Skill gaps are IT-only, so the
+Skill gaps link is hidden under Sales. The per-company cap
 (`application_cap`) is shared across both tracks.
 
 ## Skill gaps: what to learn or earn next
 
-Every job rejected as out of reach (a hard blocker, or a score below `stretch_threshold`) says
+Every IT support job rejected as out of reach (a hard blocker, or a score below `stretch_threshold`) says
 something about what employers want. The dashboard's **Skill gaps** page (`/gaps`) and
 `python -m job_agent gaps [--days 30] [--limit 15]` rank the certifications, skills, and years of
 experience those jobs asked for that your master resume doesn't show, with how many jobs named
-each one and links to them. For IT-track jobs, only technology requirements are ranked: non-technology ones
+each one and links to them. Sales-track jobs are never counted. Only technology requirements are ranked: non-technology ones
 (licenses, clearances, degrees, soft skills and the like) are left out and listed under "Left out"
 instead, and adding a word to `tech_terms` in `config/skill_aliases.yaml` brings one back.
 
