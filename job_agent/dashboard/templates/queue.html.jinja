@@ -2,6 +2,21 @@
 {% block title %}Approval queue - job-agent{% endblock %}
 {% block content %}
 <h1>Approval queue</h1>
+{% if track_counts %}
+<table class="track-strip">
+  <thead>
+    <tr><th>Track</th>{% for col in track_counts.columns %}<th>{{ col }}</th>{% endfor %}</tr>
+  </thead>
+  <tbody>
+    {% for row in track_counts.rows %}
+    <tr class="{{ 'on' if row.key == active_track else '' }}">
+      <td><a href="/track/{{ row.key }}?next=/queue">{{ row.label }}</a></td>
+      {% for n in row.counts %}<td>{{ n }}</td>{% endfor %}
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
 {% if request.query_params.get("error") == "run_in_progress" %}
 <p class="error" style="color: #c0392b;">A run is in progress, try again in a few minutes.</p>
 {% endif %}
@@ -20,7 +35,7 @@
       {% for entry in needs_human_entries %}
       <tr>
         <td class="score">{{ entry.job.score }}</td>
-        <td><a href="/jobs/{{ entry.job.id }}">{{ entry.job.title }}</a></td>
+        <td><a href="/jobs/{{ entry.job.id }}">{{ entry.job.title }}</a> {% with job = entry.job %}{% include "_track_badges.html.jinja" %}{% endwith %}</td>
         <td>{{ entry.job.company }}</td>
         <td>{{ entry.reason }}</td>
       </tr>

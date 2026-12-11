@@ -16,6 +16,18 @@
   .badge-pathways { background: #7c3aed; }
   .badge-ghost { background: #b45309; }
   .badge-grade { background: #0f766e; }
+  .badge-sales { background: #be185d; }
+  .badge-pay { background: #475569; }
+  /* IT support / Sales toggle under the nav. */
+  .track-toggle { display: flex; gap: 0; margin: -0.8rem 0 1.2rem; }
+  .track-toggle a { padding: 0.25rem 0.9rem; border: 1px solid #8888; text-decoration: none; color: inherit; font-size: 0.9rem; }
+  .track-toggle a:first-child { border-radius: 0.4rem 0 0 0.4rem; }
+  .track-toggle a:last-child { border-radius: 0 0.4rem 0.4rem 0; }
+  .track-toggle a + a { border-left: none; }
+  .track-toggle a.on { background: #2563eb; color: white; border-color: #2563eb; }
+  .track-strip td, .track-strip th { text-align: center; }
+  .track-strip td:first-child, .track-strip th:first-child { text-align: left; }
+  .track-strip tr.on { font-weight: 600; }
   table { width: 100%; border-collapse: collapse; }
   th, td { text-align: left; padding: 0.5rem; border-bottom: 1px solid #ccc; vertical-align: top; }
   .score { font-weight: bold; }
@@ -73,6 +85,12 @@
     <a href="/queue#needs-human"><span class="badge">{{ needs_human_count }} need{{ "s" if needs_human_count == 1 else "" }} you</span></a>
     {% endif %}
   </nav>
+  {% set active_track = request.cookies.get("track", "all") %}
+  <div class="track-toggle" role="group" aria-label="Job track">
+    {% for key, label in [("all", "All"), ("it", "IT support"), ("sales", "Sales")] %}
+    <a href="/track/{{ key }}?next={{ request.url.path | urlencode }}" class="{{ 'on' if key == active_track else '' }}">{{ label }}</a>
+    {% endfor %}
+  </div>
   {% block content %}{% endblock %}
   <div id="run-status"></div>
   <script>

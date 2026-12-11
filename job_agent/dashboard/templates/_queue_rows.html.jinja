@@ -9,6 +9,7 @@
       <td class="score">{{ job.score }}</td>
       <td>
         <a href="/jobs/{{ job.id }}">{{ job.title }}</a>
+        {% include "_track_badges.html.jinja" %}
         {% if job.fit_tier and job.fit_tier.value == "stretch" %}
         <span class="badge badge-stretch">STRETCH</span>
         {% endif %}
@@ -61,7 +62,7 @@
       {% for job in tailored_jobs %}
       <tr>
         <td class="score">{{ job.score }}</td>
-        <td><a href="/jobs/{{ job.id }}">{{ job.title }}</a></td>
+        <td><a href="/jobs/{{ job.id }}">{{ job.title }}</a> {% include "_track_badges.html.jinja" %}</td>
         <td>{{ job.company }}</td>
         <td>{% if job.fit_tier and job.fit_tier.value == "stretch" %}<span class="badge badge-stretch">STRETCH</span>{% else %}Good fit{% endif %}</td>
         <td class="actions">
