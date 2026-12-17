@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlmodel import Session, select
 
+from job_agent.apply.runner import FORM_FILLERS
 from job_agent.dashboard.deps import session_dependency
 from job_agent.dashboard.view_helpers import (
     TRACK_CHOICES,
@@ -171,6 +172,9 @@ def job_detail(request: Request, job_id: int, session: Session = Depends(session
             "screening_questions": screening_questions,
             "screenshot_names": screenshot_names,
             "needs_human_count": _needs_human_count(session),
+            "has_form_filler": job.ats_type in FORM_FILLERS,
+            "can_retailor": job.state == JobState.NEEDS_HUMAN
+            and not (application and application.resume_pdf_path),
             "last_transition_reason": last_transition.reason if last_transition else None,
             "last_transition_at": last_transition.timestamp if last_transition else None,
             "applied_count": applied_count(session),

@@ -948,3 +948,105 @@ def test_standard_answers_settings_page_round_trip(client):
 
         remaining = session.exec(select(StandardAnswer)).all()
         assert remaining == []
+
+
+def _make_workday(db_path: Path, job_id: int) -> None:
+    with get_session(db_path) as session:
+        job = session.get(Job, job_id)
+        job.ats_type = ATSType.WORKDAY
+        job.url = "https://georgia.wd5.myworkdayjobs.com/TGC/job/1"
+        session.add(job)
+        session.commit()
+
+
+def test_resume_form_hidden_for_ats_without_form_filler(client):
+    test_client, db_path = client
+    job_id = _seed_job(db_path, state=JobState.NEEDS_HUMAN)
+    _make_workday(db_path, job_id)
+
+    response = test_client.get(f"/jobs/{job_id}")
+
+    assert response.status_code == 200
+    assert f"/jobs/{job_id}/resume_form" not in response.text
+    assert "Mark applied" in response.text
+
+
+def test_resume_form_shown_for_greenhouse(client):
+    test_client, db_path = client
+    job_id = _seed_job(db_path, state=JobState.NEEDS_HUMAN)
+
+    response = test_client.get(f"/jobs/{job_id}")
+
+    assert f"/jobs/{job_id}/resume_form" in response.text
+
+
+def test_resume_form_without_filler_falls_back_to_posting(client, monkeypatch):
+    test_client, db_path = client
+    job_id = _seed_job(db_path, state=JobState.NEEDS_HUMAN)
+    _make_workday(db_path, job_id)
+    monkeypatch.setattr(routes_actions, "expire_if_dead", lambda session, settings, job: False)
+
+    response = test_client.post(f"/jobs/{job_id}/resume_form", follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "https://georgia.wd5.myworkdayjobs.com/TGC/job/1"
+
+
+def test_retry_tailoring_shown_only_when_no_resume(client):
+    test_client, db_path = client
+    job_id = _seed_job(db_path, state=JobState.NEEDS_HUMAN)
+
+    assert f"/jobs/{job_id}/retailor" in test_client.get(f"/jobs/{job_id}").text
+
+    with get_session(db_path) as session:
+        app = session.exec(select(Application).where(Application.job_id == job_id)).first()
+        app.resume_pdf_path = "/tmp/resume.pdf"
+        session.add(app)
+        session.commit()
+
+    assert f"/jobs/{job_id}/retailor" not in test_client.get(f"/jobs/{job_id}").text
+
+
+def test_retailor_runs_tailor_job(client, monkeypatch):
+    test_client, db_path = client
+    job_id = _seed_job(db_path, state=JobState.NEEDS_HUMAN)
+    calls = []
+
+    def fake_tailor(session, settings, job, master_resume):
+        calls.append((job.id, master_resume))
+        return job
+
+    monkeypatch.setattr(routes_actions, "tailor_job", fake_tailor)
+
+    response = test_client.post(f"/jobs/{job_id}/retailor", follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == f"/jobs/{job_id}"
+    assert calls == [(job_id, MASTER)]
+
+
+def test_retailor_refuses_when_resume_exists(client, monkeypatch):
+    test_client, db_path = client
+    job_id = _seed_job(db_path, state=JobState.NEEDS_HUMAN)
+    with get_session(db_path) as session:
+        app = session.exec(select(Application).where(Application.job_id == job_id)).first()
+        app.resume_pdf_path = "/tmp/resume.pdf"
+        session.add(app)
+        session.commit()
+    monkeypatch.setattr(
+        routes_actions, "tailor_job",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not re-tailor")),
+    )
+
+    response = test_client.post(f"/jobs/{job_id}/retailor", follow_redirects=False)
+
+    assert response.status_code == 409
+
+
+def test_retailor_refuses_outside_needs_human(client):
+    test_client, db_path = client
+    job_id = _seed_job(db_path, state=JobState.TAILORED)
+
+    response = test_client.post(f"/jobs/{job_id}/retailor", follow_redirects=False)
+
+    assert response.status_code == 409
