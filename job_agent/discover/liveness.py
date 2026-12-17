@@ -10,6 +10,7 @@ from job_agent.config import Settings, load_sources
 from job_agent.discover.ashby import BOARD_URL_TEMPLATE as ASHBY_BOARD_URL_TEMPLATE
 from job_agent.discover.ashby import ashby_job_id
 from job_agent.discover.greenhouse import USER_AGENT
+from job_agent.discover.icims import extract_job_posting, iframe_url
 from job_agent.discover.smartrecruiters import API_BASE as SMARTRECRUITERS_API_BASE
 from job_agent.discover.workday import _parse_workday_base_url
 from job_agent.models import ATSType, Job, JobState
@@ -118,6 +119,28 @@ def check_smartrecruiters_alive(client: httpx.Client, board_token: str, external
     return None
 
 
+def check_icims_alive(client: httpx.Client, job_url: str) -> bool | None:
+    """iCIMS answers a closed posting with HTTP 410 (checked live 2026-12-17),
+    and an open one with a page carrying JobPosting JSON-LD."""
+    url = iframe_url(job_url)
+    try:
+        response = client.get(url, timeout=_TIMEOUT_SECONDS, follow_redirects=True)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Liveness check failed for %s: %s", url, exc)
+        return None
+    if response.status_code in (404, 410):
+        return False
+    if not response.is_success:
+        logger.warning("Liveness check for %s returned unexpected status %d", url, response.status_code)
+        return None
+    if extract_job_posting(response.text) is not None:
+        return True
+    # A 200 without the JSON-LD is more likely a page-layout change than a
+    # closed posting, so don't expire on it.
+    logger.warning("Liveness check for %s found no JobPosting data", url)
+    return None
+
+
 def check_job_alive(job: Job, client: httpx.Client | None = None) -> bool | None:
     sources_by_name = {s["name"]: s for s in load_sources().get("sources", [])}
     source_cfg = sources_by_name.get(job.company)
@@ -139,6 +162,8 @@ def check_job_alive(job: Job, client: httpx.Client | None = None) -> bool | None
             return check_smartrecruiters_alive(client, board_token, job.external_id)
         if job.ats_type == ATSType.WORKDAY:
             return check_workday_alive(client, board_token, job.url)
+        if job.ats_type == ATSType.ICIMS:
+            return check_icims_alive(client, job.url)
         logger.warning("No liveness check implemented for ATS type %s", job.ats_type)
         return None
     finally:

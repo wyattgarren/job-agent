@@ -23,6 +23,7 @@ _DEFAULT_MANUAL_APPLY_EXPLANATIONS = {
     ATSType.USAJOBS: "USAJobs requires a login to apply",
     ATSType.ASHBY: "no Ashby form prefill yet",
     ATSType.SMARTRECRUITERS: "no SmartRecruiters form prefill yet",
+    ATSType.ICIMS: "iCIMS requires a candidate account",
 }
 
 

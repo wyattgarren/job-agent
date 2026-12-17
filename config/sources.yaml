@@ -309,6 +309,21 @@ sources:
       - "Summerville, GA"
       - "Greensboro, GA"
 
+  # Piedmont Healthcare (Atlanta, Macon, Athens, Columbus, Augusta...) uses
+  # iCIMS, which has no public anonymous API. The iCIMS fetcher reads the
+  # public sitemap.xml (one request lists every open posting, ~1,780 on
+  # 2026-12-17) and then only the keyword-matching posting pages, 1s
+  # apart. robots.txt allows both. board_token is the career portal's base
+  # URL. Applying needs an iCIMS candidate login, so this is manual apply.
+  # Locations come from each posting's JSON-LD and go through the normal
+  # location filter (Aiken, SC and other out-of-area sites drop there).
+  - name: "Piedmont Healthcare"
+    ats: icims
+    board_token: "https://careers-piedmont.icims.com"
+    apply_mode: manual
+    manual_apply_reason: "iCIMS requires a candidate account"
+    keywords: *it_keywords
+
   # Team Georgia Careers: the State of Georgia's own job board
   # (careers.georgia.gov) is a front end for this Workday site, so the
   # existing Workday fetcher reads it through Workday's public job-board

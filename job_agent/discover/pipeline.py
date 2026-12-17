@@ -22,6 +22,7 @@ from job_agent.discover.ghost import (
     stale_board_reason,
 )
 from job_agent.discover.greenhouse import GreenhouseFetcher
+from job_agent.discover.icims import IcimsFetcher
 from job_agent.discover.lever import LeverFetcher
 from job_agent.discover.smartrecruiters import SmartRecruitersFetcher
 from job_agent.discover.source_health import prune_source_runs, record_source_run
@@ -47,6 +48,7 @@ FETCHERS = {
     ATSType.SMARTRECRUITERS: SmartRecruitersFetcher,
     ATSType.WORKDAY: WorkdayFetcher,
     ATSType.USAJOBS: UsaJobsFetcher,
+    ATSType.ICIMS: IcimsFetcher,
 }
 
 # Every state except APPLIED (never touch -- postings close after people
@@ -103,7 +105,7 @@ _stale_boards: list[str] = []
 
 # Fetchers whose raw list is already title/location filtered, so "newest
 # posting is old" says nothing about the board as a whole.
-_PREFILTERED_ATS = {ATSType.WORKDAY, ATSType.USAJOBS}
+_PREFILTERED_ATS = {ATSType.WORKDAY, ATSType.USAJOBS, ATSType.ICIMS}
 
 
 def _error_text(exc: BaseException) -> str:
@@ -240,6 +242,13 @@ def _missing_from_fetch(
             if suffix not in listed_suffixes:
                 missing.append(job)
         return missing
+
+    if ats == ATSType.ICIMS:
+        # Like Workday, fetch_jobs() only returns keyword matches, so diff
+        # against every posting id in the sitemap instead. external_id is
+        # the iCIMS posting id.
+        listed_ids = getattr(fetcher, "listed_ids", set())
+        return [job for job in candidates if job.external_id not in listed_ids]
 
     live_external_ids = {r.external_id for r in raw_jobs}
     return [j for j in candidates if j.external_id not in live_external_ids]
@@ -405,9 +414,13 @@ def run_discovery(session: Session, settings: Settings) -> list[Job]:
             record(source_name, ats, SourceRunStatus.ERROR, error=_error_text(exc))
             continue
         _record_success(source_name)
-        # Workday pre-filters by title before returning, so its full
-        # listing size is the better "is this board alive" number.
-        fetched_count = max(len(raw_jobs), len(getattr(fetcher, "listed_paths", ()) or ()))
+        # Workday and iCIMS pre-filter by title before returning, so their
+        # full listing size is the better "is this board alive" number.
+        fetched_count = max(
+            len(raw_jobs),
+            len(getattr(fetcher, "listed_paths", ()) or ()),
+            len(getattr(fetcher, "listed_ids", ()) or ()),
+        )
 
         # A truncated fetch (Workday's 1500-posting cap) isn't the
         # complete current listing -- postings beyond the cap are still
