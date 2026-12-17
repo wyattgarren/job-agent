@@ -107,11 +107,8 @@ sources:
     keywords: *it_keywords
     sales_keywords: *sales_keywords
 
-  - name: "QGenda"
-    ats: greenhouse
-    board_token: "qgenda"
-    keywords: *it_keywords
-    sales_keywords: *sales_keywords
+  # QGenda was removed 2026-12-16: its Greenhouse board (token "qgenda")
+  # started returning 404 Not Found on every scheduled run.
 
   - name: "1Path Managed Services"
     ats: greenhouse
