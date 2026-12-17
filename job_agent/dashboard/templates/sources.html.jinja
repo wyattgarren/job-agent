@@ -1,0 +1,43 @@
+{% extends "base.html.jinja" %}
+{% block title %}Source health -- job-agent{% endblock %}
+{% block content %}
+<h1>Source health</h1>
+<p class="footnote">One row per board in sources.yaml, worst first. Fetched, matched and new are from the board's
+  last discover run; "recent" totals cover its last 5 runs.
+  A board is <strong>dead</strong> after 3 runs in a row that failed or fetched 0 jobs. Times are this Mac's local time.</p>
+
+<section>
+  <p class="run-now {{ 'run-bad' if dead else ('run-warn' if warn else 'run-ok') }}">
+    <strong>{{ dead }} dead, {{ warn }} need a look</strong> out of {{ rows | length }} sources.
+    {% if dead %}Fix or remove dead boards in sources.yaml, then run <code>retire-source</code>.{% endif %}
+  </p>
+</section>
+
+<section>
+  {% if rows %}
+  <table>
+    <thead>
+      <tr><th>Source</th><th>Health</th><th>Last run</th><th>Fetched</th><th>Matched</th><th>New</th>
+        <th>Recent matched / new</th><th>Note</th></tr>
+    </thead>
+    <tbody>
+      {% set pill = {"dead": "failed", "warn": "partial", "ok": "success", "none": "none"} %}
+      {% for r in rows %}
+      <tr class="source-{{ r.level }}">
+        <td>{{ r.source }}<br><span class="footnote">{{ r.ats }}</span></td>
+        <td><span class="run-pill run-pill-{{ pill[r.level] }}">{{ "no data" if r.level == "none" else r.level }}</span></td>
+        <td class="nowrap">{{ r.last_run_at | local_time if r.last_run_at else "never" }}</td>
+        <td>{{ r.fetched }}</td>
+        <td>{{ r.matched }}</td>
+        <td>{{ r.new }}</td>
+        <td>{{ r.recent_matched }} / {{ r.recent_new }}</td>
+        <td>{{ r.note }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty-state">No sources configured.</p>
+  {% endif %}
+</section>
+{% endblock %}
