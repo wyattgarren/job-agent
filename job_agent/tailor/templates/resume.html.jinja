@@ -3,13 +3,14 @@
 <head>
 <meta charset="utf-8">
 <style>
-  @page { size: Letter; margin: 0.6in; }
-  body { font-family: Helvetica, Arial, sans-serif; font-size: 10.5pt; color: #1a1a1a; }
+  {# layout comes from render_pdf.LAYOUTS; tighter levels are used to keep it to one page #}
+  @page { size: Letter; margin: {{ layout.margin }}; }
+  body { font-family: Helvetica, Arial, sans-serif; font-size: {{ layout.font }}; color: #1a1a1a; }
   h1 { font-size: 18pt; margin: 0 0 2pt 0; }
   .contact { font-size: 9pt; color: #444; margin-bottom: 10pt; }
   h2 { font-size: 11pt; text-transform: uppercase; letter-spacing: 0.5pt; border-bottom: 1px solid #999;
-       margin: 12pt 0 4pt 0; padding-bottom: 2pt; }
-  .entry { margin-bottom: 8pt; }
+       margin: {{ layout.h2_gap }} 0 4pt 0; padding-bottom: 2pt; }
+  .entry { margin-bottom: {{ layout.entry_gap }}; }
   .entry-header { display: flex; justify-content: space-between; font-weight: bold; }
   .entry-sub { font-style: italic; color: #555; font-size: 9.5pt; }
   ul { margin: 2pt 0 0 0; padding-left: 14pt; }
@@ -61,7 +62,7 @@
       <span>{{ edu.degree }}, {{ edu.field }}</span>
       <span>{{ edu.grad_date }}</span>
     </div>
-    <div class="entry-sub">{{ edu.institution }}</div>
+    <div class="entry-sub">{{ edu.institution }}{% if edu.gpa %} · GPA {{ edu.gpa }}{% endif %}</div>
   </div>
   {% endfor %}
   {% endif %}

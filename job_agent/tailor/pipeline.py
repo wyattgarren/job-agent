@@ -10,7 +10,11 @@ from job_agent.discover.liveness import expire_if_dead
 from job_agent.llm import get_llm_client
 from job_agent.models import ApplyMode, ATSType, Application, Job, JobState, JobTrack
 from job_agent.resume import load_master_resume
-from job_agent.tailor.render_pdf import render_cover_letter_pdf, render_resume_pdf
+from job_agent.tailor.render_pdf import (
+    ResumeRender,
+    render_cover_letter_pdf,
+    render_resume_pdf_one_page,
+)
 from job_agent.tailor.tailor import SALES_EMPHASIS, tailor_with_retry
 from job_agent.transitions import transition as _transition
 
@@ -25,6 +29,16 @@ _DEFAULT_MANUAL_APPLY_EXPLANATIONS = {
     ATSType.SMARTRECRUITERS: "no SmartRecruiters form prefill yet",
     ATSType.ICIMS: "iCIMS requires a candidate account",
 }
+
+
+def _fit_note(resume: ResumeRender) -> str:
+    """Short note for the job's history when the one-page fit cut content
+    (or couldn't fit), so it's visible on the job page."""
+    if not resume.fits_one_page:
+        return f"; resume is {resume.pages} pages even after trimming"
+    if resume.trimmed:
+        return f"; trimmed {len(resume.trimmed)} item(s) to fit one page"
+    return ""
 
 
 def tailor_job(session: Session, settings: Settings, job: Job, master_resume: dict | None = None) -> Job:
@@ -65,7 +79,8 @@ def tailor_job(session: Session, settings: Settings, job: Job, master_resume: di
         return job
 
     output_dir = settings.output_dir / str(job.id)
-    resume_path = render_resume_pdf(result.content, master_resume, output_dir / "resume.pdf")
+    resume = render_resume_pdf_one_page(result.content, master_resume, output_dir / "resume.pdf")
+    resume_path = resume.path
     cover_letter_path = render_cover_letter_pdf(
         result.content, master_resume, job.title, job.company, output_dir / "cover_letter.pdf"
     )
@@ -79,9 +94,14 @@ def tailor_job(session: Session, settings: Settings, job: Job, master_resume: di
         explanation = job.manual_apply_reason or _DEFAULT_MANUAL_APPLY_EXPLANATIONS.get(
             job.ats_type, f"{job.ats_type.value} requires manual application"
         )
-        _transition(session, job, JobState.NEEDS_HUMAN, f"manual apply ({explanation})", settings)
+        _transition(
+            session, job, JobState.NEEDS_HUMAN, f"manual apply ({explanation}){_fit_note(resume)}", settings
+        )
     else:
-        _transition(session, job, JobState.TAILORED, f"tailored in {result.attempts} attempt(s)", settings)
+        _transition(
+            session, job, JobState.TAILORED,
+            f"tailored in {result.attempts} attempt(s){_fit_note(resume)}", settings,
+        )
     return job
 
 

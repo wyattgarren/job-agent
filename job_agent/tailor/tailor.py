@@ -83,6 +83,19 @@ SALES_EMPHASIS = (
 )
 
 
+# The resume must fit on one page (Wyatt is a new graduate). render_pdf.py
+# checks the real page count and trims from the END of each list if it runs
+# over, so asking for most-relevant-first keeps the right content.
+ONE_PAGE_GUIDANCE = (
+    "The resume must fit on ONE page. Keep the summary to 2-3 sentences, "
+    "use at most 4 bullets per experience entry and at most 12 skills, and "
+    "leave out experience entries that don't help for this job. Put the "
+    "most relevant experience entries first and, within each entry, the "
+    "most relevant bullets first: if the page still runs over, items at "
+    "the end are cut automatically.\n\n"
+)
+
+
 def build_tailor_prompt(
     master_resume: dict, job_title: str, job_company: str, job_description: str, emphasis: str = ""
 ) -> str:
@@ -105,6 +118,7 @@ def build_tailor_prompt(
         "description, because every capitalized name you write must come "
         "from the master resume, the JOB TITLE, or the COMPANY. Do not "
         "copy numbers from the job description either.\n\n"
+        + ONE_PAGE_GUIDANCE +
         f"MASTER RESUME (JSON):\n{json.dumps(master_resume)}\n\n"
         f"JOB TITLE: {job_title}\n"
         f"COMPANY: {job_company}\n\n"

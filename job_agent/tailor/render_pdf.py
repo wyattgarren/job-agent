@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import copy
+import logging
 import os
 import sys
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
@@ -18,6 +21,8 @@ if sys.platform == "darwin":
             os.environ["DYLD_LIBRARY_PATH"] = f"{_prefix}:{existing}" if existing else _prefix
 
 from weasyprint import HTML
+
+logger = logging.getLogger(__name__)
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 
@@ -94,22 +99,166 @@ def _format_certifications(certifications: list[dict]) -> list[str]:
     return formatted
 
 
-def render_resume_pdf(tailored_content: dict, master_resume: dict, output_path: Path) -> Path:
-    template = _env.get_template("resume.html.jinja")
-    html = template.render(
-        contact=master_resume.get("contact", {}),
-        summary=tailored_content.get("summary", ""),
-        skills=tailored_content.get("skills", []),
-        experience=_merge_experience(
+# --- One-page resumes -------------------------------------------------------
+#
+# Every tailored resume must fit on exactly one page. The tailoring prompt
+# asks for that, but an LLM can't count pages, so after rendering we check
+# the real page count and, if it runs over, shrink it with plain Python
+# (no extra LLM call). Every step only REMOVES content or tightens the
+# layout -- nothing is ever added or reworded, so the no-fabrication
+# validator's verdict still holds. Contact info, education (with GPA) and
+# certifications are never trimmed.
+
+# Layout levels, tried in order before any content is cut.
+LAYOUTS = [
+    {"name": "normal", "margin": "0.6in", "font": "10.5pt", "h2_gap": "12pt", "entry_gap": "8pt"},
+    {"name": "compact", "margin": "0.5in", "font": "10pt", "h2_gap": "9pt", "entry_gap": "6pt"},
+    {"name": "tight", "margin": "0.45in", "font": "9.5pt", "h2_gap": "7pt", "entry_gap": "4pt"},
+]
+
+# Trim limits: keep at least this many bullets per job while trimming the
+# first pass, and cap the skills line at this many entries.
+SOFT_MIN_BULLETS = 2
+MAX_SKILLS = 12
+
+
+@dataclass
+class ResumeRender:
+    path: Path
+    pages: int
+    layout: str
+    trimmed: list[str] = field(default_factory=list)
+
+    @property
+    def fits_one_page(self) -> bool:
+        return self.pages <= 1
+
+
+def _resume_context(tailored_content: dict, master_resume: dict) -> dict:
+    return {
+        "contact": master_resume.get("contact", {}),
+        "summary": tailored_content.get("summary", ""),
+        "skills": list(tailored_content.get("skills", [])),
+        "experience": _merge_experience(
             tailored_content.get("experience", []), master_resume.get("experience", [])
         ),
-        education=_format_education(master_resume.get("education", []) or []),
-        certifications=_format_certifications(master_resume.get("certifications", []) or []),
-        projects=master_resume.get("projects", []),
-    )
+        "education": _format_education(master_resume.get("education", []) or []),
+        "certifications": _format_certifications(master_resume.get("certifications", []) or []),
+        "projects": copy.deepcopy(master_resume.get("projects", []) or []),
+    }
+
+
+def _trim_once(ctx: dict) -> str | None:
+    """Remove the single lowest-priority item from ctx, in place, and say
+    what was removed. Returns None when nothing more can be cut.
+
+    The tailoring prompt puts the most relevant jobs and bullets first, so
+    "lowest priority" means "last": the last bullet of the job with the
+    most bullets, then project extras, then skills at the end of the line,
+    and so on. Order of steps:
+      1. bullets down to SOFT_MIN_BULLETS per job
+      2. project bullets down to 1 per project
+      3. skills down to MAX_SKILLS
+      4. bullets down to 1 per job
+      5. whole projects, last first
+      6. whole jobs, last first (always keep at least one)
+      7. the summary
+    """
+    experience = ctx["experience"]
+    projects = ctx["projects"]
+
+    def drop_bullet(min_bullets: int) -> str | None:
+        candidates = [e for e in experience if len(e["bullets"]) > min_bullets]
+        if not candidates:
+            return None
+        # Most bullets first; on a tie, the job listed later (less relevant).
+        most = max(len(e["bullets"]) for e in candidates)
+        entry = [e for e in candidates if len(e["bullets"]) == most][-1]
+        entry["bullets"] = entry["bullets"][:-1]
+        return f"a bullet from {entry['title']}, {entry['company']}"
+
+    step = drop_bullet(SOFT_MIN_BULLETS)
+    if step:
+        return step
+
+    for project in reversed(projects):
+        if len(project.get("bullets") or []) > 1:
+            project["bullets"] = project["bullets"][:-1]
+            return f"a bullet from project {project.get('name')}"
+
+    if len(ctx["skills"]) > MAX_SKILLS:
+        removed = ctx["skills"].pop()
+        return f"skill {removed!r}"
+
+    step = drop_bullet(1)
+    if step:
+        return step
+
+    if projects:
+        removed = projects.pop()
+        return f"project {removed.get('name')}"
+
+    if len(experience) > 1:
+        removed = experience.pop()
+        return f"job {removed['title']}, {removed['company']}"
+
+    if ctx["summary"]:
+        ctx["summary"] = ""
+        return "the summary"
+
+    return None
+
+
+def _render_resume_document(ctx: dict, layout: dict):
+    template = _env.get_template("resume.html.jinja")
+    html = template.render(layout=layout, **ctx)
+    return HTML(string=html).render()
+
+
+def render_resume_pdf_one_page(
+    tailored_content: dict, master_resume: dict, output_path: Path
+) -> ResumeRender:
+    """Render the resume, shrinking it until it fits on one page.
+
+    Tightens the layout first (no content lost), then trims the
+    lowest-priority content one item at a time at the tightest layout.
+    If it still can't fit (only contact, education, certs and one bullet
+    left), it writes the shortest version and logs a warning.
+    """
+    ctx = _resume_context(tailored_content, master_resume)
+    trimmed: list[str] = []
+
+    doc = None
+    for layout in LAYOUTS:
+        doc = _render_resume_document(ctx, layout)
+        if len(doc.pages) <= 1:
+            break
+    else:
+        # Still too long at the tightest layout: cut content.
+        while len(doc.pages) > 1:
+            step = _trim_once(ctx)
+            if step is None:
+                logger.warning(
+                    "Resume still %d pages after trimming everything allowed: %s",
+                    len(doc.pages),
+                    output_path,
+                )
+                break
+            trimmed.append(step)
+            doc = _render_resume_document(ctx, layout)
+
+    if trimmed:
+        logger.info("Trimmed resume to fit one page (%s): removed %s", output_path, "; ".join(trimmed))
+
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    HTML(string=html).write_pdf(str(output_path))
-    return output_path
+    doc.write_pdf(str(output_path))
+    return ResumeRender(path=output_path, pages=len(doc.pages), layout=layout["name"], trimmed=trimmed)
+
+
+def render_resume_pdf(tailored_content: dict, master_resume: dict, output_path: Path) -> Path:
+    """Render the one-page resume and return its path (see
+    render_resume_pdf_one_page for what gets trimmed)."""
+    return render_resume_pdf_one_page(tailored_content, master_resume, output_path).path
 
 
 def render_cover_letter_pdf(
