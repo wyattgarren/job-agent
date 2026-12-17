@@ -164,6 +164,38 @@ def test_fetch_jobs_detail_error_does_not_block_others():
     assert [j.external_id for j in fetcher.fetch_jobs(SOURCE)] == ["23145"]
 
 
+def test_fetch_jobs_uses_sitemap_url_even_when_json_ld_url_differs():
+    page = IS_TECH_PAGE.replace(
+        "/jobs/31001/is-technician-i%2c-service-center/job", "/jobs/31001/is-technician-i-service-center/job?mode=job"
+    )
+    fetcher, _ = _fetcher({"/jobs/31001/is-technician-i%2c-service-center/job": httpx.Response(200, text=page)})
+    job = next(j for j in fetcher.fetch_jobs(SOURCE) if j.external_id == "31001")
+    assert job.url == f"{BASE}/jobs/31001/is-technician-i%2c-service-center/job"
+
+
+def test_fetch_jobs_empty_sitemap_raises_so_nothing_expires():
+    empty = '<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"></urlset>'
+    fetcher, _ = _fetcher({}, sitemap=empty)
+    with pytest.raises(ValueError, match="listed no jobs"):
+        fetcher.fetch_jobs(SOURCE)
+
+
+class _EmptySitemapFetcher(IcimsFetcher):
+    def __init__(self):
+        transport = RecordingTransport({}, sitemap='<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"/>')
+        super().__init__(client=httpx.Client(transport=transport))
+
+
+def test_pipeline_empty_sitemap_records_error_and_expires_nothing(session, monkeypatch):
+    job = _seed(session, "31001")
+    _run(session, monkeypatch, _EmptySitemapFetcher())
+    session.refresh(job)
+    assert job.state == JobState.PENDING_APPROVAL
+    run = session.exec(select(SourceRun)).one()
+    assert run.status == SourceRunStatus.ERROR
+    assert "listed no jobs" in run.error
+
+
 def test_fetch_jobs_sitemap_failure_raises():
     def handler(request):
         return httpx.Response(503)

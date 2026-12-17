@@ -141,6 +141,11 @@ class IcimsFetcher(SourceFetcher):
         response = self._client.get(f"{base_url}/sitemap.xml")
         response.raise_for_status()
         postings = parse_sitemap(response.text)
+        if not postings:
+            # A real board always lists jobs. An empty sitemap is far more
+            # likely a maintenance page or a format change, and treating it
+            # as "everything closed" would expire every stored job.
+            raise ValueError(f"{company}: iCIMS sitemap listed no jobs")
         self.listed_ids.update(p["id"] for p in postings)
 
         candidates = [p for p in postings if _title_matches_keywords(title_from_slug(p["slug"]), keywords)]
@@ -179,7 +184,9 @@ class IcimsFetcher(SourceFetcher):
             ats_type=ATSType.ICIMS,
             company=company,
             title=(data.get("title") or title_from_slug(posting["slug"])).strip(),
-            url=data.get("url") or posting["url"],
+            # Always the sitemap URL: URL is the dedupe key, and the JSON-LD
+            # url can be spelled differently for the same posting.
+            url=posting["url"],
             location=location,
             remote=remote,
             description_raw=strip_html(data.get("description", "")),
