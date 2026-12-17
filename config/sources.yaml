@@ -35,6 +35,18 @@ keywords: &it_keywords
   - "Technology Support"
   - "Application Analyst"
   - "HRIS Analyst"
+  # AI automation roles (added Dec 2026). Senior levels still drop via
+  # title_exclude (Senior, Lead, Engineer III...); "RPA Developer" drops
+  # via "Developer".
+  - "Automation Specialist"
+  - "AI Automation"
+  - "RPA"
+  - "Automation Analyst"
+  # Hospital IT titles (added Dec 2026).
+  - "Service Center Technician"
+  - "IS Technician"
+  - "NOC Technician"
+  - "IT Analyst"
 
 # Sales track (added Dec 2026): entry-level, preferably IT/tech sales.
 # Matched against the job TITLE only, as whole words -- see

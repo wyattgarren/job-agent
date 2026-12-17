@@ -41,11 +41,20 @@ def matches_keywords(job: RawJob, keywords: list[str], ambiguous_titles: list[st
     if not keywords:
         return True
     title_lower = job.title.lower()
-    if any(kw.lower() in title_lower for kw in keywords):
+    if any(_keyword_in(kw, title_lower) for kw in keywords):
         return True
     if any(amb.lower() in title_lower for amb in ambiguous_titles):
-        return any(kw.lower() in job.description_raw.lower() for kw in keywords)
+        description_lower = job.description_raw.lower()
+        return any(_keyword_in(kw, description_lower) for kw in keywords)
     return False
+
+
+def _keyword_in(keyword: str, text_lower: str) -> bool:
+    """Keyword must start at a word start: short keywords like "IT
+    Analyst" or "IS Technician" would otherwise match inside "Credit
+    Analyst" or "Analysis Technician". Only the start is anchored, so
+    plurals ("IT Technicians") still match."""
+    return bool(re.search(rf"(?<![a-z0-9]){re.escape(keyword.lower())}", text_lower))
 
 
 def matches_series_or_it_keywords(job: RawJob, it_keywords: list[str]) -> bool:
@@ -61,7 +70,7 @@ def matches_series_or_it_keywords(job: RawJob, it_keywords: list[str]) -> bool:
     if "2210" in job.job_series:
         return True
     title_lower = job.title.lower()
-    return any(kw.lower() in title_lower for kw in it_keywords)
+    return any(_keyword_in(kw, title_lower) for kw in it_keywords)
 
 
 def matches_sales_title(job: RawJob, sales_keywords: list[str]) -> bool:
