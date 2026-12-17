@@ -40,8 +40,8 @@
 <p>Status: <strong>{{ job.state.value }}</strong></p>
 
 {% if job.state.value not in ("APPLIED", "EXPIRED") %}
-<form method="post" action="/jobs/{{ job.id }}/mark_expired" style="display:inline;">
-  <button type="submit">Mark expired</button>
+<form method="post" action="/jobs/{{ job.id }}/mark_expired" style="display:inline-block; margin: 0 0.3rem 0.3rem 0;">
+  <button class="btn-neutral" type="submit">Mark expired</button>
 </form>
 {% endif %}
 {% if job.state.value not in ("APPLIED", "NEEDS_HUMAN") %}
@@ -51,10 +51,10 @@
 {% if job.state.value == "PENDING_APPROVAL" %}
 <div class="actions">
   <form method="post" action="/jobs/{{ job.id }}/approve">
-    <button class="approve" type="submit">Approve</button>
+    <button class="btn-success" type="submit">Approve</button>
   </form>
   <form method="post" action="/jobs/{{ job.id }}/reject">
-    <button class="reject" type="submit">Reject</button>
+    <button class="btn-danger" type="submit">Reject</button>
   </form>
 </div>
 <p class="empty-state">Approving opens a visible browser to submit this application -- the page will pause for a few seconds before clicking Submit.</p>
@@ -63,7 +63,7 @@
 <p><a href="{{ job.url }}" target="_blank" rel="noopener">Open the original posting to apply manually &rarr;</a></p>
 <div class="actions">
   <form method="post" action="/jobs/{{ job.id }}/resume_form">
-    <button type="submit">Resume form</button>
+    <button class="btn-primary" type="submit">Resume form</button>
   </form>
   {% include "_mark_applied_button.html.jinja" %}
 </div>
@@ -78,7 +78,7 @@
 <p class="empty-state">This posting is no longer available: {{ last_transition_reason }}</p>
 <div class="actions">
   <form method="post" action="/jobs/{{ job.id }}/restore">
-    <button type="submit">Restore</button>
+    <button class="btn-primary" type="submit">Restore</button>
   </form>
 </div>
 <p class="empty-state">If this was expired by mistake, Restore puts it back in the state it was in right before expiring.</p>
@@ -151,7 +151,7 @@
       <textarea name="cover_letter" rows="6">{{ tailored_content.cover_letter }}</textarea>
 
       <input type="hidden" name="bullets_json" id="bullets_json">
-      <button type="submit">Save edits</button>
+      <button class="btn-primary" type="submit">Save edits</button>
     </form>
   </details>
 </section>
