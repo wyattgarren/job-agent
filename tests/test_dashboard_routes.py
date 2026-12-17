@@ -701,6 +701,25 @@ def test_prefill_one_calls_prefill_job_and_redirects(client, monkeypatch, tmp_pa
     assert calls == [job_id]
 
 
+def test_prefill_one_redirects_with_hint_when_chromium_missing(client, monkeypatch, tmp_path):
+    test_client, db_path = client
+    job_id = _seed_job(db_path, state=JobState.TAILORED)
+    monkeypatch.setattr(routes_actions, "RUN_LOCK_PATH", tmp_path / "run.lock")
+
+    def _missing(session, settings, job, headless=True):
+        raise RuntimeError("BrowserType.launch: Executable doesn't exist at /x/chrome-headless-shell")
+
+    monkeypatch.setattr(routes_actions, "prefill_job", _missing)
+
+    response = test_client.post(f"/jobs/{job_id}/prefill", follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/queue?error=browser_missing"
+
+    page = test_client.get("/queue?error=browser_missing")
+    assert "playwright install chromium" in page.text
+
+
 def test_prefill_one_rejects_non_tailored_job(client, monkeypatch):
     test_client, db_path = client
     job_id = _seed_job(db_path, state=JobState.PENDING_APPROVAL)

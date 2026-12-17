@@ -251,9 +251,22 @@ def prefill_one(
     with run_lock(RUN_LOCK_PATH) as acquired:
         if not acquired:
             return RedirectResponse(url="/queue?error=run_in_progress", status_code=303)
-        prefill_job(session, settings, job, headless=True)
+        try:
+            prefill_job(session, settings, job, headless=True)
+        except Exception as exc:
+            if not _is_browser_missing(exc):
+                raise
+            logger.error("Prefill for job %s needs Playwright Chromium: %s", job_id, exc)
+            return RedirectResponse(url="/queue?error=browser_missing", status_code=303)
 
     return RedirectResponse(url="/queue", status_code=303)
+
+
+def _is_browser_missing(exc: Exception) -> bool:
+    # Playwright raises this when `playwright install chromium` was never run
+    # (or a Playwright upgrade bumped the browser build). Without this guard
+    # the dashboard shows a bare "Internal Server Error".
+    return "Executable doesn't exist" in str(exc)
 
 
 def _run_prefill_all_in_background(run_lock_fd, settings: Settings) -> None:
@@ -266,6 +279,9 @@ def _run_prefill_all_in_background(run_lock_fd, settings: Settings) -> None:
                 try:
                     prefill_job(session, settings, job, headless=True)
                 except Exception as exc:  # noqa: BLE001 -- one bad job must not stop the rest
+                    if _is_browser_missing(exc):
+                        logger.error("Prefill-all stopped: run `playwright install chromium`")
+                        break
                     logger.error("Prefill failed for job %s during prefill-all: %s", job.id, exc)
                 with _prefill_all_lock:
                     _prefill_all_status["done"] += 1
