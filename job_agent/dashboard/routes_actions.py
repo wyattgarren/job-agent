@@ -62,7 +62,15 @@ def approve_job(
     # Per the hard rule that nothing submits without a visible browser:
     # Approve directly launches the headed submit flow inline, rather
     # than silently submitting in the background.
-    submit_job(session, settings, job)
+    try:
+        submit_job(session, settings, job)
+    except Exception as exc:
+        if not _is_browser_missing(exc):
+            raise
+        logger.error("Approve for job %s needs Playwright Chromium: %s", job_id, exc)
+        # Put it back so the Approve button shows again once Chromium is installed.
+        _transition(session, job, JobState.PENDING_APPROVAL, "approve failed: Chromium not installed")
+        return RedirectResponse(url=f"/jobs/{job_id}?error=browser_missing", status_code=303)
     return RedirectResponse(url=f"/jobs/{job_id}", status_code=303)
 
 

@@ -720,6 +720,24 @@ def test_prefill_one_redirects_with_hint_when_chromium_missing(client, monkeypat
     assert "playwright install chromium" in page.text
 
 
+def test_approve_returns_job_to_pending_with_hint_when_chromium_missing(client, monkeypatch):
+    test_client, db_path = client
+    job_id = _seed_job(db_path, state=JobState.PENDING_APPROVAL)
+
+    def _missing(session, settings, job):
+        raise RuntimeError("BrowserType.launch: Executable doesn't exist at /x/chromium")
+
+    monkeypatch.setattr(routes_actions, "submit_job", _missing)
+
+    response = test_client.post(f"/jobs/{job_id}/approve", follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == f"/jobs/{job_id}?error=browser_missing"
+    page = test_client.get(f"/jobs/{job_id}?error=browser_missing")
+    assert "playwright install chromium" in page.text
+    assert f"/jobs/{job_id}/approve" in page.text  # back in PENDING_APPROVAL
+
+
 def test_prefill_one_rejects_non_tailored_job(client, monkeypatch):
     test_client, db_path = client
     job_id = _seed_job(db_path, state=JobState.PENDING_APPROVAL)
