@@ -5,6 +5,7 @@ import time
 import httpx
 
 from job_agent.discover.base import RawJob, SourceFetcher
+from job_agent.discover.filters import keyword_in_text
 from job_agent.discover.ghost import parse_posted_at
 from job_agent.discover.greenhouse import USER_AGENT, strip_html
 from job_agent.models import ATSType
@@ -41,7 +42,7 @@ def title_matches_keywords(title: str, keywords: list[str]) -> bool:
     if not keywords:
         return True
     title_lower = title.lower()
-    return any(kw.lower() in title_lower for kw in keywords)
+    return any(keyword_in_text(kw, title_lower) for kw in keywords)
 
 
 class SmartRecruitersFetcher(SourceFetcher):

@@ -6,7 +6,8 @@ from job_agent.config import (
     DEFAULT_TITLE_EXCLUDE_OVERRIDE,
 )
 from job_agent.discover.base import RawJob
-from job_agent.discover.filters import matches_keywords, matches_title_exclude
+from job_agent.config import LocationFilterSettings
+from job_agent.discover.filters import filter_jobs, matches_keywords, matches_title_exclude
 from job_agent.models import ATSType
 
 IT_KEYWORDS = [
@@ -232,3 +233,25 @@ def test_existing_keywords_still_match_with_word_start_anchor():
     keywords = _configured_it_keywords()
     for title in ["IT Support Technicians", "Helpdesk Analyst", "Tier 1 Help Desk", "(IT Technician)"]:
         assert matches_keywords(_job(title), keywords, DEFAULT_AMBIGUOUS_TITLES), title
+
+
+def test_filter_jobs_drops_credit_and_audit_analyst_but_keeps_it_analyst():
+    # Goes through the real discover path (filter_jobs -> classify_track),
+    # which has its own title check before matches_keywords.
+    jobs = [_job(t) for t in ["Credit Analyst", "Audit Analyst", "IT Analyst I", "IS Technician"]]
+    kept = filter_jobs(
+        jobs,
+        keywords=_configured_it_keywords(),
+        location_filter=LocationFilterSettings(georgia_cities={"metro_atlanta": ["Atlanta"]}),
+        ambiguous_titles=[],
+        title_exclude=DEFAULT_TITLE_EXCLUDE,
+        title_exclude_override=DEFAULT_TITLE_EXCLUDE_OVERRIDE,
+    )
+    assert [j.title for j in kept] == ["IT Analyst I", "IS Technician"]
+
+
+def test_smartrecruiters_title_match_uses_word_start():
+    from job_agent.discover.smartrecruiters import title_matches_keywords
+
+    assert not title_matches_keywords("Credit Analyst", ["IT Analyst"])
+    assert title_matches_keywords("IT Analyst II", ["IT Analyst"])
