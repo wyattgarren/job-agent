@@ -5,9 +5,14 @@ import logging
 import time
 
 from job_agent.apply.runner import prefill_tailored_jobs, submit_approved_jobs
-from job_agent.config import PROJECT_ROOT, get_settings
+from job_agent.config import PROJECT_ROOT, get_settings, load_sources
 from job_agent.db import get_session, init_db
 from job_agent.discover.pipeline import retire_source, run_discovery
+from job_agent.discover.source_health import (
+    build_source_health,
+    configured_sources,
+    format_source_health,
+)
 from job_agent.gaps import build_gap_report, format_gap_report
 from job_agent.llm import get_llm_client
 from job_agent.llm.base import LLMError
@@ -203,6 +208,14 @@ def cmd_gaps(args: argparse.Namespace) -> None:
     print(format_gap_report(report, limit=args.limit))
 
 
+def cmd_sources(args: argparse.Namespace) -> None:
+    settings = get_settings()
+    init_db(settings.database_path)
+    with get_session(settings.database_path) as session:
+        rows = build_source_health(session, configured_sources(load_sources()), recent=args.runs)
+    print(format_source_health(rows))
+
+
 def cmd_dashboard(args: argparse.Namespace) -> None:
     import uvicorn
 
@@ -332,6 +345,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--days", type=int, default=None, help="Only jobs discovered in the last N days."
     )
     gaps_parser.set_defaults(func=cmd_gaps)
+
+    sources_parser = subparsers.add_parser(
+        "sources",
+        help="Per-board health from recent discover runs: fetched, matched, new, errors. "
+        "Dead boards (3 runs in a row failing or fetching 0) are listed first. No LLM calls.",
+    )
+    sources_parser.add_argument(
+        "--runs", type=int, default=5, help="Recent runs per board to look at (default 5)."
+    )
+    sources_parser.set_defaults(func=cmd_sources)
 
     dashboard_parser = subparsers.add_parser("dashboard", help="Run the approval dashboard web server.")
     dashboard_parser.add_argument("--host", default="127.0.0.1")

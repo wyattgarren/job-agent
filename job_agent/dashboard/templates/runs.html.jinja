@@ -4,6 +4,7 @@
 <h1>Scheduled runs</h1>
 <p class="footnote">Runs at {{ schedule.morning_time }} and {{ schedule.evening_time }} (24-hour, this Mac's time).
   Times below are this Mac's local time.</p>
+<p><a href="/sources">Source health</a>{% if source_problems %}: <span class="badge">{{ source_problems }} source{{ "s" if source_problems != 1 else "" }} need{{ "s" if source_problems == 1 else "" }} a look</span>{% else %}: no problems found.{% endif %}</p>
 
 <section>
   <p class="run-now run-{{ card.level }}"><strong>{{ card.headline }}</strong><br>{{ card.detail }}</p>
