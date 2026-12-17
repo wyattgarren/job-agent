@@ -10,6 +10,8 @@ from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
+from job_agent.resume import education_honors, summary_opening
+
 if sys.platform == "darwin":
     # WeasyPrint's cffi dlopen can't find Homebrew's glib/pango/cairo
     # .dylibs on macOS unless they're on DYLD_LIBRARY_PATH -- set it before
@@ -85,6 +87,7 @@ def _format_education(education: list[dict]) -> list[dict]:
     for edu in education:
         entry = dict(edu)
         entry["grad_date"] = _format_month_year(edu.get("grad_date"))
+        entry["honors"] = education_honors(edu)
         formatted.append(entry)
     return formatted
 
@@ -106,8 +109,9 @@ def _format_certifications(certifications: list[dict]) -> list[str]:
 # the real page count and, if it runs over, shrink it with plain Python
 # (no extra LLM call). Every step only REMOVES content or tightens the
 # layout -- nothing is ever added or reworded, so the no-fabrication
-# validator's verdict still holds. Contact info, education (with GPA) and
-# certifications are never trimmed.
+# validator's verdict still holds. Contact info, education (with GPA and
+# honors lines like a test-score percentile) and certifications are never
+# trimmed: _trim_once below has no step that touches them.
 
 # Layout levels, tried in order before any content is cut.
 LAYOUTS = [
@@ -142,6 +146,8 @@ def _resume_context(tailored_content: dict, master_resume: dict) -> dict:
     return {
         "contact": master_resume.get("contact", {}),
         "summary": tailored_content.get("summary", ""),
+        # Fixed opening the summary is cut back to (never below) when trimming.
+        "summary_opening": summary_opening(master_resume),
         "skills": list(tailored_content.get("skills", [])),
         "experience": _merge_experience(
             tailored_content.get("experience", []), master_resume.get("experience", [])
@@ -166,7 +172,8 @@ def _trim_once(ctx: dict) -> str | None:
       4. bullets down to 1 per job
       5. whole projects, last first
       6. whole jobs, last first (always keep at least one)
-      7. the summary
+      7. the summary, cut back to its fixed opening (resume.summary_opening),
+         or removed if the master resume has no fixed opening
     """
     experience = ctx["experience"]
     projects = ctx["projects"]
@@ -206,9 +213,11 @@ def _trim_once(ctx: dict) -> str | None:
         removed = experience.pop()
         return f"job {removed['title']}, {removed['company']}"
 
-    if ctx["summary"]:
-        ctx["summary"] = ""
-        return "the summary"
+    opening = ctx.get("summary_opening") or ""
+    if ctx["summary"] and " ".join(ctx["summary"].split()) != opening:
+        # The fixed opening always stays; only the tailored part goes.
+        ctx["summary"] = opening
+        return "the summary after its opening" if opening else "the summary"
 
     return None
 

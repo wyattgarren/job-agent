@@ -12,10 +12,14 @@ contact:
   linkedin: "linkedin.com/in/jordanellis"
   github: "github.com/jordanellis"
 
+# Every tailored summary starts with the text before "seeking", word for
+# word; only the rest is tailored per job. To pick a different opening,
+# set summary_opening: "..." explicitly.
 summary: >
-  BBA in Management Information Systems (May 2026) with hands-on help
-  desk and network administration experience, seeking an entry-level
-  IT Technician or Network Administrator role.
+  College graduate with a BBA in Management Information Systems (Georgia
+  College, May 2026) seeking an entry-level IT Technician or Network
+  Administrator role, with hands-on help desk and network administration
+  experience.
 
 skills:
   - "Windows Server"
@@ -32,6 +36,9 @@ education:
     field: "Management Information Systems"
     grad_date: "2026-05"
     gpa: 3.4
+    # Honors print under this entry and are never cut to fit one page.
+    honors:
+      - "Dean's List, 4 semesters"
 
 experience:
   - company: "Lakeview University IT Services"

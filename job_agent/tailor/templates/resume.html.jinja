@@ -31,6 +31,27 @@
   <p>{{ summary }}</p>
   {% endif %}
 
+  {# Education always comes right after the summary, on both tracks. #}
+  {% if education %}
+  <h2>Education</h2>
+  {% for edu in education %}
+  <div class="entry">
+    <div class="entry-header">
+      <span>{{ edu.degree }}, {{ edu.field }}</span>
+      <span>{{ edu.grad_date }}</span>
+    </div>
+    <div class="entry-sub">{{ edu.institution }}{% if edu.gpa %} · GPA {{ edu.gpa }}{% endif %}</div>
+    {% if edu.honors %}
+    <ul>
+      {% for honor in edu.honors %}
+      <li>{{ honor }}</li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+  {% endfor %}
+  {% endif %}
+
   {% if skills %}
   <h2>Skills</h2>
   <p class="skills">{{ skills | join(" · ") }}</p>
@@ -50,19 +71,6 @@
       <li>{{ bullet }}</li>
       {% endfor %}
     </ul>
-  </div>
-  {% endfor %}
-  {% endif %}
-
-  {% if education %}
-  <h2>Education</h2>
-  {% for edu in education %}
-  <div class="entry">
-    <div class="entry-header">
-      <span>{{ edu.degree }}, {{ edu.field }}</span>
-      <span>{{ edu.grad_date }}</span>
-    </div>
-    <div class="entry-sub">{{ edu.institution }}{% if edu.gpa %} · GPA {{ edu.gpa }}{% endif %}</div>
   </div>
   {% endfor %}
   {% endif %}
