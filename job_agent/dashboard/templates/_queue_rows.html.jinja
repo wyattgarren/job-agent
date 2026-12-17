@@ -31,10 +31,10 @@
       <td>{{ job.location or ("Remote" if job.remote else "") }}</td>
       <td class="actions">
         <form method="post" action="/jobs/{{ job.id }}/approve">
-          <button class="approve" type="submit">Approve</button>
+          <button class="btn-success" type="submit">Approve</button>
         </form>
         <form method="post" action="/jobs/{{ job.id }}/reject">
-          <button class="reject" type="submit">Reject</button>
+          <button class="btn-danger" type="submit">Reject</button>
         </form>
         {% set mark_applied_next = "/queue" %}{% include "_mark_applied_button.html.jinja" %}
       </td>
@@ -53,7 +53,7 @@
   {% endif %}
   {% if tailored_jobs %}
   <form method="post" action="/queue/prefill_all" style="margin-bottom: 0.5rem;">
-    <button type="submit" {% if prefill_all_status.running %}disabled{% endif %}>Prefill all</button>
+    <button class="btn-primary" type="submit" {% if prefill_all_status.running %}disabled{% endif %}>Prefill all</button>
   </form>
   <table>
     <thead>
@@ -68,7 +68,7 @@
         <td>{% if job.fit_tier and job.fit_tier.value == "stretch" %}<span class="badge badge-stretch">STRETCH</span>{% else %}Good fit{% endif %}</td>
         <td class="actions">
           <form method="post" action="/jobs/{{ job.id }}/prefill">
-            <button type="submit" {% if prefill_all_status.running %}disabled{% endif %}>Prefill</button>
+            <button class="btn-primary" type="submit" {% if prefill_all_status.running %}disabled{% endif %}>Prefill</button>
           </form>
           {% set mark_applied_next = "/queue" %}{% include "_mark_applied_button.html.jinja" %}
         </td>

@@ -3,5 +3,5 @@
    Set mark_applied_next="/queue" to come back to the queue afterwards. #}
 <form method="post" action="/jobs/{{ job.id }}/mark_applied">
   {% if mark_applied_next %}<input type="hidden" name="next" value="{{ mark_applied_next }}">{% endif %}
-  <button class="approve" type="submit">Mark applied</button>
+  <button class="btn-success" type="submit">Mark applied</button>
 </form>

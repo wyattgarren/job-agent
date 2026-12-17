@@ -33,10 +33,19 @@
   th, td { text-align: left; padding: 0.5rem; border-bottom: 1px solid #ccc; vertical-align: top; }
   .score { font-weight: bold; }
   .gap-note { color: #b7791f; font-size: 0.9rem; margin-top: -0.5rem; }
-  .actions form { display: inline; }
-  button { cursor: pointer; padding: 0.3rem 0.7rem; border-radius: 0.3rem; border: 1px solid #888; background: #eee; }
-  button.approve { background: #2e7d32; color: white; border-color: #2e7d32; }
-  button.reject { background: #c0392b; color: white; border-color: #c0392b; }
+  .actions form { display: inline-block; margin: 0 0.3rem 0.3rem 0; }
+  /* Action buttons: solid, color-coded backgrounds with white text (all >= 4.5:1 contrast).
+     Blue = start or continue work (prefill, resume, save, restore). Green = accept or done
+     (approve, mark applied). Red = reject. Gray = set aside (mark expired). */
+  button { cursor: pointer; padding: 0.35rem 0.8rem; border-radius: 0.3rem; border: 1px solid #4b5563;
+    background: #4b5563; color: white; font-weight: 600; font-size: 0.9rem; }
+  button:hover:not(:disabled) { filter: brightness(1.12); }
+  button:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button.btn-primary { background: #2563eb; border-color: #2563eb; }
+  button.btn-success { background: #2e7d32; border-color: #2e7d32; }
+  button.btn-danger { background: #c0392b; border-color: #c0392b; }
+  button.btn-neutral { background: #4b5563; border-color: #4b5563; }
   section { margin-bottom: 1.5rem; }
   .skill-excluded { color: #888; text-decoration: line-through; }
   .bullet-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 0.5rem; }
