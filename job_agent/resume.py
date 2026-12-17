@@ -11,6 +11,32 @@ def load_master_resume(path: Path = DEFAULT_MASTER_RESUME_PATH) -> dict:
     return yaml.safe_load(path.read_text()) or {}
 
 
+def summary_opening(resume: dict) -> str:
+    """The fixed opening every tailored summary must start with, word for
+    word. The tailoring LLM only rewrites what comes after it.
+
+    Uses `summary_opening` from master_resume.yaml if set; otherwise it's
+    the master summary up to the word "seeking" (e.g. "College graduate
+    with a BBA in ... (Georgia College & State University, December
+    2026)"). Returns "" when neither gives an opening, so nothing is
+    enforced."""
+    explicit = " ".join(str(resume.get("summary_opening") or "").split())
+    if explicit:
+        return explicit
+    summary = " ".join(str(resume.get("summary") or "").split())
+    head, sep, _ = summary.partition(" seeking ")
+    return head.strip() if sep else ""
+
+
+def education_honors(edu: dict) -> list[str]:
+    """An education entry's honors lines (e.g. a test-score percentile).
+    These always print under Education and are never cut to fit one page."""
+    honors = edu.get("honors") or []
+    if isinstance(honors, str):
+        honors = [honors]
+    return [str(h).strip() for h in honors if str(h).strip()]
+
+
 def summarize_master_resume(resume: dict) -> str:
     lines: list[str] = []
 
@@ -26,6 +52,8 @@ def summarize_master_resume(resume: dict) -> str:
             f"Education: {edu.get('degree')} in {edu.get('field')} - "
             f"{edu.get('institution')} ({edu.get('grad_date')}){gpa_part}"
         )
+        for honor in education_honors(edu):
+            lines.append(f"  - {honor}")
 
     for exp in resume.get("experience", []):
         dates = f" ({exp['start_date']} to {exp['end_date']})" if exp.get("start_date") else ""

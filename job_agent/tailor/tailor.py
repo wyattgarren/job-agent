@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 
 from job_agent.llm.base import LLMClient, LLMError
+from job_agent.resume import summary_opening
 from job_agent.tailor.validator import (
     ValidationReport,
     validate_free_text,
@@ -96,6 +97,21 @@ ONE_PAGE_GUIDANCE = (
 )
 
 
+def summary_opening_guidance(master_resume: dict) -> str:
+    """Tell the model to keep the candidate's own summary opening word for
+    word and only tailor what follows. Without this it rewrites the opening
+    into stilted forms like "BBA in MIS (...) seeking ..."."""
+    opening = summary_opening(master_resume)
+    if not opening:
+        return ""
+    return (
+        "The `summary` MUST begin with exactly this text, copied word for "
+        f"word: \"{opening}\". Do not shorten, abbreviate or reorder it. "
+        "Tailor only what comes after it (for example, \"seeking ...\" and "
+        "the strengths that fit this job).\n\n"
+    )
+
+
 def build_tailor_prompt(
     master_resume: dict, job_title: str, job_company: str, job_description: str, emphasis: str = ""
 ) -> str:
@@ -118,7 +134,8 @@ def build_tailor_prompt(
         "description, because every capitalized name you write must come "
         "from the master resume, the JOB TITLE, or the COMPANY. Do not "
         "copy numbers from the job description either.\n\n"
-        + ONE_PAGE_GUIDANCE +
+        + ONE_PAGE_GUIDANCE
+        + summary_opening_guidance(master_resume) +
         f"MASTER RESUME (JSON):\n{json.dumps(master_resume)}\n\n"
         f"JOB TITLE: {job_title}\n"
         f"COMPANY: {job_company}\n\n"
@@ -134,6 +151,7 @@ _FLAG_HINTS = {
     "certification_claim": "claims a certification/license the master resume doesn't mark as earned",
     "malformed_json": "an answer wrapped in JSON instead of plain text",
     "sales_claim": "a sales-experience word (quota, pipeline, deals, revenue...) the master resume never uses",
+    "summary_opening": "the summary must start with exactly this text, word for word",
 }
 
 

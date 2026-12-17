@@ -4,6 +4,8 @@ import json
 import re
 from dataclasses import dataclass, field
 
+from job_agent.resume import education_honors, summary_opening
+
 _WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9+/#.\-]*")
 _NUMBER_RE = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?%?|\d+(?:\.\d+)?%?")
 _CAP_TERM_RE = re.compile(r"[A-Z][a-zA-Z0-9+/#.\-]{1,}")
@@ -76,6 +78,7 @@ def _master_corpus_text(master: dict) -> str:
             edu.get("grad_date") or "",
             str(edu.get("gpa") or ""),
         ]
+        chunks += education_honors(edu)
     for exp in master.get("experience", []) or []:
         chunks += [
             exp.get("company") or "",
@@ -405,6 +408,18 @@ def check_sales_claims(text: str, field_name: str, master_sales_text: str) -> li
     return flags
 
 
+def check_summary_opening(summary: str, master: dict) -> list[FlagItem]:
+    """The tailored summary must start with the master resume's fixed
+    opening, word for word (see resume.summary_opening). Line breaks and
+    extra spaces don't count."""
+    opening = summary_opening(master)
+    if not opening or not summary:
+        return []
+    if " ".join(summary.split()).startswith(opening):
+        return []
+    return [FlagItem(category="summary_opening", token=opening, field="summary")]
+
+
 def check_not_json_object(text: str, field_name: str) -> list[FlagItem]:
     """Catches an LLM answer that's still JSON-object-shaped (e.g.
     '{"screening_answer": "..."}') instead of plain text -- a real
@@ -485,6 +500,7 @@ def validate_tailored_content(
         flags += check_certification_claims(text, field_name, master)
         flags += check_sales_claims(text, field_name, master_sales_text)
 
+    flags += check_summary_opening(tailored.get("summary", "") or "", master)
     flags += check_skills_subset(tailored.get("skills", []) or [], master_skills)
     flags += check_experience_identity(
         tailored.get("experience", []) or [], master.get("experience", []) or []
