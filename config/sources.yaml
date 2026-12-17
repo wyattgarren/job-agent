@@ -279,6 +279,36 @@ sources:
     manual_apply_reason: "Workday requires an account"
     keywords: *it_keywords
 
+  # Atrium Health Navicent (Macon, Milledgeville) posts on Advocate
+  # Health's system-wide Workday site -- careers.atriumhealth.org now
+  # redirects to careers.advocatehealth.org, whose "Apply" links go here.
+  # Verified live 2026-12-17. The board spans IL, WI, NC, SC, AL and GA
+  # and is far past MAX_POSTINGS unfiltered, so applied_facets narrows it
+  # to the Georgia state facet (447 postings that day). Every GA
+  # locationsText already reads "<facility or city>, <street>, <City>, GA",
+  # so no location_aliases are needed. location_rejects drops the Atrium
+  # Health Floyd sites in northwest GA (Rome area), which are outside the
+  # configured areas and would otherwise be kept as location-unverified.
+  - name: "Atrium Health Navicent"
+    ats: workday
+    board_token: "https://aah.wd115.myworkdayjobs.com/External"
+    apply_mode: manual
+    manual_apply_reason: "Workday requires an account"
+    keywords: *it_keywords
+    applied_facets:
+      locationRegionStateProvince:
+        - "dec8eabbb13d45bdb159b8e25d896110"  # Georgia
+    location_rejects:
+      - "Atrium Health Floyd"
+      - "Rome, GA"
+      - "Armuchee, GA"
+      - "Cedartown, GA"
+      - "Rockmart, GA"
+      - "Calhoun, GA"
+      - "Trion, GA"
+      - "Summerville, GA"
+      - "Greensboro, GA"
+
   # Team Georgia Careers: the State of Georgia's own job board
   # (careers.georgia.gov) is a front end for this Workday site, so the
   # existing Workday fetcher reads it through Workday's public job-board

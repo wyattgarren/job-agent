@@ -168,11 +168,12 @@ class WorkdayFetcher(SourceFetcher):
         aliases = source_cfg.get("location_aliases", {})
         rejects = source_cfg.get("location_rejects", [])
         host, site, cxs_base = _parse_workday_base_url(base_url)
+        applied_facets = source_cfg.get("applied_facets") or {}
 
         # bool | None: None means "multi-location placeholder, can't
         # decide until the detail call resolves a real location text".
         candidates: list[tuple[dict, bool | None]] = []
-        for posting in self._list_postings(cxs_base):
+        for posting in self._list_postings(cxs_base, applied_facets):
             if not _title_matches_keywords(posting["title"], keywords):
                 continue
             locations_text = posting.get("locationsText", "")
@@ -231,9 +232,10 @@ class WorkdayFetcher(SourceFetcher):
         keywords = source_cfg.get("keywords", []) + source_cfg.get("sales_keywords", [])
         aliases = source_cfg.get("location_aliases", {})
         host, _site, cxs_base = _parse_workday_base_url(base_url)
+        applied_facets = source_cfg.get("applied_facets") or {}
 
         candidates: list[dict] = []
-        for posting in self._list_postings(cxs_base):
+        for posting in self._list_postings(cxs_base, applied_facets):
             if not _title_matches_keywords(posting["title"], keywords):
                 continue
             locations_text = posting.get("locationsText", "")
@@ -254,12 +256,19 @@ class WorkdayFetcher(SourceFetcher):
             )
         return candidates
 
-    def _list_postings(self, cxs_base: str) -> list[dict]:
+    def _list_postings(self, cxs_base: str, applied_facets: dict | None = None) -> list[dict]:
+        """applied_facets narrows the list server-side, same as ticking a
+        filter on the career site (e.g. {"locationRegionStateProvince":
+        ["<Georgia id>"]}). Needed for multi-state boards whose full
+        listing is far past MAX_POSTINGS -- without it, newest-first
+        paging would stop long before reaching the Georgia postings.
+        Facet ids come from the "facets" block of an unfiltered
+        /jobs response and are tenant-specific."""
         postings: list[dict] = []
         offset = 0
         total: int | None = None
         while offset < MAX_POSTINGS:
-            payload = {"appliedFacets": {}, "limit": LIST_PAGE_SIZE, "offset": offset, "searchText": ""}
+            payload = {"appliedFacets": applied_facets or {}, "limit": LIST_PAGE_SIZE, "offset": offset, "searchText": ""}
             response = self._client.post(f"{cxs_base}/jobs", json=payload)
             response.raise_for_status()
             data = response.json()

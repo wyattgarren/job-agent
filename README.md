@@ -212,7 +212,7 @@ matches. Rows older than 60 days are pruned. No LLM calls.
 pytest
 ```
 
-646 tests, no live network/LLM calls in the suite, and no real external browser calls (automated
+661 tests, no live network/LLM calls in the suite, and no real external browser calls (automated
 fixtures navigate to local files only) — external interactions (the Greenhouse,
 Lever, Workday, and USAJobs APIs, the `claude` CLI, a real application form) were verified by hand during
 development and are then exercised in tests against saved fixtures or mocks. The Ashby and SmartRecruiters
