@@ -36,6 +36,7 @@
         <form method="post" action="/jobs/{{ job.id }}/reject">
           <button class="reject" type="submit">Reject</button>
         </form>
+        {% set mark_applied_next = "/queue" %}{% include "_mark_applied_button.html.jinja" %}
       </td>
     </tr>
     {% endfor %}
@@ -69,6 +70,7 @@
           <form method="post" action="/jobs/{{ job.id }}/prefill">
             <button type="submit" {% if prefill_all_status.running %}disabled{% endif %}>Prefill</button>
           </form>
+          {% set mark_applied_next = "/queue" %}{% include "_mark_applied_button.html.jinja" %}
         </td>
       </tr>
       {% endfor %}

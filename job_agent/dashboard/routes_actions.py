@@ -77,10 +77,16 @@ def reject_job(
 
 @router.post("/jobs/{job_id}/mark_applied")
 def mark_applied(
-    job_id: int, reason: str = Form(default=""), session: Session = Depends(session_dependency)
+    job_id: int,
+    reason: str = Form(default=""),
+    next: str = Form(default=""),
+    session: Session = Depends(session_dependency),
 ):
+    # Allowed from any state but APPLIED: Wyatt applies by hand to
+    # manual-apply sources (Ashby, Workday) and without prefill, so the
+    # job can be anywhere in the pipeline when he does.
     job = _get_job_or_404(session, job_id)
-    if job.state != JobState.NEEDS_HUMAN:
+    if job.state == JobState.APPLIED:
         raise HTTPException(
             status_code=409, detail=f"cannot mark applied from state {job.state.value}"
         )
@@ -90,7 +96,9 @@ def mark_applied(
         session.add(application)
         session.commit()
     _transition(session, job, JobState.APPLIED, reason or "marked applied manually via dashboard")
-    return RedirectResponse(url=f"/jobs/{job_id}", status_code=303)
+    # Only the queue is an allowed return target, so this can't be an open redirect.
+    url = "/queue" if next == "/queue" else f"/jobs/{job_id}"
+    return RedirectResponse(url=url, status_code=303)
 
 
 @router.post("/jobs/{job_id}/resume_form")

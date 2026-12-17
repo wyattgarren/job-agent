@@ -480,3 +480,22 @@ def test_gaps_page_is_it_only_and_hidden_under_sales(client):
     html = test_client.get("/gaps").text
     assert "sales jobs are never counted" in html
     assert 'href="/gaps"' in html
+
+
+def test_mark_applied_button_follows_the_track_toggle(client):
+    test_client, db_path = client
+    _seed_queue(db_path)
+    with get_session(db_path) as session:
+        ids = {j.title: j.id for j in session.exec(select(Job)).all()}
+    for track, shown, hidden in (("sales", "SDR", "Help Desk Tech"), ("it", "Help Desk Tech", "SDR")):
+        test_client.cookies.set("track", track)
+        html = test_client.get("/queue").text
+        assert f'action="/jobs/{ids[shown]}/mark_applied"' in html
+        assert f'action="/jobs/{ids[hidden]}/mark_applied"' not in html
+    test_client.cookies.set("track", "sales")
+    response = test_client.post(
+        f"/jobs/{ids['SDR']}/mark_applied", data={"next": "/queue"}, follow_redirects=False
+    )
+    assert response.headers["location"] == "/queue"
+    with get_session(db_path) as session:
+        assert session.get(Job, ids["SDR"]).state == JobState.APPLIED
