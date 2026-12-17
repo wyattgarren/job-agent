@@ -75,6 +75,21 @@ def _title_matches_keywords(title: str, keywords: list[str]) -> bool:
     return any(re.search(rf"\b{re.escape(kw.lower())}\b", title_lower) for kw in keywords)
 
 
+def _usable_postings(postings: list[dict], cxs_base: str) -> list[dict]:
+    """Drops list entries with no title or no externalPath. Workday's
+    list endpoint has been seen returning a posting without "title"
+    (State of Georgia's TGC board, 2026-12-17 discover run: KeyError
+    'title' failed the whole source). One malformed entry must cost that
+    one posting, not every job on the board."""
+    usable = [p for p in postings if p.get("title") and p.get("externalPath")]
+    skipped = len(postings) - len(usable)
+    if skipped:
+        logger.warning(
+            "Workday board %s: skipped %d posting(s) missing a title or externalPath", cxs_base, skipped
+        )
+    return usable
+
+
 def _is_location_placeholder(locations_text: str) -> bool:
     return bool(_MULTI_LOCATION_RE.match((locations_text or "").strip()))
 
@@ -173,7 +188,7 @@ class WorkdayFetcher(SourceFetcher):
         # bool | None: None means "multi-location placeholder, can't
         # decide until the detail call resolves a real location text".
         candidates: list[tuple[dict, bool | None]] = []
-        for posting in self._list_postings(cxs_base, applied_facets):
+        for posting in _usable_postings(self._list_postings(cxs_base, applied_facets), cxs_base):
             if not _title_matches_keywords(posting["title"], keywords):
                 continue
             locations_text = posting.get("locationsText", "")
@@ -235,7 +250,7 @@ class WorkdayFetcher(SourceFetcher):
         applied_facets = source_cfg.get("applied_facets") or {}
 
         candidates: list[dict] = []
-        for posting in self._list_postings(cxs_base, applied_facets):
+        for posting in _usable_postings(self._list_postings(cxs_base, applied_facets), cxs_base):
             if not _title_matches_keywords(posting["title"], keywords):
                 continue
             locations_text = posting.get("locationsText", "")
