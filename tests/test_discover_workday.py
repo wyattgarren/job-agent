@@ -503,3 +503,50 @@ class TestWorkdayPathSuffix:
 
         assert workday_path_suffix("/job/x/NoUnderscoreHere") is None
         assert workday_path_suffix("/job/x/") is None
+
+
+def _postings_missing_fields() -> list[dict]:
+    # Shapes a malformed Workday list entry can take: no "title" key
+    # (what failed the State of Georgia board on 2026-12-17 with
+    # KeyError 'title'), a null title, and no externalPath.
+    return [
+        {"externalPath": "/job/Atlanta-GA/No-Title_JR-2001", "locationsText": "Atlanta, GA", "bulletFields": []},
+        {"title": None, "externalPath": "/job/Atlanta-GA/Null-Title_JR-2002", "locationsText": "Atlanta, GA"},
+        {"title": "Help Desk Technician", "locationsText": "Atlanta, GA"},
+    ]
+
+
+def test_fetch_jobs_skips_postings_missing_title_and_keeps_the_rest(caplog):
+    page = {
+        "total": 4,
+        "jobPostings": _postings_missing_fields()
+        + [_listing("IT Support Technician", "/job/Marietta-GA/IT-Support_JR-1001", "Marietta, GA")],
+    }
+    transport = RecordingTransport(
+        [page], {"/job/Marietta-GA/IT-Support_JR-1001": _detail_fixture("workday_detail_it_support.json")}
+    )
+    fetcher = WorkdayFetcher(client=_client(transport), location_filter=DEFAULT_LOCATION_FILTER)
+
+    with caplog.at_level(logging.WARNING, logger="job_agent.discover.workday"):
+        raw_jobs = fetcher.fetch_jobs({"board_token": BASE_URL, "name": "Wellstar", "keywords": KEYWORDS})
+
+    assert [job.title for job in raw_jobs] == ["IT Support Technician"]
+    assert len(transport.detail_calls) == 1
+    assert "skipped 3 posting(s) missing a title or externalPath" in caplog.text
+    # Entries with a path still count as listed, so expiration-diffing
+    # doesn't treat them as gone.
+    assert "/job/Atlanta-GA/No-Title_JR-2001" in fetcher.listed_paths
+
+
+def test_list_candidates_skips_postings_missing_title():
+    page = {
+        "total": 4,
+        "jobPostings": _postings_missing_fields()
+        + [_listing("IT Support Technician", "/job/Marietta-GA/IT-Support_JR-1001", "Marietta, GA")],
+    }
+    transport = RecordingTransport([page], {})
+    fetcher = WorkdayFetcher(client=_client(transport), location_filter=DEFAULT_LOCATION_FILTER)
+
+    candidates = fetcher.list_candidates({"board_token": BASE_URL, "name": "Wellstar", "keywords": KEYWORDS})
+
+    assert [c["title"] for c in candidates] == ["IT Support Technician"]
