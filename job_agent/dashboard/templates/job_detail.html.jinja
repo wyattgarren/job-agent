@@ -65,12 +65,26 @@
 <p class="empty-state">Stopped for a human: {{ last_transition_reason }}</p>
 <p><a href="{{ job.url }}" target="_blank" rel="noopener">Open the original posting to apply manually &rarr;</a></p>
 <div class="actions">
+  {% if has_form_filler %}
   <form method="post" action="/jobs/{{ job.id }}/resume_form">
     <button class="btn-primary" type="submit">Resume form</button>
   </form>
+  {% endif %}
+  {% if can_retailor %}
+  <form method="post" action="/jobs/{{ job.id }}/retailor">
+    <button class="btn-primary" type="submit">Retry tailoring</button>
+  </form>
+  {% endif %}
   {% include "_mark_applied_button.html.jinja" %}
 </div>
+{% if has_form_filler %}
 <p class="empty-state">Resume form reopens the posting in a visible browser, re-fills everything already known, and highlights what's left -- it never submits on its own.</p>
+{% else %}
+<p class="empty-state">This site has no automatic form filling. Apply on the posting with the resume and cover letter below, then press Mark applied.</p>
+{% endif %}
+{% if can_retailor %}
+<p class="empty-state">No resume or cover letter yet. Retry tailoring runs it again with your current master resume (takes about a minute).</p>
+{% endif %}
 {% elif job.state.value == "APPLIED" %}
 {% if application and application.submitted_at %}
 <p>Submitted at {{ application.submitted_at.strftime('%b %d, %Y %I:%M %p UTC') }}. Confirmation screenshot is below.</p>

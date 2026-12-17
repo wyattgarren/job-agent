@@ -11,7 +11,7 @@ from sqlmodel import Session, select
 
 from job_agent.apply.base import ScreeningQuestion
 from job_agent.apply.hold_open import open_and_hold
-from job_agent.apply.runner import FORM_FILLERS, prefill_job, prefill_tailored_jobs, submit_job
+from job_agent.apply.runner import FORM_FILLERS, prefill_job, submit_job
 from job_agent.config import Settings
 from job_agent.dashboard.deps import session_dependency, settings_dependency
 from job_agent.db import get_session
@@ -19,6 +19,7 @@ from job_agent.discover.liveness import expire_if_dead
 from job_agent.models import Application, Job, JobState, StateTransition
 from job_agent.resume import load_master_resume
 from job_agent.runner.lock import RUN_LOCK_PATH, release_run_lock, run_lock, try_acquire_run_lock
+from job_agent.tailor.pipeline import tailor_job
 from job_agent.tailor.render_pdf import render_cover_letter_pdf, render_resume_pdf
 from job_agent.transitions import transition as _transition
 
@@ -124,13 +125,16 @@ def resume_form(
     if expire_if_dead(session, settings, job):
         return RedirectResponse(url=f"/jobs/{job_id}", status_code=303)
 
+    form_filler = FORM_FILLERS.get(job.ats_type)
+    if form_filler is None:
+        # Manual-apply sources (Workday, Ashby, iCIMS, ...) have no filler.
+        # The job page hides the button for them; if it's hit anyway, fall
+        # back to the posting so Wyatt can apply by hand.
+        return RedirectResponse(url=job.url, status_code=303)
+
     application = _latest_application(session, job_id)
     if application is None:
         raise HTTPException(status_code=400, detail="No application to resume")
-
-    form_filler = FORM_FILLERS.get(job.ats_type)
-    if form_filler is None:
-        raise HTTPException(status_code=400, detail=f"No form filler for ATS type {job.ats_type}")
 
     master_resume = load_master_resume()
     screening_questions = [
@@ -153,6 +157,29 @@ def resume_form(
         timeout_seconds=settings.held_sessions.idle_timeout_minutes * 60,
         max_concurrent=settings.held_sessions.max_concurrent,
     )
+    return RedirectResponse(url=f"/jobs/{job_id}", status_code=303)
+
+
+@router.post("/jobs/{job_id}/retailor")
+def retailor(
+    job_id: int,
+    session: Session = Depends(session_dependency),
+    settings: Settings = Depends(settings_dependency),
+):
+    # Re-runs tailoring for a job that stopped without documents (the
+    # validator rejected the output, or the LLM returned nothing). Uses the
+    # current master_resume.yaml, so it also picks up edits made since.
+    job = _get_job_or_404(session, job_id)
+    if job.state != JobState.NEEDS_HUMAN:
+        raise HTTPException(status_code=409, detail=f"cannot retry tailoring from state {job.state.value}")
+    application = _latest_application(session, job_id)
+    if application is not None and application.resume_pdf_path:
+        raise HTTPException(status_code=409, detail="This job already has a tailored resume")
+
+    with run_lock(RUN_LOCK_PATH) as acquired:
+        if not acquired:
+            return RedirectResponse(url=f"/jobs/{job_id}?error=run_in_progress", status_code=303)
+        tailor_job(session, settings, job, load_master_resume())
     return RedirectResponse(url=f"/jobs/{job_id}", status_code=303)
 
 
