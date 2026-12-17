@@ -24,9 +24,18 @@ from job_agent.discover.ghost import (
 from job_agent.discover.greenhouse import GreenhouseFetcher
 from job_agent.discover.lever import LeverFetcher
 from job_agent.discover.smartrecruiters import SmartRecruitersFetcher
+from job_agent.discover.source_health import prune_source_runs, record_source_run
 from job_agent.discover.usajobs import UsaJobsFetcher
 from job_agent.discover.workday import WorkdayFetcher, _parse_workday_base_url, workday_path_suffix
-from job_agent.models import ApplyMode, ATSType, Job, JobState, JobTrack, StateTransition
+from job_agent.models import (
+    ApplyMode,
+    ATSType,
+    Job,
+    JobState,
+    JobTrack,
+    SourceRunStatus,
+    StateTransition,
+)
 from job_agent.transitions import transition
 
 logger = logging.getLogger(__name__)
@@ -95,6 +104,12 @@ _stale_boards: list[str] = []
 # Fetchers whose raw list is already title/location filtered, so "newest
 # posting is old" says nothing about the board as a whole.
 _PREFILTERED_ATS = {ATSType.WORKDAY, ATSType.USAJOBS}
+
+
+def _error_text(exc: BaseException) -> str:
+    # First line only: httpx appends a "For more information" docs link.
+    text = str(exc).strip().splitlines()[0] if str(exc).strip() else ""
+    return f"{type(exc).__name__}: {text}" if text else type(exc).__name__
 
 
 def get_stale_boards() -> list[str]:
@@ -345,6 +360,11 @@ def run_discovery(session: Session, settings: Settings) -> list[Job]:
     _failed_sources.clear()
     _stale_boards.clear()
     ghost_cfg = settings.filters.ghost
+    run_started_at = datetime.now(UTC)
+    prune_source_runs(session, run_started_at)
+
+    def record(name: str, ats: ATSType, status: SourceRunStatus, **counts) -> None:
+        record_source_run(session, run_started_at, name, ats.value, status, **counts)
 
     for source_cfg in sources_cfg.get("sources", []):
         source_name = source_cfg.get("name") or source_cfg.get("board_token", "unknown")
@@ -357,6 +377,7 @@ def run_discovery(session: Session, settings: Settings) -> list[Job]:
 
         if _is_backed_off(source_name):
             logger.info("Skipping %s: still in backoff after repeated failures", source_name)
+            record(source_name, ats, SourceRunStatus.BACKOFF, error="backing off after repeated failures")
             continue
 
         logger.info("Fetching jobs from %s (%s)", source_name, ats.value)
@@ -375,13 +396,18 @@ def run_discovery(session: Session, settings: Settings) -> list[Job]:
                 logger.error("Fetch failed for %s after retry: %s", source_name, retry_exc)
                 _record_failure(source_name)
                 _failed_sources.append(source_name)
+                record(source_name, ats, SourceRunStatus.ERROR, error=_error_text(retry_exc))
                 continue
         except Exception as exc:  # noqa: BLE001 -- one bad source must not block the rest
             logger.error("Fetch failed for %s: %s", source_name, exc)
             _record_failure(source_name)
             _failed_sources.append(source_name)
+            record(source_name, ats, SourceRunStatus.ERROR, error=_error_text(exc))
             continue
         _record_success(source_name)
+        # Workday pre-filters by title before returning, so its full
+        # listing size is the better "is this board alive" number.
+        fetched_count = max(len(raw_jobs), len(getattr(fetcher, "listed_paths", ()) or ()))
 
         # A truncated fetch (Workday's 1500-posting cap) isn't the
         # complete current listing -- postings beyond the cap are still
@@ -405,6 +431,7 @@ def run_discovery(session: Session, settings: Settings) -> list[Job]:
                 message = f"{source_name} looks abandoned ({stale}); skipped. Consider removing it from sources.yaml."
                 logger.warning(message)
                 _stale_boards.append(message)
+                record(source_name, ats, SourceRunStatus.STALE, fetched=fetched_count, error=stale)
                 time.sleep(settings.rate_limit_seconds)
                 continue
 
@@ -431,6 +458,10 @@ def run_discovery(session: Session, settings: Settings) -> list[Job]:
         for raw in new_jobs:
             discovered.append(_upsert_job(session, raw))
         session.commit()
+        record(
+            source_name, ats, SourceRunStatus.OK,
+            fetched=fetched_count, matched=len(filtered), new=len(new_jobs),
+        )
 
         logger.info(
             "%s: %d fetched, %d matched filters, %d new (%d sales)",

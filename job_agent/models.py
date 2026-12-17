@@ -191,3 +191,30 @@ class ScheduledRun(SQLModel, table=True):
     scored: int = 0
     tailored: int = 0
     summary_text: str = ""
+
+
+class SourceRunStatus(str, Enum):
+    OK = "ok"
+    # The fetch raised (after its one retry): 404, timeout, bad JSON...
+    ERROR = "error"
+    # Fetched fine, but the newest posting is too old (ghost filter).
+    STALE = "stale"
+    # Not fetched: still backing off after earlier failures.
+    BACKOFF = "backoff"
+
+
+class SourceRun(SQLModel, table=True):
+    """One row per board per discover run, so a dead board (errors, or
+    nothing fetched run after run) shows on the /sources page and in
+    `python -m job_agent sources` instead of only in logs/scheduled.log.
+    Rows from the same discover run share `run_started_at`."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    run_started_at: datetime = Field(default_factory=utcnow, index=True)
+    source: str = Field(index=True)
+    ats: str = ""
+    status: SourceRunStatus = SourceRunStatus.OK
+    fetched: int = 0
+    matched: int = 0
+    new: int = 0
+    error: str = ""

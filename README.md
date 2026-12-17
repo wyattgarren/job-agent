@@ -103,6 +103,7 @@ python -m job_agent submit            # submit all APPROVED jobs (headed browser
 python -m job_agent dashboard         # review queue at http://127.0.0.1:8000
 python -m job_agent gaps              # most-requested certs/skills you're missing (no LLM calls)
 python -m job_agent retire-source "Kelly"  # expire unapplied jobs from a board you removed
+python -m job_agent sources           # per-board health: fetched/matched/new, errors, dead boards
 
 python -m job_agent run --hours 3     # the whole loop, on a schedule, for N hours
 ```
@@ -196,13 +197,22 @@ result, and it turns red if a run failed, never finished, or a scheduled slot wa
 started within `internet_wait_minutes` + 60 minutes of it). Dismissing the card hides it until there
 is a new result. The **Runs** page lists the full history.
 
+### Source health
+
+Every discover run also records one `sourcerun` row per board: jobs fetched, matched by the filters,
+new, and any fetch error (or "stale" / "backing off"). The **Source health** page (`/sources`, linked
+from Runs) and `python -m job_agent sources` list every board in `sources.yaml`, worst first. A board
+is **dead** after 3 runs in a row that failed or fetched 0 jobs (USAJobs' keyword search is exempt
+from the 0-jobs rule); one bad run is a warning. Workday counts its full listing, not just title
+matches. Rows older than 60 days are pruned. No LLM calls.
+
 ## Tests
 
 ```bash
 pytest
 ```
 
-643 tests, no live network/LLM calls in the suite, and no real external browser calls (automated
+661 tests, no live network/LLM calls in the suite, and no real external browser calls (automated
 fixtures navigate to local files only) — external interactions (the Greenhouse,
 Lever, Workday, and USAJobs APIs, the `claude` CLI, a real application form) were verified by hand during
 development and are then exercised in tests against saved fixtures or mocks. The Ashby and SmartRecruiters
@@ -230,7 +240,7 @@ job_agent/
 ├── gaps.py     ranks certs/skills missing from out-of-reach rejections (no LLM calls)
 ├── tailor/     tailored content, the no-fabrication validator, PDF rendering
 ├── apply/      Playwright prefill/submit, CAPTCHA detection, per-ATS form logic
-├── dashboard/  FastAPI + Jinja2 approval queue, applications log, skill gaps
+├── dashboard/  FastAPI + Jinja2 approval queue, applications log, skill gaps, runs, source health
 ├── runner/     the autonomous discover->score->tailor->prefill loop
 └── notify/     optional ntfy.sh push notifications
 ```
