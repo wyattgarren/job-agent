@@ -2,6 +2,9 @@
 {% block title %}{{ job.title }} - job-agent{% endblock %}
 {% block content %}
 <p><a href="/queue">&larr; back to queue</a></p>
+{% if request.query_params.get("error") == "browser_missing" %}
+<p class="error" style="color: #c0392b;">This needs Playwright's Chromium. In the repo, run <code>source .venv/bin/activate &amp;&amp; playwright install chromium</code>, then try again.</p>
+{% endif %}
 <h1>{{ job.title }}</h1>
 <p>{{ job.company }} &middot; {{ job.location or ("Remote" if job.remote else "") }} &middot;
   <a href="{{ job.url }}" target="_blank" rel="noopener">original posting</a>

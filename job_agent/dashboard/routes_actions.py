@@ -62,7 +62,15 @@ def approve_job(
     # Per the hard rule that nothing submits without a visible browser:
     # Approve directly launches the headed submit flow inline, rather
     # than silently submitting in the background.
-    submit_job(session, settings, job)
+    try:
+        submit_job(session, settings, job)
+    except Exception as exc:
+        if not _is_browser_missing(exc):
+            raise
+        logger.error("Approve for job %s needs Playwright Chromium: %s", job_id, exc)
+        # Put it back so the Approve button shows again once Chromium is installed.
+        _transition(session, job, JobState.PENDING_APPROVAL, "approve failed: Chromium not installed")
+        return RedirectResponse(url=f"/jobs/{job_id}?error=browser_missing", status_code=303)
     return RedirectResponse(url=f"/jobs/{job_id}", status_code=303)
 
 
@@ -251,9 +259,22 @@ def prefill_one(
     with run_lock(RUN_LOCK_PATH) as acquired:
         if not acquired:
             return RedirectResponse(url="/queue?error=run_in_progress", status_code=303)
-        prefill_job(session, settings, job, headless=True)
+        try:
+            prefill_job(session, settings, job, headless=True)
+        except Exception as exc:
+            if not _is_browser_missing(exc):
+                raise
+            logger.error("Prefill for job %s needs Playwright Chromium: %s", job_id, exc)
+            return RedirectResponse(url="/queue?error=browser_missing", status_code=303)
 
     return RedirectResponse(url="/queue", status_code=303)
+
+
+def _is_browser_missing(exc: Exception) -> bool:
+    # Playwright raises this when `playwright install chromium` was never run
+    # (or a Playwright upgrade bumped the browser build). Without this guard
+    # the dashboard shows a bare "Internal Server Error".
+    return "Executable doesn't exist" in str(exc)
 
 
 def _run_prefill_all_in_background(run_lock_fd, settings: Settings) -> None:
@@ -266,6 +287,9 @@ def _run_prefill_all_in_background(run_lock_fd, settings: Settings) -> None:
                 try:
                     prefill_job(session, settings, job, headless=True)
                 except Exception as exc:  # noqa: BLE001 -- one bad job must not stop the rest
+                    if _is_browser_missing(exc):
+                        logger.error("Prefill-all stopped: run `playwright install chromium`")
+                        break
                     logger.error("Prefill failed for job %s during prefill-all: %s", job.id, exc)
                 with _prefill_all_lock:
                     _prefill_all_status["done"] += 1

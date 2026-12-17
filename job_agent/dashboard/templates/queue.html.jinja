@@ -20,6 +20,9 @@
 {% if request.query_params.get("error") == "run_in_progress" %}
 <p class="error" style="color: #c0392b;">A run is in progress, try again in a few minutes.</p>
 {% endif %}
+{% if request.query_params.get("error") == "browser_missing" %}
+<p class="error" style="color: #c0392b;">Prefill needs Playwright's Chromium. In the repo, run <code>source .venv/bin/activate &amp;&amp; playwright install chromium</code>, then try again.</p>
+{% endif %}
 <div id="queue-rows">
   {% include "_queue_rows.html.jinja" %}
 </div>
