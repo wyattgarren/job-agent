@@ -6,7 +6,8 @@ from job_agent.config import (
     DEFAULT_TITLE_EXCLUDE_OVERRIDE,
 )
 from job_agent.discover.base import RawJob
-from job_agent.discover.filters import matches_keywords, matches_title_exclude
+from job_agent.config import LocationFilterSettings
+from job_agent.discover.filters import filter_jobs, matches_keywords, matches_title_exclude
 from job_agent.models import ATSType
 
 IT_KEYWORDS = [
@@ -169,3 +170,88 @@ def test_title_exclude_override_requires_an_actual_override_phrase():
     assert not matches_title_exclude(
         _job("Patient Access Specialist"), DEFAULT_TITLE_EXCLUDE, DEFAULT_TITLE_EXCLUDE_OVERRIDE
     )
+
+
+# --- AI automation and hospital IT keywords (added Dec 2026) -------------
+
+def _configured_it_keywords() -> list[str]:
+    import yaml
+    from pathlib import Path
+
+    sources = yaml.safe_load((Path(__file__).parent.parent / "config" / "sources.yaml").read_text())
+    return sources["keywords"]
+
+
+def _passes(title: str, description: str = "") -> bool:
+    job = _job(title, description=description)
+    return matches_keywords(
+        job, _configured_it_keywords(), DEFAULT_AMBIGUOUS_TITLES
+    ) and matches_title_exclude(job, DEFAULT_TITLE_EXCLUDE, DEFAULT_TITLE_EXCLUDE_OVERRIDE)
+
+
+def test_new_automation_and_hospital_it_titles_pass():
+    for title in [
+        "Automation Specialist",
+        "AI Automation Specialist",
+        "AI Automation Associate",
+        "RPA Analyst",
+        "RPA Specialist I",
+        "Automation Analyst",
+        "Service Center Technician",
+        "IS Technician II",
+        "NOC Technician",
+        "IT Analyst",
+        "IT Analyst I - Revenue Cycle",
+    ]:
+        assert _passes(title), title
+
+
+def test_new_keywords_still_drop_senior_titles():
+    for title in [
+        "Senior Automation Specialist",
+        "Sr. Automation Analyst",
+        "Lead RPA Analyst",
+        "Automation Analyst Manager",
+        "AI Automation Engineer III",
+        "Automation Engineer III",
+        "RPA Developer",
+        "Senior IT Analyst",
+        "IS Technician Supervisor",
+        "NOC Technician Lead",
+    ]:
+        assert not _passes(title), title
+
+
+def test_short_keywords_do_not_match_inside_other_words():
+    # "IT Analyst" / "IS Technician" are short enough to hide inside
+    # unrelated titles if matched as plain substrings.
+    for title in ["Credit Analyst", "Audit Analyst", "Analysis Technician", "Surpass Coordinator"]:
+        assert not matches_keywords(_job(title), _configured_it_keywords(), []), title
+
+
+def test_existing_keywords_still_match_with_word_start_anchor():
+    keywords = _configured_it_keywords()
+    for title in ["IT Support Technicians", "Helpdesk Analyst", "Tier 1 Help Desk", "(IT Technician)"]:
+        assert matches_keywords(_job(title), keywords, DEFAULT_AMBIGUOUS_TITLES), title
+
+
+def test_filter_jobs_drops_credit_and_audit_analyst_but_keeps_it_analyst():
+    # Goes through the real discover path (filter_jobs -> classify_track),
+    # which has its own title check before matches_keywords.
+    jobs = [_job(t) for t in ["Credit Analyst", "Audit Analyst", "IT Analyst I", "IS Technician"]]
+    kept = filter_jobs(
+        jobs,
+        keywords=_configured_it_keywords(),
+        location_filter=LocationFilterSettings(georgia_cities={"metro_atlanta": ["Atlanta"]}),
+        ambiguous_titles=[],
+        title_exclude=DEFAULT_TITLE_EXCLUDE,
+        title_exclude_override=DEFAULT_TITLE_EXCLUDE_OVERRIDE,
+    )
+    assert [j.title for j in kept] == ["IT Analyst I", "IS Technician"]
+
+
+def test_smartrecruiters_title_match_uses_word_start():
+    from job_agent.discover.smartrecruiters import title_matches_keywords
+
+    assert not title_matches_keywords("Credit Analyst", ["IT Analyst"])
+    assert title_matches_keywords("IT Analyst II", ["IT Analyst"])
