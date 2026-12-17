@@ -7,13 +7,19 @@ network or LLM calls.
 from __future__ import annotations
 
 import copy
+import json
 from pathlib import Path
 
 from pypdf import PdfReader
+from sqlmodel import select
 
+import job_agent.tailor.pipeline as pipeline_module
+from job_agent.config import Settings
+from job_agent.models import Application, ATSType, Job, JobState
 from job_agent.tailor.pipeline import _fit_note
 from job_agent.tailor.render_pdf import (
     MAX_SKILLS,
+    TRIMMED_KEY,
     ResumeRender,
     _resume_context,
     _trim_once,
@@ -166,3 +172,77 @@ def test_tailor_prompt_asks_for_one_page():
     prompt = build_tailor_prompt(MASTER, "IT Technician", "Acme", "Help desk role.")
     assert ONE_PAGE_GUIDANCE in prompt
     assert "ONE page" in prompt
+
+
+def _all_bullets(content: dict) -> list[str]:
+    return [b for e in content["experience"] for b in e["bullets"]]
+
+
+def test_returned_content_matches_what_is_on_the_pdf(tmp_path: Path):
+    tailored = _tailored(8)
+    result = render_resume_pdf_one_page(tailored, MASTER, tmp_path / "r.pdf")
+    _, text = _pdf(result.path)
+    flat_text = " ".join(text.split())
+
+    kept = _all_bullets(result.content)
+    cut = [b for b in _all_bullets(tailored) if b not in kept]
+    assert kept and cut
+    for bullet in kept:
+        assert bullet.split("(")[-1] in flat_text  # its "(job.bullet)" marker
+    for bullet in cut:
+        assert bullet.split("(")[-1] not in flat_text
+    for skill in result.content["skills"]:
+        assert skill in flat_text
+    assert result.content[TRIMMED_KEY] == result.trimmed
+    assert result.content["cover_letter"] == tailored["cover_letter"]
+
+
+def test_untrimmed_content_is_returned_unchanged_apart_from_empty_trim_list(tmp_path: Path):
+    tailored = _tailored(1, jobs=2, skills=5)
+    result = render_resume_pdf_one_page(tailored, MASTER, tmp_path / "r.pdf")
+    assert result.content == {**tailored, TRIMMED_KEY: []}
+
+
+def test_re_render_keeps_earlier_trim_notes(tmp_path: Path):
+    first = render_resume_pdf_one_page(_tailored(8), MASTER, tmp_path / "r.pdf")
+    second = render_resume_pdf_one_page(first.content, MASTER, tmp_path / "r2.pdf")
+    assert second.trimmed == []
+    assert second.content == first.content
+
+
+def test_pipeline_saves_the_trimmed_content(session, monkeypatch, tmp_path: Path):
+    class FakeReport:
+        passed = True
+        flags = []
+
+        def to_dict(self):
+            return {"passed": True, "flags": []}
+
+    class FakeResult:
+        content = _tailored(8)
+        report = FakeReport()
+        attempts = 1
+
+    monkeypatch.setattr(pipeline_module, "tailor_with_retry", lambda *a, **k: FakeResult())
+    monkeypatch.setattr(pipeline_module, "get_llm_client", lambda settings: object())
+    monkeypatch.setattr(pipeline_module, "expire_if_dead", lambda *a: False)
+    job = Job(
+        ats_type=ATSType.GREENHOUSE, company="GitLab", title="IT Support Technician",
+        url="https://boards.greenhouse.io/gitlab/jobs/1", description_raw="Help desk.",
+        state=JobState.SCORED, score=80,
+    )
+    session.add(job)
+    session.commit()
+    settings = Settings()
+    settings.paths.output_dir = str(tmp_path)
+
+    pipeline_module.tailor_job(session, settings, job, master_resume=MASTER)
+
+    app = session.exec(select(Application).where(Application.job_id == job.id)).one()
+    saved = json.loads(app.tailored_content_json)
+    assert saved[TRIMMED_KEY]
+    assert len(_all_bullets(saved)) < len(_all_bullets(FakeResult.content))
+    _, text = _pdf(Path(app.resume_pdf_path))
+    flat_text = " ".join(text.split())
+    for bullet in _all_bullets(saved):
+        assert bullet.split("(")[-1] in flat_text

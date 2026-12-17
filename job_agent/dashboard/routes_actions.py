@@ -20,7 +20,7 @@ from job_agent.models import Application, Job, JobState, StateTransition
 from job_agent.resume import load_master_resume
 from job_agent.runner.lock import RUN_LOCK_PATH, release_run_lock, run_lock, try_acquire_run_lock
 from job_agent.tailor.pipeline import tailor_job
-from job_agent.tailor.render_pdf import render_cover_letter_pdf, render_resume_pdf
+from job_agent.tailor.render_pdf import render_cover_letter_pdf, render_resume_pdf_one_page
 from job_agent.transitions import transition as _transition
 
 logger = logging.getLogger(__name__)
@@ -251,11 +251,12 @@ def edit_job(
         if key in bullets_by_key:
             exp["bullets"] = [b for b in bullets_by_key[key] if b.strip()]
 
-    application.tailored_content_json = json.dumps(content)
-
     master_resume = load_master_resume()
     output_dir = settings.output_dir / str(job.id)
-    resume_path = render_resume_pdf(content, master_resume, output_dir / "resume.pdf")
+    resume = render_resume_pdf_one_page(content, master_resume, output_dir / "resume.pdf")
+    resume_path = resume.path
+    content = resume.content  # what's on the PDF, after any one-page trimming
+    application.tailored_content_json = json.dumps(content)
     cover_letter_path = render_cover_letter_pdf(
         content, master_resume, job.title, job.company, output_dir / "cover_letter.pdf"
     )

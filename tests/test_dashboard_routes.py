@@ -916,6 +916,59 @@ def test_edit_updates_tailored_content_and_regenerates_pdfs(client):
         assert Path(app.cover_letter_pdf_path).exists()
 
 
+def test_edit_saves_only_what_fits_on_one_page(client):
+    test_client, db_path = client
+    job_id = _seed_job(db_path)
+    long_bullets = [
+        f"Handled Active Directory account access and password resets for staff, item {i}."
+        for i in range(60)
+    ]
+
+    test_client.post(
+        f"/jobs/{job_id}/edit",
+        data={
+            "summary": "Edited summary.",
+            "skills": "Active Directory",
+            "cover_letter": "Edited cover letter.",
+            "bullets_json": json.dumps({"Acme Corp|IT Support Intern": long_bullets}),
+        },
+        follow_redirects=False,
+    )
+
+    with get_session(db_path) as session:
+        app = session.exec(select(Application).where(Application.job_id == job_id)).all()[0]
+        content = json.loads(app.tailored_content_json)
+    saved = content["experience"][0]["bullets"]
+    assert 0 < len(saved) < len(long_bullets)
+    assert saved == long_bullets[: len(saved)]  # the first (most relevant) ones are kept
+    assert content["trimmed_to_fit"]
+
+
+def test_job_page_lists_what_was_cut_to_fit_one_page(client):
+    test_client, db_path = client
+    job_id = _seed_job(db_path)
+    with get_session(db_path) as session:
+        app = session.exec(select(Application).where(Application.job_id == job_id)).all()[0]
+        app.tailored_content_json = json.dumps(
+            {**GOOD_CONTENT, "trimmed_to_fit": ["a bullet from IT Support Intern, Acme Corp"]}
+        )
+        session.add(app)
+        session.commit()
+
+    response = test_client.get(f"/jobs/{job_id}")
+
+    assert "Cut to fit one page: a bullet from IT Support Intern, Acme Corp." in response.text
+
+
+def test_job_page_has_no_cut_note_when_nothing_was_cut(client):
+    test_client, db_path = client
+    job_id = _seed_job(db_path)
+
+    response = test_client.get(f"/jobs/{job_id}")
+
+    assert "Cut to fit one page" not in response.text
+
+
 def test_standard_answers_settings_page_round_trip(client):
     test_client, db_path = client
 

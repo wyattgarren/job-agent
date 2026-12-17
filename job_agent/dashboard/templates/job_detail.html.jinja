@@ -119,6 +119,9 @@
     {% if application.resume_pdf_path %}<a href="/jobs/{{ job.id }}/resume.pdf">Resume PDF</a>{% endif %}
     {% if application.cover_letter_pdf_path %} &middot; <a href="/jobs/{{ job.id }}/cover_letter.pdf">Cover letter PDF</a>{% endif %}
   </p>
+  {% if tailored_content and tailored_content.trimmed_to_fit %}
+  <p class="empty-state">Cut to fit one page: {{ tailored_content.trimmed_to_fit | join("; ") }}.</p>
+  {% endif %}
 </section>
 {% endif %}
 

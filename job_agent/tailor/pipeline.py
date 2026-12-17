@@ -81,6 +81,8 @@ def tailor_job(session: Session, settings: Settings, job: Job, master_resume: di
     output_dir = settings.output_dir / str(job.id)
     resume = render_resume_pdf_one_page(result.content, master_resume, output_dir / "resume.pdf")
     resume_path = resume.path
+    # Save what's actually on the PDF (after any one-page trimming).
+    application.tailored_content_json = json.dumps(resume.content)
     cover_letter_path = render_cover_letter_pdf(
         result.content, master_resume, job.title, job.company, output_dir / "cover_letter.pdf"
     )

@@ -128,6 +128,10 @@ class ResumeRender:
     pages: int
     layout: str
     trimmed: list[str] = field(default_factory=list)
+    # The tailored content as it actually appears on the PDF (after any
+    # trimming). Callers save this, so the dashboard's diff and Edit form
+    # never show bullets/skills/jobs the PDF doesn't contain.
+    content: dict = field(default_factory=dict)
 
     @property
     def fits_one_page(self) -> bool:
@@ -209,6 +213,24 @@ def _trim_once(ctx: dict) -> str | None:
     return None
 
 
+TRIMMED_KEY = "trimmed_to_fit"
+
+
+def _content_after_trim(tailored_content: dict, ctx: dict, trimmed: list[str]) -> dict:
+    """Copy of tailored_content with summary, skills and experience bullets
+    matching what was rendered. Each new trim step is appended to
+    TRIMMED_KEY, which the job page shows as "Cut to fit one page"."""
+    content = copy.deepcopy(tailored_content)
+    content["summary"] = ctx["summary"]
+    content["skills"] = list(ctx["skills"])
+    content["experience"] = [
+        {"company": e["company"], "title": e["title"], "bullets": list(e["bullets"])}
+        for e in ctx["experience"]
+    ]
+    content[TRIMMED_KEY] = list(tailored_content.get(TRIMMED_KEY, [])) + trimmed
+    return content
+
+
 def _render_resume_document(ctx: dict, layout: dict):
     template = _env.get_template("resume.html.jinja")
     html = template.render(layout=layout, **ctx)
@@ -252,7 +274,13 @@ def render_resume_pdf_one_page(
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     doc.write_pdf(str(output_path))
-    return ResumeRender(path=output_path, pages=len(doc.pages), layout=layout["name"], trimmed=trimmed)
+    return ResumeRender(
+        path=output_path,
+        pages=len(doc.pages),
+        layout=layout["name"],
+        trimmed=trimmed,
+        content=_content_after_trim(tailored_content, ctx, trimmed),
+    )
 
 
 def render_resume_pdf(tailored_content: dict, master_resume: dict, output_path: Path) -> Path:
