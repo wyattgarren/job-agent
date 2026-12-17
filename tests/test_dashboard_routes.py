@@ -471,16 +471,75 @@ def test_mark_applied_transitions_job_to_applied(client):
         assert app.submitted_at is not None
 
 
-def test_mark_applied_rejects_wrong_state(client):
+def test_mark_applied_rejects_already_applied(client):
     test_client, db_path = client
-    job_id = _seed_job(db_path, state=JobState.SCORED, with_application=False)
+    job_id = _seed_job(db_path, state=JobState.APPLIED, with_application=False)
 
     response = test_client.post(f"/jobs/{job_id}/mark_applied", follow_redirects=False)
 
     assert response.status_code == 409
+
+
+@pytest.mark.parametrize(
+    "state",
+    [s for s in JobState if s not in (JobState.APPLIED,)],
+)
+def test_mark_applied_works_from_any_unapplied_state(client, state):
+    # Manual-apply sources (Ashby, Workday) and applying without prefill
+    # leave jobs in all sorts of states; the button must work from each.
+    test_client, db_path = client
+    job_id = _seed_job(db_path, state=state, with_application=False)
+
+    page = test_client.get(f"/jobs/{job_id}").text
+    assert page.count(f'action="/jobs/{job_id}/mark_applied"') == 1
+
+    response = test_client.post(f"/jobs/{job_id}/mark_applied", follow_redirects=False)
+
+    assert response.status_code == 303
     with get_session(db_path) as session:
-        job = session.get(Job, job_id)
-        assert job.state == JobState.SCORED
+        assert session.get(Job, job_id).state == JobState.APPLIED
+
+
+def test_job_detail_hides_mark_applied_once_applied(client):
+    test_client, db_path = client
+    job_id = _seed_job(db_path, state=JobState.APPLIED, with_application=False)
+
+    assert "/mark_applied" not in test_client.get(f"/jobs/{job_id}").text
+
+
+@pytest.mark.parametrize(
+    "state", [JobState.PENDING_APPROVAL, JobState.TAILORED, JobState.NEEDS_HUMAN]
+)
+def test_queue_shows_mark_applied_in_every_section(client, state):
+    test_client, db_path = client
+    job_id = _seed_job(db_path, state=state)
+
+    html = test_client.get("/queue").text
+
+    assert f'action="/jobs/{job_id}/mark_applied"' in html
+    assert 'name="next" value="/queue"' in html
+
+
+def test_mark_applied_from_queue_returns_to_queue(client):
+    test_client, db_path = client
+    job_id = _seed_job(db_path, state=JobState.TAILORED)
+
+    response = test_client.post(
+        f"/jobs/{job_id}/mark_applied", data={"next": "/queue"}, follow_redirects=False
+    )
+
+    assert response.headers["location"] == "/queue"
+
+
+def test_mark_applied_never_redirects_off_site(client):
+    test_client, db_path = client
+    job_id = _seed_job(db_path, state=JobState.TAILORED)
+
+    response = test_client.post(
+        f"/jobs/{job_id}/mark_applied", data={"next": "//evil.example"}, follow_redirects=False
+    )
+
+    assert response.headers["location"] == f"/jobs/{job_id}"
 
 
 def test_mark_applied_without_application_still_succeeds(client):

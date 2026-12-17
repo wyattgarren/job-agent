@@ -29,7 +29,7 @@
   {% if needs_human_entries %}
   <table>
     <thead>
-      <tr><th>Score</th><th>Title</th><th>Company</th><th>Why it stopped</th></tr>
+      <tr><th>Score</th><th>Title</th><th>Company</th><th>Why it stopped</th><th>Actions</th></tr>
     </thead>
     <tbody>
       {% for entry in needs_human_entries %}
@@ -38,6 +38,7 @@
         <td><a href="/jobs/{{ entry.job.id }}">{{ entry.job.title }}</a> {% with job = entry.job %}{% include "_track_badges.html.jinja" %}{% endwith %}</td>
         <td>{{ entry.job.company }}</td>
         <td>{{ entry.reason }}</td>
+        <td class="actions">{% with job = entry.job, mark_applied_next = "/queue" %}{% include "_mark_applied_button.html.jinja" %}{% endwith %}</td>
       </tr>
       {% endfor %}
     </tbody>

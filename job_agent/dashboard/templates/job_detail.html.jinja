@@ -44,6 +44,9 @@
   <button type="submit">Mark expired</button>
 </form>
 {% endif %}
+{% if job.state.value not in ("APPLIED", "NEEDS_HUMAN") %}
+<div class="actions">{% include "_mark_applied_button.html.jinja" %}</div>
+{% endif %}
 
 {% if job.state.value == "PENDING_APPROVAL" %}
 <div class="actions">
@@ -62,9 +65,7 @@
   <form method="post" action="/jobs/{{ job.id }}/resume_form">
     <button type="submit">Resume form</button>
   </form>
-  <form method="post" action="/jobs/{{ job.id }}/mark_applied">
-    <button class="approve" type="submit">Mark applied</button>
-  </form>
+  {% include "_mark_applied_button.html.jinja" %}
 </div>
 <p class="empty-state">Resume form reopens the posting in a visible browser, re-fills everything already known, and highlights what's left -- it never submits on its own.</p>
 {% elif job.state.value == "APPLIED" %}

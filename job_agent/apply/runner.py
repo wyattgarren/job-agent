@@ -74,6 +74,18 @@ def _hold_open_for_job(
     )
 
 
+def _finish(session: Session, settings: Settings, job: Job, new_state: JobState, reason: str) -> bool:
+    """Final transition after the (slow) browser work. The job may have been
+    marked applied by hand from the dashboard meanwhile -- prefill-all runs in
+    a background thread -- so re-read it and never overwrite APPLIED."""
+    session.refresh(job)
+    if job.state == JobState.APPLIED:
+        logger.info("Job %s was marked applied during automation; leaving it APPLIED (skipped: %s)", job.id, reason)
+        return False
+    _transition(session, job, new_state, reason, settings)
+    return True
+
+
 def prefill_job(session: Session, settings: Settings, job: Job, headless: bool = True) -> Job:
     if expire_if_dead(session, settings, job):
         return job
@@ -113,8 +125,7 @@ def prefill_job(session: Session, settings: Settings, job: Job, headless: bool =
                 application.screenshots_dir = str(screenshots_dir)
                 session.add(application)
                 session.commit()
-                _transition(session, job, JobState.NEEDS_HUMAN, blocking_reason, settings)
-                if not headless:
+                if _finish(session, settings, job, JobState.NEEDS_HUMAN, blocking_reason) and not headless:
                     _hold_open_for_job(settings, job, form_filler, master_resume, application, [])
                 return job
 
@@ -137,7 +148,7 @@ def prefill_job(session: Session, settings: Settings, job: Job, headless: bool =
             session.add(application)
             session.commit()
 
-            _transition(session, job, JobState.PENDING_APPROVAL, "prefilled, awaiting approval", settings)
+            _finish(session, settings, job, JobState.PENDING_APPROVAL, "prefilled, awaiting approval")
             return job
         except Exception as exc:  # noqa: BLE001 -- any unexpected automation failure is "unexpected"
             logger.error("Prefill failed for job %s: %s", job.id, exc)
@@ -145,8 +156,8 @@ def prefill_job(session: Session, settings: Settings, job: Job, headless: bool =
                 page.screenshot(path=str(screenshots_dir / "error.png"), full_page=True)
             except Exception:
                 logger.debug("Could not capture error screenshot for job %s", job.id)
-            _transition(session, job, JobState.NEEDS_HUMAN, f"unexpected error during prefill: {exc}", settings)
-            if not headless:
+            reason = f"unexpected error during prefill: {exc}"
+            if _finish(session, settings, job, JobState.NEEDS_HUMAN, reason) and not headless:
                 _hold_open_for_job(settings, job, form_filler, master_resume, application, [])
             return job
         finally:
@@ -217,8 +228,8 @@ def submit_job(session: Session, settings: Settings, job: Job) -> Job:
             blocking_reason = detect_blocking_obstacle(page)
             if blocking_reason:
                 page.screenshot(path=str(screenshots_dir / "submit_blocked.png"), full_page=True)
-                _transition(session, job, JobState.NEEDS_HUMAN, blocking_reason, settings)
-                _hold_open_for_job(settings, job, form_filler, master_resume, application, screening_questions)
+                if _finish(session, settings, job, JobState.NEEDS_HUMAN, blocking_reason):
+                    _hold_open_for_job(settings, job, form_filler, master_resume, application, screening_questions)
                 return job
 
             form_filler.refill_from_saved(
@@ -242,7 +253,7 @@ def submit_job(session: Session, settings: Settings, job: Job) -> Job:
             session.add(application)
             session.commit()
 
-            _transition(session, job, JobState.APPLIED, "submitted", settings)
+            _finish(session, settings, job, JobState.APPLIED, "submitted")
             return job
         except Exception as exc:  # noqa: BLE001
             logger.error("Submit failed for job %s: %s", job.id, exc)
@@ -250,7 +261,7 @@ def submit_job(session: Session, settings: Settings, job: Job) -> Job:
                 page.screenshot(path=str(screenshots_dir / "submit_error.png"), full_page=True)
             except Exception:
                 logger.debug("Could not capture error screenshot for job %s", job.id)
-            _transition(session, job, JobState.FAILED, f"submit error: {exc}", settings)
+            _finish(session, settings, job, JobState.FAILED, f"submit error: {exc}")
             return job
         finally:
             browser.close()

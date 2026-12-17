@@ -402,3 +402,64 @@ def test_submit_job_unexpected_error_moves_to_failed(session, monkeypatch, tmp_p
     result = runner_module.submit_job(session, settings, job)
 
     assert result.state == JobState.FAILED
+
+
+def _mark_applied_elsewhere(session, job_id):
+    # What the dashboard's Mark applied does from its own DB session while
+    # prefill-all (background thread) or submit is still driving the browser.
+    from sqlmodel import Session
+
+    with Session(session.get_bind()) as other:
+        other_job = other.get(Job, job_id)
+        other_job.state = JobState.APPLIED
+        other.add(other_job)
+        other.commit()
+
+
+def test_prefill_never_overwrites_a_job_marked_applied_mid_run(session, monkeypatch, tmp_path):
+    job = _make_job(session)
+    page = FakePage()
+    monkeypatch.setattr(runner_module, "sync_playwright", lambda: FakePlaywrightContext(page))
+    monkeypatch.setattr(runner_module, "detect_blocking_obstacle", lambda p: None)
+    monkeypatch.setattr(runner_module, "load_master_resume", lambda: MASTER)
+    monkeypatch.setattr(runner_module, "get_llm_client", lambda settings: object())
+    filler = FakeFormFiller()
+    original_prefill = filler.prefill
+
+    def prefill_then_user_marks_applied(*args, **kwargs):
+        _mark_applied_elsewhere(session, job.id)
+        return original_prefill(*args, **kwargs)
+
+    filler.prefill = prefill_then_user_marks_applied
+    monkeypatch.setitem(runner_module.FORM_FILLERS, ATSType.GREENHOUSE, filler)
+    settings = Settings()
+    settings.paths.output_dir = str(tmp_path)
+
+    result = runner_module.prefill_job(session, settings, job, headless=True)
+
+    assert result.state == JobState.APPLIED
+    session.expire_all()
+    assert session.get(Job, job.id).state == JobState.APPLIED
+
+
+def test_submit_error_never_overwrites_a_job_marked_applied_mid_run(session, monkeypatch, tmp_path):
+    job = _make_approved_job(session)
+    page = FakePage()
+    monkeypatch.setattr(runner_module, "sync_playwright", lambda: FakePlaywrightContext(page))
+    monkeypatch.setattr(runner_module, "detect_blocking_obstacle", lambda p: None)
+    monkeypatch.setattr(runner_module, "load_master_resume", lambda: MASTER)
+    filler = FakeFormFiller(raise_on_submit=True)
+    original_submit = filler.submit
+
+    def user_marks_applied_then_submit_fails(page_, job_):
+        _mark_applied_elsewhere(session, job.id)
+        original_submit(page_, job_)
+
+    filler.submit = user_marks_applied_then_submit_fails
+    monkeypatch.setitem(runner_module.FORM_FILLERS, ATSType.GREENHOUSE, filler)
+    settings = Settings()
+    settings.paths.output_dir = str(tmp_path)
+
+    result = runner_module.submit_job(session, settings, job)
+
+    assert result.state == JobState.APPLIED
