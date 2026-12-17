@@ -10,7 +10,7 @@ from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from job_agent.resume import education_honors
+from job_agent.resume import education_honors, summary_opening
 
 if sys.platform == "darwin":
     # WeasyPrint's cffi dlopen can't find Homebrew's glib/pango/cairo
@@ -146,6 +146,8 @@ def _resume_context(tailored_content: dict, master_resume: dict) -> dict:
     return {
         "contact": master_resume.get("contact", {}),
         "summary": tailored_content.get("summary", ""),
+        # Fixed opening the summary is cut back to (never below) when trimming.
+        "summary_opening": summary_opening(master_resume),
         "skills": list(tailored_content.get("skills", [])),
         "experience": _merge_experience(
             tailored_content.get("experience", []), master_resume.get("experience", [])
@@ -170,7 +172,8 @@ def _trim_once(ctx: dict) -> str | None:
       4. bullets down to 1 per job
       5. whole projects, last first
       6. whole jobs, last first (always keep at least one)
-      7. the summary
+      7. the summary, cut back to its fixed opening (resume.summary_opening),
+         or removed if the master resume has no fixed opening
     """
     experience = ctx["experience"]
     projects = ctx["projects"]
@@ -210,9 +213,11 @@ def _trim_once(ctx: dict) -> str | None:
         removed = experience.pop()
         return f"job {removed['title']}, {removed['company']}"
 
-    if ctx["summary"]:
-        ctx["summary"] = ""
-        return "the summary"
+    opening = ctx.get("summary_opening") or ""
+    if ctx["summary"] and " ".join(ctx["summary"].split()) != opening:
+        # The fixed opening always stays; only the tailored part goes.
+        ctx["summary"] = opening
+        return "the summary after its opening" if opening else "the summary"
 
     return None
 

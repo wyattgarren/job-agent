@@ -196,3 +196,25 @@ def test_validator_still_flags_invented_percentile():
 
 def test_scoring_summary_includes_honors():
     assert ETS in summarize_master_resume(MASTER)
+
+
+def test_trimmer_cuts_summary_back_to_opening_never_below():
+    from job_agent.tailor.render_pdf import _trim_once
+
+    ctx = _resume_context(_tailored(), MASTER)
+    ctx["experience"][0]["bullets"] = ["one"]
+    steps = []
+    while (step := _trim_once(ctx)) is not None:
+        steps.append(step)
+    assert steps == ["the summary after its opening"]
+    assert ctx["summary"] == OPENING
+
+
+def test_trimmer_still_removes_summary_when_there_is_no_fixed_opening():
+    from job_agent.tailor.render_pdf import _trim_once
+
+    master = {**MASTER, "summary": "IT generalist."}
+    ctx = _resume_context(_tailored("IT generalist with help desk experience."), master)
+    ctx["experience"][0]["bullets"] = ["one"]
+    assert _trim_once(ctx) == "the summary"
+    assert ctx["summary"] == ""

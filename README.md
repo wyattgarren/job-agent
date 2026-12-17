@@ -52,7 +52,7 @@ CAPTCHA or login wall mid-automation — tailoring still happens, but prefill/su
 |---|---|---|
 | Discover | `discover/` | Pulls jobs from each board in `config/sources.yaml`, filters by keyword/location/seniority, dedupes by URL, then drops ghost postings: older than 60 days, reposted copies, scam phrases, and whole boards whose newest posting is over 90 days old (`discover/ghost.py`, no LLM calls). Softer warning signs get a CHECK POSTING badge. |
 | Score | `score.py` | LLM rates fit 0–100 against the master resume with a one-line reason; below-threshold jobs are auto-rejected. |
-| Tailor | `tailor/` | LLM produces a tailored resume + cover letter, the no-fabrication validator checks it (retry once, then flag), WeasyPrint renders both to PDF. The resume is always one page: if it runs over, the layout tightens, then the lowest-priority items (last bullets, extra project bullets, skills past 12, and so on) are cut until it fits. Nothing is added or reworded, and contact, education (with GPA and honors) and certifications are never cut. Every resume, on both tracks, keeps the master summary's own opening word for word (the text before "seeking", or `summary_opening` if set; the validator flags a rewrite), and Education always comes right after the summary. The saved tailored content (the job page diff and Edit form) matches the PDF, and the job page lists anything cut. No extra LLM call. |
+| Tailor | `tailor/` | LLM produces a tailored resume + cover letter, the no-fabrication validator checks it (retry once, then flag), WeasyPrint renders both to PDF. The resume is always one page: if it runs over, the layout tightens, then the lowest-priority items (last bullets, extra project bullets, skills past 12, and so on) are cut until it fits. Nothing is added or reworded, and contact, education (with GPA and honors) and certifications are never cut. Every resume, on both tracks, keeps the master summary's own opening word for word, even when trimming (the text before "seeking", or `summary_opening` if set; the validator flags a rewrite), and Education always comes right after the summary. The saved tailored content (the job page diff and Edit form) matches the PDF, and the job page lists anything cut. No extra LLM call. |
 | Prefill | `apply/` | Playwright opens the real application, fills known fields and uploads the PDFs, fills matched eligibility questions from your saved Standard Answers, drafts answers for the remaining freeform screening questions, and **stops before submit**. |
 | Approve | dashboard | You review the score, a master-vs-tailored diff, the cover letter, screenshots, and screening Q&A, then Approve / Edit / Reject. |
 | Submit | `apply/runner.py` | Approve re-opens a **visible** browser, refills from the exact approved data (no new LLM calls), pauses, clicks submit, and saves a confirmation screenshot. |
@@ -212,7 +212,7 @@ matches. Rows older than 60 days are pruned. No LLM calls.
 pytest
 ```
 
-720 tests, no live network/LLM calls in the suite, and no real external browser calls (automated
+722 tests, no live network/LLM calls in the suite, and no real external browser calls (automated
 fixtures navigate to local files only) — external interactions (the Greenhouse,
 Lever, Workday, and USAJobs APIs, the iCIMS sitemap and posting pages, the `claude` CLI, a real application form) were verified by hand during
 development and are then exercised in tests against saved fixtures or mocks. The Ashby and SmartRecruiters
