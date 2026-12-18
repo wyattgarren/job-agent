@@ -48,8 +48,10 @@ keywords: &it_keywords
   # State of Georgia titles (added Dec 2026). Team Georgia Careers posts
   # "Systems Support Tech 1" and "Information Technology Specialist",
   # which the keywords above miss ("Support Technician" and "IT
-  # Specialist" are whole-word matches).
-  - "Support Tech"
+  # Specialist" are whole-word matches). Not a bare "Support Tech":
+  # that would admit hospital roles like "Patient Support Tech".
+  - "Systems Support Tech"
+  - "IT Support Tech"
   - "Information Technology Specialist"
   - "Junior Systems Analyst"
 

@@ -71,6 +71,13 @@ DEFAULT_TITLE_EXCLUDE = [
     "Emergency Medical Technician",
     "Peer Specialist",
     "Mental Health",
+    # Hospital support roles that end in "Support Tech(nician)" (e.g.
+    # "Patient Support Technician") would otherwise match the IT keyword
+    # "Support Technician". Real hospital IT titles that name a clinical
+    # area ("Clinical Systems Analyst") are re-admitted by the override list.
+    "Patient",
+    "Clinical",
+    "Pharmacy",
     "Sr",
 ]
 
