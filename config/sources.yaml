@@ -45,6 +45,13 @@ keywords: &it_keywords
   - "IS Technician"
   - "NOC Technician"
   - "IT Analyst"
+  # State of Georgia titles (added Dec 2026). Team Georgia Careers posts
+  # "Systems Support Tech 1" and "Information Technology Specialist",
+  # which the keywords above miss ("Support Technician" and "IT
+  # Specialist" are whole-word matches).
+  - "Support Tech"
+  - "Information Technology Specialist"
+  - "Junior Systems Analyst"
 
 # Sales track (added Dec 2026): entry-level, preferably IT/tech sales.
 # Matched against the job TITLE only, as whole words -- see
@@ -205,6 +212,43 @@ sources:
     board_token: "zscaler"
     sales_keywords: *sales_keywords
 
+  # More sales-track boards, verified live 2026-12-18 (each resolved,
+  # posted within the last week, and had a matching role in Georgia or
+  # remote US that day).
+  - name: "Gusto"   # payroll/HR SaaS, Atlanta sales hub (AE I roles)
+    ats: greenhouse
+    board_token: "gusto"
+    sales_keywords: *sales_keywords
+
+  - name: "Toast"   # restaurant POS, remote US BDRs
+    ats: greenhouse
+    board_token: "toast"
+    sales_keywords: *sales_keywords
+
+  - name: "Jamf"   # Apple device management, remote US AEs
+    ats: greenhouse
+    board_token: "jamf"
+    sales_keywords: *sales_keywords
+
+  - name: "FullStory"   # analytics SaaS, Atlanta HQ, Atlanta SDRs
+    ats: ashby
+    board_token: "fullstory"
+    apply_mode: manual
+    sales_keywords: *sales_keywords
+
+  - name: "Greenlight"   # kids' fintech, Atlanta HQ, Atlanta BDRs
+    ats: lever
+    board_token: "greenlight"
+    sales_keywords: *sales_keywords
+
+  # IT-software company with both tracks: NinjaOne sells IT management
+  # software to MSPs and IT teams (channel AEs covering Georgia, remote).
+  - name: "NinjaOne"
+    ats: greenhouse
+    board_token: "ninjaone"
+    keywords: *it_keywords
+    sales_keywords: *sales_keywords
+
   - name: "Contact Government Services"
     ats: lever
     board_token: "cgsfederal"
@@ -281,7 +325,7 @@ sources:
   # Health's system-wide Workday site -- careers.atriumhealth.org now
   # redirects to careers.advocatehealth.org, whose "Apply" links go here.
   # Verified live 2026-12-17. The board spans IL, WI, NC, SC, AL and GA
-  # and is far past MAX_POSTINGS unfiltered, so applied_facets narrows it
+  # and is far past the Workday posting cap unfiltered, so applied_facets narrows it
   # to the Georgia state facet (447 postings that day). Every GA
   # locationsText already reads "<facility or city>, <street>, <City>, GA",
   # so no location_aliases are needed. location_rejects drops the Atrium
@@ -333,6 +377,27 @@ sources:
     apply_mode: manual
     manual_apply_reason: "Workday requires an account"
     keywords: *it_keywords
+
+  # Atlanta-area corporate Workday boards (added Dec 2026, verified live
+  # 2026-12-18). Unlike the hospital and government boards above, these
+  # are companies that sell technology, so they list sales_keywords too.
+  # Their locationsText already reads like "ATLANTA, GEORGIA" or
+  # "USA - Georgia - Alpharetta - 30005", so no aliases are needed.
+  - name: "Global Payments"   # payments tech, Atlanta HQ + Columbus GA (548 postings)
+    ats: workday
+    board_token: "https://tsys.wd1.myworkdayjobs.com/TSYS"
+    apply_mode: manual
+    manual_apply_reason: "Workday requires an account"
+    keywords: *it_keywords
+    sales_keywords: *sales_keywords
+
+  - name: "Equifax"   # data/analytics, Alpharetta HQ (187 postings)
+    ats: workday
+    board_token: "https://equifax.wd5.myworkdayjobs.com/External"
+    apply_mode: manual
+    manual_apply_reason: "Workday requires an account"
+    keywords: *it_keywords
+    sales_keywords: *sales_keywords
 
   # Ashby boards (ats: ashby) use Ashby's public Job Postings API --
   # board_token is the name in https://jobs.ashbyhq.com/<board_token>.

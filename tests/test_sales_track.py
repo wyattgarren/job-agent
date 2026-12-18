@@ -149,14 +149,32 @@ def test_it_jobs_ignore_the_sales_territory_rule():
     assert [j.title for j in _filter([job])] == ["IT Support Specialist"]
 
 
+# Hospitals, schools, government and USAJobs never yield sales jobs.
+_IT_ONLY_BOARDS = {
+    "Wellstar Health System",
+    "Mercer University",
+    "Northeast Georgia Health System",
+    "Grady Health System",
+    "Houston Healthcare",
+    "Atrium Health Navicent",
+    "Piedmont Healthcare",
+    "State of Georgia (Team Georgia Careers)",
+    "USAJobs",
+}
+
+
 def test_sources_yaml_sales_boards_have_no_it_keywords():
     sources = load_sources()["sources"]
     sales_only = [s for s in sources if s.get("sales_keywords") and not s.get("keywords")]
     assert sales_only, "expected some sales-only boards"
-    assert all(s["ats"] == "greenhouse" for s in sales_only)
-    # Hospitals, government and USAJobs stay IT-only.
+    # Sales-only boards are tech companies on the public job-board APIs.
+    assert all(s["ats"] in ("greenhouse", "lever", "ashby") for s in sales_only)
+    by_name = {s["name"]: s for s in sources}
+    for name in _IT_ONLY_BOARDS:
+        assert name in by_name, name
+        assert not by_name[name].get("sales_keywords"), name
     for s in sources:
-        if s["ats"] in ("usajobs", "workday"):
+        if s["ats"] == "usajobs":
             assert not s.get("sales_keywords"), s["name"]
 
 

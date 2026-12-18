@@ -206,6 +206,26 @@ def test_new_automation_and_hospital_it_titles_pass():
         assert _passes(title), title
 
 
+def test_state_of_georgia_it_titles_pass():
+    # Real Team Georgia Careers titles (Dec 2026) the older keywords missed.
+    for title in [
+        "Systems Support Tech 1",
+        "Information Technology Specialist",
+        "Junior Systems Analyst",
+        "Desktop Support Tech II",
+    ]:
+        assert _passes(title), title
+
+
+def test_state_of_georgia_keywords_still_drop_senior_and_clinical_titles():
+    for title in [
+        "Senior Information Technology Specialist",
+        "Systems Support Tech Supervisor",
+        "Sterile Processing Support Tech",
+    ]:
+        assert not _passes(title), title
+
+
 def test_new_keywords_still_drop_senior_titles():
     for title in [
         "Senior Automation Specialist",
