@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import fcntl
+import os
 from contextlib import contextmanager
 from pathlib import Path
 from typing import IO, Generator
@@ -23,18 +24,51 @@ def try_acquire_run_lock(path: Path = RUN_LOCK_PATH) -> IO | None:
     can't go stale the way a plain "does this file exist" lock could.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd = open(path, "w")
+    # "a+", not "w": opening with "w" would truncate the holder's PID
+    # (see read_lock_holder) before we even know whether we got the lock.
+    fd = open(path, "a+")
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         fd.close()
         return None
+    fd.seek(0)
+    fd.truncate()
+    fd.write(str(os.getpid()))
+    fd.flush()
     return fd
 
 
 def release_run_lock(fd: IO) -> None:
+    fd.seek(0)
+    fd.truncate()
+    fd.flush()
     fcntl.flock(fd, fcntl.LOCK_UN)
     fd.close()
+
+
+def read_lock_holder(path: Path = RUN_LOCK_PATH) -> int | None:
+    """PID of the process holding the run lock, or None if no run is going.
+
+    Read-only: never takes the lock, so looking can't make a run that
+    starts at the same moment skip. The holder writes its PID on acquire
+    and clears it on release; a PID left behind by a killed process is
+    ignored because that process no longer exists.
+    """
+    try:
+        text = path.read_text().strip()
+    except OSError:
+        return None
+    if not text.isdigit():
+        return None
+    pid = int(text)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return None
+    except PermissionError:
+        pass  # exists, owned by someone else
+    return pid
 
 
 @contextmanager

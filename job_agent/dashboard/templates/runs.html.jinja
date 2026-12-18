@@ -6,6 +6,18 @@
   Times below are this Mac's local time.</p>
 <p><a href="/sources">Source health</a>{% if source_problems %}: <span class="badge">{{ source_problems }} source{{ "s" if source_problems != 1 else "" }} need{{ "s" if source_problems == 1 else "" }} a look</span>{% else %}: no problems found.{% endif %}</p>
 
+<section class="run-now-bar">
+  <form method="post" action="/runs/start">
+    {% if busy %}
+    <button class="btn-primary" type="submit" disabled>Run in progress&hellip;</button>
+    {% else %}
+    <button class="btn-primary" type="submit">Run now</button>
+    {% endif %}
+  </form>
+  <span class="footnote">Discover, score and tailor once, right now, the same as a scheduled run.</span>
+</section>
+{% if notice %}<p class="run-notice" role="status">{{ notice }}</p>{% endif %}
+
 <section>
   <p class="run-now run-{{ card.level }}"><strong>{{ card.headline }}</strong><br>{{ card.detail }}</p>
 </section>
@@ -33,4 +45,10 @@
   <p class="empty-state">No scheduled runs recorded yet.</p>
   {% endif %}
 </section>
+{% if busy or just_started %}
+<script>
+  // Keep the table current while a run is going; stops once it finishes.
+  setTimeout(() => window.location.assign("/runs"), 15000);
+</script>
+{% endif %}
 {% endblock %}
