@@ -11,6 +11,11 @@ from job_agent.config import PROJECT_ROOT
 
 RUN_LOCK_PATH = PROJECT_ROOT / "run.lock"
 
+# Lock files this process currently holds, so read_lock_holder can tell
+# "this process holds the lock" apart from "this process was handed the
+# PID a killed run left behind".
+_held_paths: set[Path] = set()
+
 
 def try_acquire_run_lock(path: Path = RUN_LOCK_PATH) -> IO | None:
     """Non-blocking. Returns the open (still-locked) file handle on
@@ -37,10 +42,12 @@ def try_acquire_run_lock(path: Path = RUN_LOCK_PATH) -> IO | None:
     fd.truncate()
     fd.write(str(os.getpid()))
     fd.flush()
+    _held_paths.add(Path(path).resolve())
     return fd
 
 
 def release_run_lock(fd: IO) -> None:
+    _held_paths.discard(Path(fd.name).resolve())
     fd.seek(0)
     fd.truncate()
     fd.flush()
@@ -65,6 +72,10 @@ def read_lock_holder(path: Path = RUN_LOCK_PATH) -> int | None:
     if not text.isdigit():
         return None
     pid = int(text)
+    if pid == os.getpid():
+        # Our own PID: either we hold the lock, or a killed run's PID was
+        # reused for this process (e.g. the restarted dashboard).
+        return pid if Path(path).resolve() in _held_paths else None
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -76,12 +87,17 @@ def read_lock_holder(path: Path = RUN_LOCK_PATH) -> int | None:
     return pid
 
 
+# job_agent subcommands that never hold the run lock for a run. The
+# always-on dashboard can be handed a killed run's PID when launchd
+# restarts it; counting it would leave Run now busy forever.
+_NON_RUN_SUBCOMMANDS = {"dashboard"}
+
+
 def _is_job_agent_process(pid: int) -> bool:
-    """True if `pid` is a job_agent process (every lock holder runs as
-    `python -m job_agent ...`). When the command line can't be read at
+    """True if `pid` is a job_agent process that could be running a job
+    (every run holds the lock as `python -m job_agent <command>`; the
+    dashboard doesn't count). When the command line can't be read at
     all, say True: a stuck "busy" is safer than two runs at once."""
-    if pid == os.getpid():
-        return True
     try:
         result = subprocess.run(
             ["ps", "-p", str(pid), "-o", "command="],
@@ -94,7 +110,12 @@ def _is_job_agent_process(pid: int) -> bool:
     command = result.stdout.strip()
     if result.returncode != 0 or not command:
         return False  # exited between the kill check and ps
-    return "job_agent" in command
+    words = command.split()
+    if "job_agent" not in words:
+        return "job_agent" in command
+    after = words[words.index("job_agent") + 1 :]
+    subcommand = next((w for w in after if not w.startswith("-")), None)
+    return subcommand not in _NON_RUN_SUBCOMMANDS
 
 
 @contextmanager

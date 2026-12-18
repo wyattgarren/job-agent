@@ -118,3 +118,49 @@ def test_unreadable_command_line_still_counts_as_a_run(tmp_path, monkeypatch):
     finally:
         other.kill()
         other.wait()
+
+
+def test_own_pid_left_by_a_killed_run_is_not_a_run(tmp_path):
+    # The restarted dashboard can be handed the PID a killed run left in
+    # the file. It doesn't hold the lock, so that's not a run.
+    import os
+
+    from job_agent.runner.lock import read_lock_holder
+
+    path = tmp_path / "run.lock"
+    path.write_text(str(os.getpid()))
+    assert read_lock_holder(path) is None
+
+
+def test_dashboard_process_is_not_a_run(tmp_path):
+    import sys
+    import time
+
+    from job_agent.runner.lock import read_lock_holder
+
+    script = tmp_path / "job_agent_standin.py"
+    script.write_text("import time\ntime.sleep(30)\n")
+    dashboard = _start_process(
+        sys.executable, str(script), "-m", "job_agent", "dashboard", "--port", "8000"
+    )
+    try:
+        import subprocess
+
+        # Wait until ps shows the dashboard command, so the check below
+        # can't pass just because the child hadn't exec'd yet.
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            shown = subprocess.run(
+                ["ps", "-p", str(dashboard.pid), "-o", "command="],
+                capture_output=True, text=True,
+            ).stdout
+            if "dashboard" in shown:
+                break
+            time.sleep(0.05)
+        assert "dashboard" in shown
+        path = tmp_path / "run.lock"
+        path.write_text(str(dashboard.pid))
+        assert read_lock_holder(path) is None
+    finally:
+        dashboard.kill()
+        dashboard.wait()

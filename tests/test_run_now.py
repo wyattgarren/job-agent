@@ -159,6 +159,8 @@ def test_run_in_progress_never_takes_the_lock(isolated, monkeypatch):
     monkeypatch.setattr(lock_module, "try_acquire_run_lock", forbidden)
     monkeypatch.setattr(lock_module.fcntl, "flock", forbidden)
     assert not run_now.run_in_progress()
+    # Look as if this process holds the lock, without taking it.
+    monkeypatch.setattr(lock_module, "_held_paths", {lock_path.resolve()})
     lock_path.write_text(str(os.getpid()))
     assert run_now.run_in_progress()
 
