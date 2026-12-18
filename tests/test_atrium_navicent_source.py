@@ -1,6 +1,6 @@
 """Atrium Health Navicent (Macon) on Advocate Health's Workday board.
 
-The board spans six states and is far past MAX_POSTINGS unfiltered, so
+The board spans six states and is far past the Workday posting cap unfiltered, so
 the source narrows it server-side with a Georgia `applied_facets` filter.
 Location strings below are copied from the live board (2026-12-17)."""
 from __future__ import annotations
