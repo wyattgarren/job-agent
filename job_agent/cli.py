@@ -42,6 +42,7 @@ from job_agent.scheduling.launchd import (
 )
 from job_agent.score import score_pending_jobs
 from job_agent.tailor.pipeline import tailor_scored_jobs
+from job_agent.update import UpdateError, format_pull, pull, restart_dashboard
 
 logger = logging.getLogger(__name__)
 
@@ -277,6 +278,27 @@ def cmd_schedule_uninstall_dashboard(args: argparse.Namespace) -> None:
     print(f"Uninstalled {DASHBOARD_LABEL}.")
 
 
+def cmd_update(args: argparse.Namespace) -> None:
+    try:
+        result = pull()
+    except UpdateError as exc:
+        print(str(exc))
+        raise SystemExit(1) from exc
+    print(format_pull(result))
+    if result.dependencies_changed:
+        # New code may import packages the venv doesn't have yet; restarting
+        # now would just crash the dashboard.
+        print("Dashboard not restarted.")
+        raise SystemExit(1)
+    try:
+        restart_dashboard()
+    except UpdateError as exc:
+        print(str(exc))
+        raise SystemExit(1) from exc
+    port = get_settings().schedule.dashboard_port
+    print(f"Dashboard restarted: http://127.0.0.1:{port}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m job_agent")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -360,6 +382,12 @@ def build_parser() -> argparse.ArgumentParser:
     dashboard_parser.add_argument("--host", default="127.0.0.1")
     dashboard_parser.add_argument("--port", type=int, default=8000)
     dashboard_parser.set_defaults(func=cmd_dashboard)
+
+    update_parser = subparsers.add_parser(
+        "update",
+        help="git pull (fast-forward only) and restart the dashboard LaunchAgent.",
+    )
+    update_parser.set_defaults(func=cmd_update)
 
     schedule_parser = subparsers.add_parser("schedule", help="Manage the launchd schedule.")
     schedule_subparsers = schedule_parser.add_subparsers(dest="schedule_action", required=True)

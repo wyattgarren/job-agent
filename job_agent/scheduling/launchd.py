@@ -163,14 +163,21 @@ def uninstall(label: str) -> None:
     logger.info("Uninstalled %s", label)
 
 
-def kickstart(label: str) -> None:
-    """Start the agent right now, the same way launchd would at a scheduled time."""
-    result = subprocess.run(
-        ["launchctl", "kickstart", _domain_target(label)], capture_output=True, text=True
-    )
+def kickstart(label: str, restart: bool = False) -> None:
+    """Start the agent right now, the same way launchd would at a scheduled time.
+
+    restart=True passes `-k`, which kills a running instance first -- used to
+    restart the always-on dashboard so it picks up new code.
+    """
+    argv = ["launchctl", "kickstart"]
+    if restart:
+        argv.append("-k")
+    argv.append(_domain_target(label))
+    result = subprocess.run(argv, capture_output=True, text=True)
     if result.returncode != 0:
+        install_cmd = "schedule install-dashboard" if label == DASHBOARD_LABEL else "schedule install"
         raise InstallError(
-            f"{label} is not loaded. Run `python -m job_agent schedule install` first. "
+            f"{label} is not loaded. Run `python -m job_agent {install_cmd}` first. "
             f"({(result.stderr or '').strip()})"
         )
 

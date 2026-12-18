@@ -104,6 +104,7 @@ python -m job_agent dashboard         # review queue at http://127.0.0.1:8000
 python -m job_agent gaps              # most-requested certs/skills you're missing (no LLM calls)
 python -m job_agent retire-source "Kelly"  # expire unapplied jobs from a board you removed
 python -m job_agent sources           # per-board health: fetched/matched/new, errors, dead boards
+python -m job_agent update            # git pull + restart the dashboard (see "Updating" below)
 
 python -m job_agent run --hours 3     # the whole loop, on a schedule, for N hours
 ```
@@ -111,6 +112,31 @@ python -m job_agent run --hours 3     # the whole loop, on a schedule, for N hou
 `run --hours N` loops discover → score → tailor → prefill with per-source backoff on repeated
 failures, and ends with a summary: *"X ready for approval, Y need you, Z failed."* — printed and,
 if `NTFY_TOPIC` is set, pushed to your phone via [ntfy.sh](https://ntfy.sh).
+
+### Updating
+
+After a PR merges, `python -m job_agent update` pulls the latest code and restarts the always-on
+dashboard so it serves it:
+
+1. `git pull --ff-only` in the repo folder. If you have local commits or uncommitted changes that
+   conflict, it stops with git's message and changes nothing (it never makes a merge commit).
+2. Prints the new commits, or "Already up to date".
+3. `launchctl kickstart -k` on the dashboard LaunchAgent. If the agent isn't installed it tells you
+   to run `schedule install-dashboard`.
+
+If `pyproject.toml` changed, it skips the restart and tells you to run `pip install -e ".[dev]"`
+first, then `update` again. The scheduled run starts a fresh process each time, so it needs no
+restart. Exits non-zero on any failure.
+
+To make it one word from any folder, add an alias to `~/.zshrc` (then `source ~/.zshrc`). It
+calls the venv's Python directly, so the venv doesn't need to be active:
+
+```bash
+alias jobupdate='~/Cursor/Projects/Ongoing/job-agent/.venv/bin/python -m job_agent update'
+```
+
+`-m job_agent` finds the package from any folder because it's installed into the venv with
+`pip install -e`, and `update` always pulls the repo the package lives in.
 
 ## Two tracks: IT support and sales
 
@@ -212,7 +238,7 @@ matches. Rows older than 60 days are pruned. No LLM calls.
 pytest
 ```
 
-724 tests, no live network/LLM calls in the suite, and no real external browser calls (automated
+735 tests, no live network/LLM calls in the suite, and no real external browser calls (automated
 fixtures navigate to local files only) — external interactions (the Greenhouse,
 Lever, Workday, and USAJobs APIs, the iCIMS sitemap and posting pages, the `claude` CLI, a real application form) were verified by hand during
 development and are then exercised in tests against saved fixtures or mocks. The Ashby and SmartRecruiters
