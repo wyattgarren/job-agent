@@ -29,7 +29,7 @@ These are enforced in code, not just in a prompt, and they don't have an overrid
 | **Never fabricate.** Tailoring may only reorder, reword, or emphasize content already in `data/master_resume.yaml`. No new skills, certs, titles, dates, or numbers. | [`tailor/validator.py`](job_agent/tailor/validator.py) — a deterministic checker, not an LLM judging another LLM. Flags any new number or capitalized term not traceable to the master resume; retries once with the LLM, then routes to `NEEDS_HUMAN` if it still fails. |
 | **Never applies for you.** No application form is opened, filled, or submitted by job-agent. | There is no browser automation in the package at all (Playwright is only a dev extra, for `scripts/capture_demo.py`). Approve only moves a job to *Ready to apply*; you apply on the posting and press **Mark applied**. |
 | **No CAPTCHA/bot-detection workarounds, no logins.** | Discovery only reads public job-board APIs and public posting pages. It never logs in, creates an account, or touches a CAPTCHA. Workday, iCIMS and USAJobs need an account to apply, and the tailored job's history says so. |
-| **No LinkedIn/Indeed automation.** | Greenhouse, Lever, Ashby, SmartRecruiters, Workday, iCIMS, and USAJobs are implemented (no SmartRecruiters boards are configured right now), all through the same `SourceFetcher` interface, using each ATS's public job-board API. iCIMS has no public API, so its fetcher reads the portal's public `sitemap.xml` and the keyword-matching posting pages (their schema.org JobPosting JSON-LD), paced 1s apart, only on paths robots.txt allows. |
+| **No LinkedIn/Indeed automation.** | Greenhouse, Lever, Ashby, SmartRecruiters, Workday, iCIMS, and USAJobs are implemented (no SmartRecruiters boards are configured right now), all through the same `SourceFetcher` interface, using each ATS's public job-board API. iCIMS has no public API, so its fetcher reads the portal's public `sitemap.xml` and the keyword-matching posting pages (their schema.org JobPosting JSON-LD), paced 1s apart, only on paths robots.txt allows. LinkedIn connections come only from a Connections.csv you export yourself (see [Who you know](#who-you-know-linkedin-connections)); nothing ever talks to LinkedIn. |
 | **No secrets in code.** | `.env` is gitignored from the very first commit. |
 | **Be polite to sites.** | Rate-limited requests with a real User-Agent; per-source exponential backoff on repeated failures. |
 
@@ -96,6 +96,7 @@ python -m job_agent dashboard         # review queue at http://127.0.0.1:8000
 python -m job_agent gaps              # most-requested certs/skills you're missing (no LLM calls)
 python -m job_agent retire-source "Kelly"  # expire unapplied jobs from a board you removed
 python -m job_agent sources           # per-board health: fetched/matched/new, errors, dead boards
+python -m job_agent network import Connections.csv [--owner "Dad"]  # who you know (see below)
 python -m job_agent update            # git pull + restart the dashboard (see "Updating" below)
 
 python -m job_agent run --hours 3     # the whole loop, on a schedule, for N hours
@@ -176,6 +177,31 @@ through [`config/skill_aliases.yaml`](config/skill_aliases.yaml), and anything y
 (earned certs, resume skills and bullets) is left out, as is anything on that file's `ignore` list
 (GPA and academic honors by default).
 
+## Who you know: LinkedIn connections
+
+Jobs at a company where you know someone get a **KNOW N HERE** badge in the queue (hover it for
+names), and the job page lists each person, their position, and whose network they came from. The
+queue's *Only jobs where you know someone* link filters to just those; the fit score and the order
+never change. The **Network** page (`/network`) lists the companies your network works at: the
+ones with open jobs, and the ones that aren't a job source yet, as ideas for new boards.
+
+LinkedIn's API doesn't give personal apps your connection list, and scraping or automating
+LinkedIn is against its terms (and the hard rules above). So this uses the copy of your data
+LinkedIn gives every member:
+
+1. On LinkedIn: **Settings → Data privacy → Get a copy of your data**, pick **Connections**, and
+   request the archive. LinkedIn emails a download link, usually within about 10 minutes.
+2. `python -m job_agent network import Connections.csv` (the owner defaults to "Me").
+3. Someone else, like a parent, can export their own and send it to you if they choose:
+   `python -m job_agent network import dads-Connections.csv --owner "Dad"`. Jobs then say "via Dad".
+
+Re-importing replaces that owner's earlier import; `network list` and `network remove --owner Dad`
+manage them. Only names, companies, positions, profile URLs and connect dates are kept, in the local
+SQLite database; email addresses are dropped, and `*Connections*.csv` is gitignored. Companies match
+after ignoring case, punctuation, "The" and endings like Inc/LLC/Corp; when the names really differ
+(TSYS and Global Payments), add a group to [`config/company_aliases.yaml`](config/company_aliases.yaml).
+No network or LLM calls.
+
 ## Scheduling (macOS, optional)
 
 Two [launchd](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/Introduction.html)
@@ -235,7 +261,7 @@ matches. Rows older than 60 days are pruned. No LLM calls.
 pytest
 ```
 
-680 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
+707 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
 Lever, Workday, and USAJobs APIs, the iCIMS sitemap and posting pages, the `claude` CLI) were
 verified by hand during development and are then exercised in tests against saved fixtures or
 mocks. The Ashby and SmartRecruiters fixtures are built from each vendor's published API docs and
@@ -260,8 +286,9 @@ job_agent/
 ├── llm/        LLMClient interface + Claude Code CLI subprocess implementation
 ├── score.py    0-100 fit rating against the master resume
 ├── gaps.py     ranks certs/skills missing from out-of-reach rejections (no LLM calls)
+├── network.py  imports LinkedIn Connections.csv exports, matches people to job companies
 ├── tailor/     tailored content, the no-fabrication validator, PDF rendering
-├── dashboard/  FastAPI + Jinja2 approval queue, applications log, skill gaps, runs, source health
+├── dashboard/  FastAPI + Jinja2 approval queue, applications log, skill gaps, network, runs, source health
 ├── runner/     the autonomous discover->score->tailor loop
 └── notify/     optional ntfy.sh push notifications
 ```
