@@ -10,6 +10,7 @@
       <td>
         <a href="/jobs/{{ job.id }}">{{ job.title }}</a>
         {% include "_track_badges.html.jinja" %}
+        {% include "_network_badge.html.jinja" %}
         {% if job.fit_tier and job.fit_tier.value == "stretch" %}
         <span class="badge badge-stretch">STRETCH</span>
         {% endif %}
@@ -43,7 +44,7 @@
   </tbody>
 </table>
 {% else %}
-<p class="empty-state">No jobs waiting for review right now.</p>
+<p class="empty-state">{% if network_only %}No jobs waiting for review at a company where you know someone.{% else %}No jobs waiting for review right now.{% endif %}</p>
 {% endif %}
 
 <section id="ready-to-apply">
@@ -57,7 +58,7 @@
       {% for job in approved_jobs %}
       <tr>
         <td class="score">{{ job.score }}</td>
-        <td><a href="/jobs/{{ job.id }}">{{ job.title }}</a> {% include "_track_badges.html.jinja" %}</td>
+        <td><a href="/jobs/{{ job.id }}">{{ job.title }}</a> {% include "_track_badges.html.jinja" %} {% include "_network_badge.html.jinja" %}</td>
         <td>{{ job.company }}</td>
         <td><a href="/jobs/{{ job.id }}/resume.pdf">Resume</a> &middot; <a href="/jobs/{{ job.id }}/cover_letter.pdf">Cover letter</a></td>
         <td class="actions">

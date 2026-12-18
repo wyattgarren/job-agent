@@ -20,6 +20,10 @@
 {% if request.query_params.get("error") == "run_in_progress" %}
 <p class="error" style="color: #c0392b;">A run is in progress, try again in a few minutes.</p>
 {% endif %}
+<p class="network-filter">
+  {% if network_only %}Showing only jobs where you know someone. <a href="/queue">Show all jobs</a>
+  {% else %}<a href="/queue?network=1">Only jobs where you know someone</a>{% endif %}
+</p>
 <div id="queue-rows">
   {% include "_queue_rows.html.jinja" %}
 </div>
@@ -52,7 +56,7 @@
   // Simple polling refresh so the queue updates while you're away, without
   // pulling in a JS framework/CDN dependency for one dashboard page.
   setInterval(() => {
-    fetch("/queue/partial")
+    fetch("/queue/partial" + window.location.search)
       .then((r) => r.text())
       .then((html) => { document.getElementById("queue-rows").innerHTML = html; });
   }, 10000);

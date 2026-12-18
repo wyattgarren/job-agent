@@ -1,0 +1,7 @@
+{# "You know someone here" badge for one job. Expects `job` and
+   `network_hits` ({job.id: [Connection]}); the tooltip says who, and
+   whose network they came from. #}
+{% set conns = (network_hits or {}).get(job.id) %}
+{% if conns %}
+<span class="badge badge-network" title="{% for c in conns[:8] %}{{ c.full_name }}{% if c.position %} ({{ c.position }}){% endif %}{% if c.owner != 'Me' %} via {{ c.owner }}{% endif %}{% if not loop.last %}; {% endif %}{% endfor %}{% if conns|length > 8 %}; +{{ conns|length - 8 }} more{% endif %}">KNOW {{ conns|length }} HERE</span>
+{% endif %}
