@@ -212,3 +212,30 @@ class SourceRun(SQLModel, table=True):
     matched: int = 0
     new: int = 0
     error: str = ""
+
+
+class Connection(SQLModel, table=True):
+    """One LinkedIn connection, imported from the Connections.csv that
+    LinkedIn's own "Get a copy of your data" export produces (see
+    job_agent/network.py). `owner` says whose network it came from ("Me",
+    "Dad"...), since a key person can share their own export too.
+
+    Only what matching and the dashboard need is kept: no email address.
+    This lives in the local, gitignored SQLite database and never leaves
+    the machine."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    owner: str = Field(index=True)
+    first_name: str = ""
+    last_name: str = ""
+    company: str = ""
+    # normalize_company(company): what jobs are matched on.
+    company_key: str = Field(default="", index=True)
+    position: str = ""
+    profile_url: str = ""
+    connected_on: str = ""
+    imported_at: datetime = Field(default_factory=utcnow)
+
+    @property
+    def full_name(self) -> str:
+        return f"{self.first_name} {self.last_name}".strip()

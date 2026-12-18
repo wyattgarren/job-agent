@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import logging
 import time
+from pathlib import Path
 
 from job_agent.config import PROJECT_ROOT, get_settings, load_sources
 from job_agent.db import get_session, init_db
@@ -17,6 +18,7 @@ from job_agent.llm import get_llm_client
 from job_agent.llm.base import LLMError
 from job_agent.logging_conf import configure_logging
 from job_agent.models import ScheduledRunStatus
+from job_agent.network import ConnectionsFileError, import_connections, owner_counts, remove_owner
 from job_agent.notify.ntfy import send_notification
 from job_agent.resume import load_master_resume
 from job_agent.runner.lock import RUN_LOCK_PATH, run_lock
@@ -200,6 +202,37 @@ def cmd_sources(args: argparse.Namespace) -> None:
     print(format_source_health(rows))
 
 
+def cmd_network_import(args: argparse.Namespace) -> None:
+    settings = get_settings()
+    init_db(settings.database_path)
+    with get_session(settings.database_path) as session:
+        try:
+            count = import_connections(session, args.csv_path, args.owner)
+        except (ConnectionsFileError, OSError) as exc:
+            raise SystemExit(f"Import failed: {exc}") from exc
+    print(f"Imported {count} connection(s) for {args.owner.strip()}.")
+
+
+def cmd_network_list(args: argparse.Namespace) -> None:
+    settings = get_settings()
+    init_db(settings.database_path)
+    with get_session(settings.database_path) as session:
+        counts = owner_counts(session)
+    if not counts:
+        print("No networks imported yet. See `python -m job_agent network import --help`.")
+        return
+    for owner, count in counts:
+        print(f"{owner}: {count} connection(s)")
+
+
+def cmd_network_remove(args: argparse.Namespace) -> None:
+    settings = get_settings()
+    init_db(settings.database_path)
+    with get_session(settings.database_path) as session:
+        count = remove_owner(session, args.owner)
+    print(f"Removed {count} connection(s) for {args.owner}.")
+
+
 def cmd_dashboard(args: argparse.Namespace) -> None:
     import uvicorn
 
@@ -344,6 +377,30 @@ def build_parser() -> argparse.ArgumentParser:
         "--runs", type=int, default=5, help="Recent runs per board to look at (default 5)."
     )
     sources_parser.set_defaults(func=cmd_sources)
+
+    network_parser = subparsers.add_parser(
+        "network",
+        help="Import LinkedIn Connections.csv exports to flag jobs where you know someone.",
+    )
+    network_subparsers = network_parser.add_subparsers(dest="network_action", required=True)
+    network_import_parser = network_subparsers.add_parser(
+        "import",
+        help="Load a Connections.csv from LinkedIn's 'Get a copy of your data' export. "
+        "Replaces that owner's earlier import. Emails are not stored.",
+    )
+    network_import_parser.add_argument("csv_path", type=Path, help="Path to Connections.csv.")
+    network_import_parser.add_argument(
+        "--owner", default="Me", help='Whose network this is, e.g. "Dad" (default "Me").'
+    )
+    network_import_parser.set_defaults(func=cmd_network_import)
+    network_subparsers.add_parser(
+        "list", help="Show each imported network and its size."
+    ).set_defaults(func=cmd_network_list)
+    network_remove_parser = network_subparsers.add_parser(
+        "remove", help="Delete one person's imported network."
+    )
+    network_remove_parser.add_argument("--owner", required=True)
+    network_remove_parser.set_defaults(func=cmd_network_remove)
 
     dashboard_parser = subparsers.add_parser("dashboard", help="Run the approval dashboard web server.")
     dashboard_parser.add_argument("--host", default="127.0.0.1")

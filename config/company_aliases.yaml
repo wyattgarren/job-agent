@@ -1,0 +1,12 @@
+# Company names that mean the same employer, for matching your LinkedIn
+# connections (python -m job_agent network ...) to job companies.
+#
+# Matching already ignores case, punctuation, "The" and endings like
+# Inc / LLC / Corp / Company, so "The Home Depot, Inc." matches "Home
+# Depot" with no entry here. Add a group only when the names really
+# differ, e.g. a parent company and the brand its board is listed under.
+# The first name in each group is what the Network page shows.
+groups:
+  - ["Global Payments", "TSYS", "Total System Services"]
+  - ["State of Georgia", "Team Georgia Careers"]
+  - ["Atrium Health Navicent", "Navicent Health"]
