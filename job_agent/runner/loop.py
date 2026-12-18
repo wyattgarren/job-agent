@@ -6,7 +6,6 @@ from datetime import UTC, datetime, timedelta
 
 from sqlmodel import Session
 
-from job_agent.apply.runner import prefill_tailored_jobs
 from job_agent.config import Settings
 from job_agent.db import get_session
 from job_agent.discover.pipeline import run_discovery
@@ -21,7 +20,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_CYCLE_SECONDS = 300
 
 
-def run_cycle(settings: Settings, include_prefill: bool = True) -> dict[str, int | str]:
+def run_cycle(settings: Settings) -> dict[str, int | str]:
     """Runs each stage and returns {stage name: items processed} for the
     stages that worked, or {stage name: error message} for ones that raised.
     """
@@ -34,8 +33,6 @@ def run_cycle(settings: Settings, include_prefill: bool = True) -> dict[str, int
             ("score", lambda: score_pending_jobs(session, settings)),
             ("tailor", lambda: tailor_scored_jobs(session, settings)),
         ]
-        if include_prefill:
-            stages.append(("prefill", lambda: prefill_tailored_jobs(session, settings, headless=True)))
         for name, stage_fn in stages:
             try:
                 result = stage_fn()
@@ -52,7 +49,6 @@ def run_for_duration(
     settings: Settings,
     hours: float,
     cycle_seconds: int = DEFAULT_CYCLE_SECONDS,
-    include_prefill: bool = True,
 ) -> RunLog:
     run_log = RunLog(hours_requested=hours)
     session.add(run_log)
@@ -72,7 +68,7 @@ def run_for_duration(
 
     while datetime.now(UTC) < end_time:
         if datetime.now(UTC) >= next_cycle_at:
-            run_cycle(settings, include_prefill=include_prefill)
+            run_cycle(settings)
             next_cycle_at = datetime.now(UTC) + timedelta(seconds=cycle_seconds)
         sleep_until = min(next_cycle_at, end_time)
         remaining = (sleep_until - datetime.now(UTC)).total_seconds()
@@ -82,7 +78,7 @@ def run_for_duration(
     run_log = session.get(RunLog, run_log_id)
     run_log.ended_at = datetime.now(UTC)
     run_log.jobs_discovered = counts["total"]
-    run_log.jobs_ready_for_approval = counts["pending_approval"]
+    run_log.jobs_ready_for_approval = counts["to_review"]
     run_log.jobs_needs_human = counts["needs_human"]
     run_log.jobs_failed = counts["failed"]
     run_log.summary_text = summary_text

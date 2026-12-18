@@ -1,16 +1,10 @@
 # job-agent
 
 A local app that discovers entry-level IT jobs (and, on a second track, entry-level tech sales jobs) from public Greenhouse, Lever, Ashby, Workday, iCIMS, and USAJobs job boards (SmartRecruiters is supported too, but no boards are configured right now),
-scores them against your resume, and tailors a resume and cover letter per job. Where the application
-form itself can be automated, it prefills it with Playwright and queues it for your manual approval.
-**Nothing is ever submitted without an explicit click from you.**
-
-Not every source gets that far, though. Many sources are discovery + scoring + tailoring only, ending
-at a manual-apply step in the dashboard instead of a prefilled form — for two concrete reasons: some
-application forms sit behind a CAPTCHA the agent won't attempt to bypass (see the hard rules below),
-and some ATSes (Workday, iCIMS, and USAJobs, specifically) require creating/logging into an account to apply at
-all, which the agent never does on your behalf. Either way, you still get a scored, tailored resume and cover letter
-waiting for you — just with a link to the real posting instead of a filled-in form.
+scores them against your resume, shows which skills and certifications employers keep asking for that
+you don't have yet, and tailors a one-page resume and cover letter per job. You review each job in the
+dashboard, approve the ones worth it, and apply on the real posting yourself.
+**job-agent never fills in or submits an application form.**
 
 ![Dashboard demo](docs/demo.gif)
 
@@ -18,10 +12,13 @@ waiting for you — just with a link to the real posting instead of a filled-in 
 
 ## Why this exists
 
-Job hunting after graduation means repeating the same four steps for every posting: find it, tailor
-a resume to it, fill out the form, submit. The tailoring and form-filling are mechanical; the
-judgment calls (is this resume honest, is this the right job, am I okay with what I'm submitting)
-are not. job-agent automates the mechanical part and stops hard at every judgment call.
+Job hunting after graduation means repeating the same steps for every posting: find it, decide if
+it's worth it, tailor a resume to it, apply. Finding, filtering and tailoring are mechanical and
+eat most of the time; deciding is not. job-agent does the finding, scoring and tailoring, and
+turns everything it rejects into insight (what to learn or earn next). The application itself is
+yours: an earlier version tried to prefill forms with a browser, but every board's form is
+different, many sit behind CAPTCHAs or account logins, and it never got reliable, so it was
+removed in favor of a better job board.
 
 ## The hard rules
 
@@ -30,35 +27,33 @@ These are enforced in code, not just in a prompt, and they don't have an overrid
 | Rule | Where it's enforced |
 |---|---|
 | **Never fabricate.** Tailoring may only reorder, reword, or emphasize content already in `data/master_resume.yaml`. No new skills, certs, titles, dates, or numbers. | [`tailor/validator.py`](job_agent/tailor/validator.py) — a deterministic checker, not an LLM judging another LLM. Flags any new number or capitalized term not traceable to the master resume; retries once with the LLM, then routes to `NEEDS_HUMAN` if it still fails. |
-| **Nothing submits without approval.** Every application stops at `PENDING_APPROVAL`; the final click only happens after you approve, in a visible browser. | [`apply/runner.py`](job_agent/apply/runner.py) `submit_job()` only runs from `APPROVED` and always launches headed (`headless=False`, no override flag); [`apply/greenhouse_form.py`](job_agent/apply/greenhouse_form.py)'s `submit()` pauses visibly before clicking so there's a real window to interrupt. |
-| **No CAPTCHA/bot-detection workarounds.** | [`apply/detection.py`](job_agent/apply/detection.py) detects reCAPTCHA/hCaptcha/Turnstile/login walls and aborts to `NEEDS_HUMAN` — verified for real against a live Greenhouse posting that runs reCAPTCHA Enterprise. |
-| **No LinkedIn/Indeed automation.** | Greenhouse, Lever, Ashby, SmartRecruiters, Workday, iCIMS, and USAJobs are implemented (no SmartRecruiters boards are configured right now), all through the same `SourceFetcher`/`FormFiller` interfaces, using each ATS's public job-board API. iCIMS has no public API, so its fetcher reads the portal's public `sitemap.xml` and the keyword-matching posting pages (their schema.org JobPosting JSON-LD), paced 1s apart, only on paths robots.txt allows. |
-| **Never log in or create an account on your behalf.** | Workday and iCIMS require a candidate account, and USAJobs requires a USAJOBS.gov login, with no public anonymous apply form for any of them — so all three are discovery + scoring + tailoring only (`apply_mode: manual` in `config/sources.yaml`) — a successfully tailored job goes straight to `NEEDS_HUMAN` for you to apply by hand, never through Playwright automation. |
-| **Never let the LLM answer identity or eligibility questions.** | Common eligibility questions (work authorization, visa sponsorship, veteran status, non-compete, etc.) are filled only from your own saved **Standard Answers** (set on the dashboard's Standard Answers page) via [`apply/standard_answers.py`](job_agent/apply/standard_answers.py)'s conservative question-matching — never guessed and never drafted by the LLM. EEO self-identification fields (gender, ethnicity, veteran status, disability) are still never touched, by `apply/greenhouse_form.py`'s field selector. Anything that doesn't confidently match a saved answer is left for you, same as before; only genuine freeform text questions get an LLM-drafted, validator-checked answer. Everything — including which answers came from Standard Answers — is still visible on the approval screen before anything submits. |
+| **Never applies for you.** No application form is opened, filled, or submitted by job-agent. | There is no browser automation in the package at all (Playwright is only a dev extra, for `scripts/capture_demo.py`). Approve only moves a job to *Ready to apply*; you apply on the posting and press **Mark applied**. |
+| **No CAPTCHA/bot-detection workarounds, no logins.** | Discovery only reads public job-board APIs and public posting pages. It never logs in, creates an account, or touches a CAPTCHA. Workday, iCIMS and USAJobs need an account to apply, and the tailored job's history says so. |
+| **No LinkedIn/Indeed automation.** | Greenhouse, Lever, Ashby, SmartRecruiters, Workday, iCIMS, and USAJobs are implemented (no SmartRecruiters boards are configured right now), all through the same `SourceFetcher` interface, using each ATS's public job-board API. iCIMS has no public API, so its fetcher reads the portal's public `sitemap.xml` and the keyword-matching posting pages (their schema.org JobPosting JSON-LD), paced 1s apart, only on paths robots.txt allows. |
 | **No secrets in code.** | `.env` is gitignored from the very first commit. |
 | **Be polite to sites.** | Rate-limited requests with a real User-Agent; per-source exponential backoff on repeated failures. |
 
 ## Pipeline
 
 ```
-DISCOVER  →  SCORE  →  TAILOR  →  PREFILL  →  (you: APPROVE / EDIT / REJECT)  →  SUBMIT
-                           ╲
-                            ╲→  NEEDS_HUMAN  →  (you apply manually, then mark it applied)
+DISCOVER  →  SCORE  →  TAILOR  →  (you: APPROVE / EDIT / REJECT)  →  (you apply on the posting)  →  MARK APPLIED
+   │           │          ╲
+   │           │           ╲→  NEEDS_HUMAN  (tailoring failed validation or returned nothing: retry or apply anyway)
+   │           ╰→  rejected as out of reach  →  SKILL GAPS report
+   ╰→  ghost / scam / stale postings dropped
 ```
-The lower branch is for `apply_mode: manual` sources (currently Workday, iCIMS, USAJobs, and, until they get form fillers, Ashby and SmartRecruiters) and for anything that hits a
-CAPTCHA or login wall mid-automation — tailoring still happens, but prefill/submit never run.
 
 | Stage | Module | What it does |
 |---|---|---|
 | Discover | `discover/` | Pulls jobs from each board in `config/sources.yaml`, filters by keyword/location/seniority, dedupes by URL, then drops ghost postings: older than 60 days, reposted copies, scam phrases, and whole boards whose newest posting is over 90 days old (`discover/ghost.py`, no LLM calls). Softer warning signs get a CHECK POSTING badge. |
-| Score | `score.py` | LLM rates fit 0–100 against the master resume with a one-line reason; below-threshold jobs are auto-rejected. |
+| Score | `score.py` | LLM rates fit 0–100 against the master resume with a one-line reason; below-threshold jobs are auto-rejected, and what they asked for feeds the Skill gaps report. |
 | Tailor | `tailor/` | LLM produces a tailored resume + cover letter, the no-fabrication validator checks it (retry once, then flag), WeasyPrint renders both to PDF. The resume is always one page: if it runs over, the layout tightens, then the lowest-priority items (last bullets, extra project bullets, skills past 12, and so on) are cut until it fits. Nothing is added or reworded, and contact, education (with GPA and honors) and certifications are never cut. Every resume, on both tracks, keeps the master summary's own opening word for word, even when trimming (the text before "seeking", or `summary_opening` if set; the validator flags a rewrite), and Education always comes right after the summary. The saved tailored content (the job page diff and Edit form) matches the PDF, and the job page lists anything cut. No extra LLM call. |
-| Prefill | `apply/` | Playwright opens the real application, fills known fields and uploads the PDFs, fills matched eligibility questions from your saved Standard Answers, drafts answers for the remaining freeform screening questions, and **stops before submit**. |
-| Approve | dashboard | You review the score, a master-vs-tailored diff, the cover letter, screenshots, and screening Q&A, then Approve / Edit / Reject. |
-| Submit | `apply/runner.py` | Approve re-opens a **visible** browser, refills from the exact approved data (no new LLM calls), pauses, clicks submit, and saves a confirmation screenshot. |
+| Review | dashboard | Every tailored job lands in the review queue. You see the score and reason, badges (stretch, ghost check, pay structure, grade), a master-vs-tailored diff and the cover letter, then Approve / Edit / Reject. |
+| Apply | you | Approved jobs wait under **Ready to apply** with the posting link and both PDFs. Apply on the posting, then press **Mark applied** (it works from any state, so you can also apply straight from the review queue). The Applications page keeps the log. |
 
-Every transition between states (`DISCOVERED → SCORED → TAILORED → PENDING_APPROVAL → APPROVED →
-APPLIED`, plus `REJECTED` / `NEEDS_HUMAN` / `FAILED`) is logged to `StateTransition` in SQLite — that
+Every transition between states (`DISCOVERED → SCORED → TAILORED → APPROVED → APPLIED`, plus `REJECTED` /
+`NEEDS_HUMAN` / `FAILED` / `EXPIRED`; `PENDING_APPROVAL` is the old post-prefill state, and jobs
+left there still show in the review queue) is logged to `StateTransition` in SQLite — that
 log is also what makes the autonomous loop crash-safe: there's no separate checkpoint file, a
 restart just picks each job up from whatever state it's already in.
 
@@ -75,7 +70,6 @@ That's behind an `LLMClient` interface ([`llm/base.py`](job_agent/llm/base.py)) 
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
-playwright install chromium
 
 # WeasyPrint needs native libs for PDF rendering (macOS):
 brew install pango cairo gdk-pixbuf libffi
@@ -98,8 +92,6 @@ and `config/settings.yaml` for the score threshold, rate limit, and location fil
 python -m job_agent discover          # pull new jobs from configured boards
 python -m job_agent score             # rate fit against the master resume
 python -m job_agent tailor            # tailored resume + cover letter PDFs
-python -m job_agent prefill           # Playwright fills the real form, stops before submit
-python -m job_agent submit            # submit all APPROVED jobs (headed browser, final click)
 python -m job_agent dashboard         # review queue at http://127.0.0.1:8000
 python -m job_agent gaps              # most-requested certs/skills you're missing (no LLM calls)
 python -m job_agent retire-source "Kelly"  # expire unapplied jobs from a board you removed
@@ -109,8 +101,8 @@ python -m job_agent update            # git pull + restart the dashboard (see "U
 python -m job_agent run --hours 3     # the whole loop, on a schedule, for N hours
 ```
 
-`run --hours N` loops discover → score → tailor → prefill with per-source backoff on repeated
-failures, and ends with a summary: *"X ready for approval, Y need you, Z failed."* — printed and,
+`run --hours N` loops discover → score → tailor with per-source backoff on repeated
+failures, and ends with a summary: *"X to review, Y need you, Z failed."* — printed and,
 if `NTFY_TOPIC` is set, pushed to your phone via [ntfy.sh](https://ntfy.sh).
 
 ### Updating
@@ -155,12 +147,12 @@ What's different for sales jobs:
 | Discover | `filters.sales_title_exclude` drops retail-floor and enterprise/strategic AE titles, and a posting tied to another state's territory ("Remote - Ohio, USA") is dropped. Seniority words still apply. |
 | Ghost filter | Pay-to-join, starter kits, MLM / "network marketing", and commission-only pay pitched with "be your own boss"-style lines are dropped. Commission-only, 1099 and similar get a CHECK POSTING badge. Real base + commission or uncapped OTE roles pass with no flag. |
 | Score | Still **one** LLM call per job, with a sales rubric: customer-facing work, communication and your IT background count, tech sales scores highest, and non-tech sales loses about 15 points. The same call reports the pay structure (shown as a badge) and whether it's tech sales. |
-| Tailor | A short emphasis note puts real customer-facing and communication content first. The validator also flags sales-experience words (quota, pipeline, closed deals, revenue, book of business, cold calling) in any tailored resume, cover letter or drafted screening answer unless your master resume already uses them, so a sales claim can't be invented. |
+| Tailor | A short emphasis note puts real customer-facing and communication content first. The validator also flags sales-experience words (quota, pipeline, closed deals, revenue, book of business, cold calling) in any tailored resume or cover letter unless your master resume already uses them, so a sales claim can't be invented. |
 | Skill gaps | Not tracked: the report covers IT support jobs only. |
 
 The dashboard has an **All / IT support / Sales** toggle under the nav (remembered in a cookie). It
 filters the queue, Needs-you list and applications. The queue page also shows a small per-track
-table: to score, to prefill, to approve, needs you, and applied. Skill gaps are IT-only, so the
+table: to score, to review, to apply, needs you, and applied. Skill gaps are IT-only, so the
 Skill gaps link is hidden under Sales. The per-company cap
 (`application_cap`) is shared across both tracks.
 
@@ -204,9 +196,8 @@ folder, both agents keep pointing at the old path and stop working, so re-run `i
 `install-dashboard` from the new location; `schedule status` flags this as a path mismatch.
 
 The scheduled run (times set in `config/settings.yaml`'s `schedule:` block, 7:30 AM / 6:00 PM by
-default) does **discover → score → tailor only — never prefill, never opens a browser.** Jobs that
-reach `TAILORED` just wait for you in the dashboard's "Ready to prefill" section; nothing more
-automated than that happens unattended. It waits for internet on startup (retrying for up to
+default) does **discover → score → tailor**. Jobs that reach `TAILORED` wait for you in the
+dashboard's review queue. It waits for internet on startup (retrying for up to
 `internet_wait_minutes`) and skips cleanly — no job states touched — if it's still offline, or if a
 manual `run --hours` is already in progress (both share one lock file, so they can never overlap).
 It then sends one tiny prompt through the `claude` CLI as a health check (one retry after 15s, since
@@ -238,13 +229,11 @@ matches. Rows older than 60 days are pruned. No LLM calls.
 pytest
 ```
 
-735 tests, no live network/LLM calls in the suite, and no real external browser calls (automated
-fixtures navigate to local files only) — external interactions (the Greenhouse,
-Lever, Workday, and USAJobs APIs, the iCIMS sitemap and posting pages, the `claude` CLI, a real application form) were verified by hand during
-development and are then exercised in tests against saved fixtures or mocks. The Ashby and SmartRecruiters
-fixtures are built from each vendor's published API docs and still need a first live run to confirm. See `tests/fixtures/`
-for the saved API responses and the real application-form HTML used to build the field-detection
-logic.
+662 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
+Lever, Workday, and USAJobs APIs, the iCIMS sitemap and posting pages, the `claude` CLI) were
+verified by hand during development and are then exercised in tests against saved fixtures or
+mocks. The Ashby and SmartRecruiters fixtures are built from each vendor's published API docs and
+still need a first live run to confirm. See `tests/fixtures/` for the saved API responses.
 
 ## Generating the demo assets
 
@@ -253,6 +242,7 @@ The screenshots and GIF above are from seeded sample data, not a real job search
 ```bash
 python scripts/dev_seed.py        # seeds config/settings.yaml's DB with 5 sample jobs/applications
 python -m job_agent dashboard --port 8732 &
+playwright install chromium       # once; Playwright comes with the dev extra
 python scripts/capture_demo.py    # screenshots the dashboard, stitches docs/demo.gif
 ```
 
@@ -265,9 +255,8 @@ job_agent/
 ├── score.py    0-100 fit rating against the master resume
 ├── gaps.py     ranks certs/skills missing from out-of-reach rejections (no LLM calls)
 ├── tailor/     tailored content, the no-fabrication validator, PDF rendering
-├── apply/      Playwright prefill/submit, CAPTCHA detection, per-ATS form logic
 ├── dashboard/  FastAPI + Jinja2 approval queue, applications log, skill gaps, runs, source health
-├── runner/     the autonomous discover->score->tailor->prefill loop
+├── runner/     the autonomous discover->score->tailor loop
 └── notify/     optional ntfy.sh push notifications
 ```
 

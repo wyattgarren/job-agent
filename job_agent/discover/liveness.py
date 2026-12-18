@@ -172,9 +172,9 @@ def check_job_alive(job: Job, client: httpx.Client | None = None) -> bool | None
 
 
 def expire_if_dead(session: Session, settings: Settings, job: Job, client: httpx.Client | None = None) -> bool:
-    """Cheap liveness check right before spending real effort (tailoring,
-    prefilling, resuming a form, or submitting) on a job. Returns True
-    (and transitions the job to EXPIRED) only on a confirmed-gone result;
+    """Cheap liveness check right before spending real effort (tailoring)
+    on a job. Returns True (and transitions the job to EXPIRED) only on a
+    confirmed-gone result;
     a network error/timeout or an unresolvable source is left exactly
     as-is -- not proof of anything, per check_job_alive's contract."""
     alive = check_job_alive(job, client)

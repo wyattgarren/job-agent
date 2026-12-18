@@ -8,7 +8,7 @@ from fastapi.templating import Jinja2Templates
 from sqlmodel import Session
 
 from job_agent.dashboard.deps import session_dependency
-from job_agent.dashboard.view_helpers import applied_count, current_track, ready_to_prefill_count
+from job_agent.dashboard.view_helpers import applied_count, current_track, ready_to_apply_count
 from job_agent.gaps import CERT, SKILL, YEARS, build_gap_report
 from job_agent.resume import load_master_resume
 
@@ -42,6 +42,6 @@ def skill_gaps(
             "track": track,
             "window_choices": WINDOW_CHOICES,
             "applied_count": applied_count(session),
-            "ready_to_prefill_count": ready_to_prefill_count(session),
+            "ready_to_apply_count": ready_to_apply_count(session),
         },
     )

@@ -14,8 +14,8 @@ _TRACK_BY_KEY = {"it": JobTrack.IT, "sales": JobTrack.SALES}
 # The per-track counts strip at the top of the queue page.
 _STRIP_STATES = [
     ("To score", [JobState.DISCOVERED]),
-    ("To prefill", [JobState.TAILORED]),
-    ("To approve", [JobState.PENDING_APPROVAL]),
+    ("To review", [JobState.TAILORED, JobState.PENDING_APPROVAL]),
+    ("To apply", [JobState.APPROVED]),
     ("Needs you", [JobState.NEEDS_HUMAN]),
     ("Applied", [JobState.APPLIED]),
 ]
@@ -52,9 +52,10 @@ def applied_count(session: Session) -> int:
     ).one()
 
 
-def ready_to_prefill_count(session: Session) -> int:
+def ready_to_apply_count(session: Session) -> int:
+    """Approved jobs waiting for Wyatt to apply on the posting."""
     return session.exec(
-        select(func.count()).select_from(Job).where(Job.state == JobState.TAILORED)
+        select(func.count()).select_from(Job).where(Job.state == JobState.APPROVED)
     ).one()
 
 

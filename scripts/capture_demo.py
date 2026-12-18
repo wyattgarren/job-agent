@@ -1,6 +1,8 @@
 """Capture dashboard screenshots against the seeded demo DB and stitch
 them into docs/demo.gif. Run dev_seed.py and start `job_agent dashboard`
 first. Not part of the installed package -- a standalone dev utility.
+Needs the dev extra (`pip install -e ".[dev]"`) for Playwright, plus
+`playwright install chromium`.
 """
 
 from __future__ import annotations
@@ -16,7 +18,7 @@ SCREENSHOTS_DIR = DOCS_DIR / "screenshots"
 
 STEPS = [
     ("01_queue.png", "/queue"),
-    ("02_job_detail_pending.png", "/jobs/1"),
+    ("02_job_detail_review.png", "/jobs/1"),
     ("03_job_detail_needs_human.png", "/jobs/3"),
     ("04_job_detail_applied.png", "/jobs/4"),
 ]

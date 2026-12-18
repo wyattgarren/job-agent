@@ -231,7 +231,7 @@ def test_pipeline_skips_a_stale_board_and_reports_it(session, monkeypatch):
     [
         (JobState.DISCOVERED, True),
         (JobState.SCORED, True),
-        # Already has a tailored resume / prefilled form / your input:
+        # Already has a tailored resume / your input:
         # kept until the posting is actually delisted.
         (JobState.TAILORED, False),
         (JobState.PENDING_APPROVAL, False),

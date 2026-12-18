@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import threading
 from pathlib import Path
 
 import pytest
@@ -14,7 +13,6 @@ from job_agent.dashboard.app import create_app
 from job_agent.dashboard.deps import session_dependency, settings_dependency
 from job_agent.db import get_session, init_db
 from job_agent.models import Application, ATSType, FitTier, Job, JobState, StateTransition
-from job_agent.runner.lock import release_run_lock, try_acquire_run_lock
 
 MASTER = {
     "contact": {"name": "Wyatt Garren", "email": "w@example.com", "phone": "555", "location": "GA"},
@@ -64,10 +62,6 @@ def client(tmp_path, monkeypatch):
 
     monkeypatch.setattr(routes_queue, "load_master_resume", lambda: MASTER)
     monkeypatch.setattr(routes_actions, "load_master_resume", lambda: MASTER)
-    # approve_job calls submit_job inline -- never launch a real browser
-    # from the test suite. Submit's own behavior is covered separately
-    # in tests/test_apply_runner.py.
-    monkeypatch.setattr(routes_actions, "submit_job", lambda session, settings, job: job)
 
     app = create_app()
     app.dependency_overrides[session_dependency] = override_session
@@ -354,20 +348,17 @@ def test_job_detail_404_for_missing_job(client):
     assert response.status_code == 404
 
 
-def test_approve_transitions_job_to_approved_and_triggers_submit(client, monkeypatch):
+@pytest.mark.parametrize("state", [JobState.TAILORED, JobState.PENDING_APPROVAL])
+def test_approve_moves_job_to_approved_without_submitting(client, state):
+    # Approve no longer opens a browser or submits anything: it only marks
+    # the job as worth applying to, so it shows under Ready to apply.
     test_client, db_path = client
-    job_id = _seed_job(db_path)
-
-    calls = []
-    monkeypatch.setattr(
-        routes_actions, "submit_job", lambda session, settings, job: calls.append(job.id) or job
-    )
+    job_id = _seed_job(db_path, state=state)
 
     response = test_client.post(f"/jobs/{job_id}/approve", follow_redirects=False)
 
     assert response.status_code == 303
     assert response.headers["location"] == f"/jobs/{job_id}"
-    assert calls == [job_id]
     with get_session(db_path) as session:
         job = session.get(Job, job_id)
         assert job.state == JobState.APPROVED
@@ -485,7 +476,7 @@ def test_mark_applied_rejects_already_applied(client):
     [s for s in JobState if s not in (JobState.APPLIED,)],
 )
 def test_mark_applied_works_from_any_unapplied_state(client, state):
-    # Manual-apply sources (Ashby, Workday) and applying without prefill
+    # Wyatt applies to every job by hand, so jobs can be
     # leave jobs in all sorts of states; the button must work from each.
     test_client, db_path = client
     job_id = _seed_job(db_path, state=state, with_application=False)
@@ -664,200 +655,69 @@ def test_restore_rejects_non_expired_job(client):
         assert job.state == JobState.PENDING_APPROVAL
 
 
-def test_queue_shows_ready_to_prefill_section(client):
+@pytest.mark.parametrize("state", [JobState.APPLIED, JobState.REJECTED, JobState.NEEDS_HUMAN, JobState.APPROVED])
+def test_approve_rejects_jobs_not_waiting_for_review(client, state):
     test_client, db_path = client
-    _seed_job(db_path, state=JobState.TAILORED, score=70)
+    job_id = _seed_job(db_path, state=state)
+
+    response = test_client.post(f"/jobs/{job_id}/approve", follow_redirects=False)
+
+    assert response.status_code == 409
+    with get_session(db_path) as session:
+        assert session.get(Job, job_id).state == state
+
+
+def test_queue_lists_tailored_jobs_for_review(client):
+    test_client, db_path = client
+    job_id = _seed_job(db_path, state=JobState.TAILORED, score=70)
 
     response = test_client.get("/queue")
 
     assert response.status_code == 200
-    assert "Ready to prefill (1)" in response.text
     assert "IT Support Technician" in response.text
-    assert "GitLab" in response.text
-    assert "1 ready to prefill" in response.text  # nav badge
+    assert f'action="/jobs/{job_id}/approve"' in response.text
+    assert f'action="/jobs/{job_id}/reject"' in response.text
+    assert "prefill" not in response.text.lower()
 
 
-def test_queue_ready_to_prefill_empty_state(client):
+def test_queue_shows_ready_to_apply_section(client):
+    test_client, db_path = client
+    job_id = _seed_job(db_path, state=JobState.APPROVED, score=70)
+
+    response = test_client.get("/queue")
+
+    assert response.status_code == 200
+    assert "Ready to apply (1)" in response.text
+    assert 'href="https://boards.greenhouse.io/gitlab/jobs/1"' in response.text
+    assert f'href="/jobs/{job_id}/resume.pdf"' in response.text
+    assert f'action="/jobs/{job_id}/mark_applied"' in response.text
+    assert f'action="/jobs/{job_id}/approve"' not in response.text
+    assert "1 ready to apply" in response.text  # nav badge
+
+
+def test_queue_ready_to_apply_empty_state(client):
     test_client, _ = client
     response = test_client.get("/queue")
-    assert "Nothing waiting to be prefilled right now." in response.text
+    assert "Ready to apply (0)" in response.text
+    assert "Nothing approved and waiting to be applied to." in response.text
 
 
-def test_prefill_one_calls_prefill_job_and_redirects(client, monkeypatch, tmp_path):
+def test_job_detail_for_approved_job_links_to_posting(client):
     test_client, db_path = client
-    job_id = _seed_job(db_path, state=JobState.TAILORED)
-    monkeypatch.setattr(routes_actions, "RUN_LOCK_PATH", tmp_path / "run.lock")
+    job_id = _seed_job(db_path, state=JobState.APPROVED)
 
-    calls = []
-    monkeypatch.setattr(
-        routes_actions, "prefill_job",
-        lambda session, settings, job, headless=True: calls.append(job.id),
-    )
+    page = test_client.get(f"/jobs/{job_id}").text
 
-    response = test_client.post(f"/jobs/{job_id}/prefill", follow_redirects=False)
-
-    assert response.status_code == 303
-    assert response.headers["location"] == "/queue"
-    assert calls == [job_id]
+    assert "Open the posting to apply" in page
+    assert f'action="/jobs/{job_id}/mark_applied"' in page
+    assert f'action="/jobs/{job_id}/approve"' not in page
 
 
-def test_prefill_one_redirects_with_hint_when_chromium_missing(client, monkeypatch, tmp_path):
-    test_client, db_path = client
-    job_id = _seed_job(db_path, state=JobState.TAILORED)
-    monkeypatch.setattr(routes_actions, "RUN_LOCK_PATH", tmp_path / "run.lock")
-
-    def _missing(session, settings, job, headless=True):
-        raise RuntimeError("BrowserType.launch: Executable doesn't exist at /x/chrome-headless-shell")
-
-    monkeypatch.setattr(routes_actions, "prefill_job", _missing)
-
-    response = test_client.post(f"/jobs/{job_id}/prefill", follow_redirects=False)
-
-    assert response.status_code == 303
-    assert response.headers["location"] == "/queue?error=browser_missing"
-
-    page = test_client.get("/queue?error=browser_missing")
-    assert "playwright install chromium" in page.text
-
-
-def test_approve_returns_job_to_pending_with_hint_when_chromium_missing(client, monkeypatch):
-    test_client, db_path = client
-    job_id = _seed_job(db_path, state=JobState.PENDING_APPROVAL)
-
-    def _missing(session, settings, job):
-        raise RuntimeError("BrowserType.launch: Executable doesn't exist at /x/chromium")
-
-    monkeypatch.setattr(routes_actions, "submit_job", _missing)
-
-    response = test_client.post(f"/jobs/{job_id}/approve", follow_redirects=False)
-
-    assert response.status_code == 303
-    assert response.headers["location"] == f"/jobs/{job_id}?error=browser_missing"
-    page = test_client.get(f"/jobs/{job_id}?error=browser_missing")
-    assert "playwright install chromium" in page.text
-    assert f"/jobs/{job_id}/approve" in page.text  # back in PENDING_APPROVAL
-
-
-def test_prefill_one_rejects_non_tailored_job(client, monkeypatch):
-    test_client, db_path = client
-    job_id = _seed_job(db_path, state=JobState.PENDING_APPROVAL)
-
-    calls = []
-    monkeypatch.setattr(
-        routes_actions, "prefill_job",
-        lambda session, settings, job, headless=True: calls.append(job.id),
-    )
-
-    response = test_client.post(f"/jobs/{job_id}/prefill", follow_redirects=False)
-
-    assert response.status_code == 409
-    assert calls == []
-
-
-def test_prefill_one_redirects_with_error_when_run_lock_held(client, monkeypatch, tmp_path):
-    test_client, db_path = client
-    job_id = _seed_job(db_path, state=JobState.TAILORED)
-
-    lock_path = tmp_path / "run.lock"
-    monkeypatch.setattr(routes_actions, "RUN_LOCK_PATH", lock_path)
-    held_fd = try_acquire_run_lock(lock_path)
-
-    calls = []
-    monkeypatch.setattr(
-        routes_actions, "prefill_job",
-        lambda session, settings, job, headless=True: calls.append(job.id),
-    )
-
-    response = test_client.post(f"/jobs/{job_id}/prefill", follow_redirects=False)
-
-    assert response.status_code == 303
-    assert response.headers["location"] == "/queue?error=run_in_progress"
-    assert calls == []
-    release_run_lock(held_fd)
-
-
-def test_prefill_all_starts_background_thread_and_redirects_immediately(client, monkeypatch, tmp_path):
-    test_client, db_path = client
-    _seed_job(db_path, state=JobState.TAILORED)
-
-    lock_path = tmp_path / "run.lock"
-    monkeypatch.setattr(routes_actions, "RUN_LOCK_PATH", lock_path)
-
-    started = threading.Event()
-    finish = threading.Event()
-
-    def fake_prefill_job(session, settings, job, headless=True):
-        started.set()
-        finish.wait(timeout=5)
-
-    monkeypatch.setattr(routes_actions, "prefill_job", fake_prefill_job)
-    monkeypatch.setattr(routes_actions, "get_session", lambda db_path: get_session(db_path))
-
-    response = test_client.post("/queue/prefill_all", follow_redirects=False)
-
-    assert response.status_code == 303
-    assert response.headers["location"] == "/queue"
-    assert started.wait(timeout=5)
-    assert routes_actions.get_prefill_all_status()["running"] is True
-
-    finish.set()
-    # give the background thread a moment to finish and release the lock
-    import time as _time
-
-    for _ in range(50):
-        if not routes_actions.get_prefill_all_status()["running"]:
-            break
-        _time.sleep(0.1)
-    assert routes_actions.get_prefill_all_status()["running"] is False
-
-
-def test_prefill_all_does_not_start_a_second_one_while_running(client, monkeypatch, tmp_path):
-    test_client, db_path = client
-    lock_path = tmp_path / "run.lock"
-    monkeypatch.setattr(routes_actions, "RUN_LOCK_PATH", lock_path)
-    monkeypatch.setattr(
-        routes_actions, "_prefill_all_status", {"running": True, "total": 5, "done": 2}
-    )
-
-    calls = []
-    monkeypatch.setattr(
-        routes_actions, "try_acquire_run_lock", lambda path: calls.append(1) or None
-    )
-
-    response = test_client.post("/queue/prefill_all", follow_redirects=False)
-
-    assert response.status_code == 303
-    assert response.headers["location"] == "/queue"
-    assert calls == []  # never even tried to acquire the lock -- already running
-
-
-def test_prefill_all_redirects_with_error_when_run_lock_held(client, monkeypatch, tmp_path):
-    test_client, db_path = client
-    lock_path = tmp_path / "run.lock"
-    monkeypatch.setattr(routes_actions, "RUN_LOCK_PATH", lock_path)
-    held_fd = try_acquire_run_lock(lock_path)
-
-    response = test_client.post("/queue/prefill_all", follow_redirects=False)
-
-    assert response.status_code == 303
-    assert response.headers["location"] == "/queue?error=run_in_progress"
-    release_run_lock(held_fd)
-
-
-def test_resume_form_short_circuits_when_posting_confirmed_dead(client, monkeypatch):
-    test_client, db_path = client
-    job_id = _seed_job(db_path, state=JobState.NEEDS_HUMAN)
-
-    monkeypatch.setattr(routes_actions, "expire_if_dead", lambda session, settings, job: True)
-    monkeypatch.setattr(
-        routes_actions, "open_and_hold",
-        lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not hold a session for a dead posting")),
-    )
-
-    response = test_client.post(f"/jobs/{job_id}/resume_form", follow_redirects=False)
-
-    assert response.status_code == 303
-    assert response.headers["location"] == f"/jobs/{job_id}"
+def test_nav_has_no_standard_answers_link(client):
+    test_client, _ = client
+    page = test_client.get("/queue").text
+    assert "Standard Answers" not in page
+    assert "/settings/standard-answers" not in page
 
 
 def test_queue_never_shows_expired_jobs(client):
@@ -967,82 +827,6 @@ def test_job_page_has_no_cut_note_when_nothing_was_cut(client):
     response = test_client.get(f"/jobs/{job_id}")
 
     assert "Cut to fit one page" not in response.text
-
-
-def test_standard_answers_settings_page_round_trip(client):
-    test_client, db_path = client
-
-    get_response = test_client.get("/settings/standard-answers")
-    assert get_response.status_code == 200
-    assert 'name="work_authorization"' in get_response.text
-
-    post_response = test_client.post(
-        "/settings/standard-answers",
-        data={"work_authorization": "Yes", "home_state": "GA"},
-        follow_redirects=False,
-    )
-    assert post_response.status_code == 303
-
-    with get_session(db_path) as session:
-        from job_agent.models import StandardAnswer
-
-        saved = {row.category: row.value for row in session.exec(select(StandardAnswer)).all()}
-        assert saved["work_authorization"] == "Yes"
-        assert saved["home_state"] == "GA"
-
-    get_response_after = test_client.get("/settings/standard-answers")
-    assert 'value="Yes"' in get_response_after.text
-
-    # Blanking a field out removes the saved row rather than persisting
-    # an empty string.
-    test_client.post("/settings/standard-answers", data={}, follow_redirects=False)
-    with get_session(db_path) as session:
-        from job_agent.models import StandardAnswer
-
-        remaining = session.exec(select(StandardAnswer)).all()
-        assert remaining == []
-
-
-def _make_workday(db_path: Path, job_id: int) -> None:
-    with get_session(db_path) as session:
-        job = session.get(Job, job_id)
-        job.ats_type = ATSType.WORKDAY
-        job.url = "https://georgia.wd5.myworkdayjobs.com/TGC/job/1"
-        session.add(job)
-        session.commit()
-
-
-def test_resume_form_hidden_for_ats_without_form_filler(client):
-    test_client, db_path = client
-    job_id = _seed_job(db_path, state=JobState.NEEDS_HUMAN)
-    _make_workday(db_path, job_id)
-
-    response = test_client.get(f"/jobs/{job_id}")
-
-    assert response.status_code == 200
-    assert f"/jobs/{job_id}/resume_form" not in response.text
-    assert "Mark applied" in response.text
-
-
-def test_resume_form_shown_for_greenhouse(client):
-    test_client, db_path = client
-    job_id = _seed_job(db_path, state=JobState.NEEDS_HUMAN)
-
-    response = test_client.get(f"/jobs/{job_id}")
-
-    assert f"/jobs/{job_id}/resume_form" in response.text
-
-
-def test_resume_form_without_filler_falls_back_to_posting(client, monkeypatch):
-    test_client, db_path = client
-    job_id = _seed_job(db_path, state=JobState.NEEDS_HUMAN)
-    _make_workday(db_path, job_id)
-    monkeypatch.setattr(routes_actions, "expire_if_dead", lambda session, settings, job: False)
-
-    response = test_client.post(f"/jobs/{job_id}/resume_form", follow_redirects=False)
-
-    assert response.status_code == 303
-    assert response.headers["location"] == "https://georgia.wd5.myworkdayjobs.com/TGC/job/1"
 
 
 def test_retry_tailoring_shown_only_when_no_resume(client):

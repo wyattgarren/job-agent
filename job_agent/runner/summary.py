@@ -17,6 +17,9 @@ def compute_counts(session: Session) -> dict:
     return {
         "total": len(session.exec(select(Job)).all()),
         "pending_approval": count(JobState.PENDING_APPROVAL),
+        # The dashboard's review queue: tailored jobs, plus any left in the
+        # old post-prefill PENDING_APPROVAL state.
+        "to_review": count(JobState.TAILORED) + count(JobState.PENDING_APPROVAL),
         "needs_human": count(JobState.NEEDS_HUMAN),
         "failed": count(JobState.FAILED),
         "applied": count(JobState.APPLIED),
@@ -33,7 +36,7 @@ def compute_counts(session: Session) -> dict:
 def build_summary(session: Session) -> tuple[str, dict]:
     counts = compute_counts(session)
     text = (
-        f"{counts['pending_approval']} ready for approval, "
+        f"{counts['to_review']} to review, "
         f"{counts['needs_human']} need you, "
         f"{counts['failed']} failed, "
         f"{counts['expired']} expired."
@@ -48,9 +51,8 @@ def build_summary(session: Session) -> tuple[str, dict]:
 
 
 def build_scheduled_run_summary(session: Session) -> str:
-    # "new jobs ready" is the same `tailored` count the dashboard's
-    # "Ready to prefill" section shows -- a scheduled run never prefills,
-    # so this is deliberately the current TAILORED backlog, not a
+    # "new jobs ready" is the current TAILORED backlog (the dashboard's
+    # review queue), deliberately a snapshot, not a
     # this-run-only delta, matching how "need you"/"expired" are also
     # snapshot totals rather than deltas.
     counts = compute_counts(session)

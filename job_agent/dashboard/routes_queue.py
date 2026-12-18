@@ -8,7 +8,6 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlmodel import Session, select
 
-from job_agent.apply.runner import FORM_FILLERS
 from job_agent.dashboard.deps import session_dependency
 from job_agent.dashboard.view_helpers import (
     TRACK_CHOICES,
@@ -17,7 +16,7 @@ from job_agent.dashboard.view_helpers import (
     build_resume_diff,
     current_track,
     for_track,
-    ready_to_prefill_count,
+    ready_to_apply_count,
     track_counts,
 )
 from job_agent.models import Application, Job, JobState, StateTransition
@@ -26,20 +25,23 @@ from job_agent.resume import load_master_resume
 router = APIRouter()
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
-# Jobs show up for review once prefill has run and is awaiting approval.
-QUEUE_STATE = JobState.PENDING_APPROVAL
+# Jobs show up for review once they're tailored. PENDING_APPROVAL is the
+# old post-prefill state; jobs left there still show here.
+QUEUE_STATES = (JobState.TAILORED, JobState.PENDING_APPROVAL)
+
+
+def _jobs_in(session: Session, states, track=None) -> list[Job]:
+    return session.exec(
+        for_track(select(Job).where(Job.state.in_(states)), track).order_by(Job.score.desc())
+    ).all()
 
 
 def _queue_jobs(session: Session, track=None) -> list[Job]:
-    return session.exec(
-        for_track(select(Job).where(Job.state == QUEUE_STATE), track).order_by(Job.score.desc())
-    ).all()
+    return _jobs_in(session, QUEUE_STATES, track)
 
 
-def _tailored_jobs(session: Session, track=None) -> list[Job]:
-    return session.exec(
-        for_track(select(Job).where(Job.state == JobState.TAILORED), track).order_by(Job.score.desc())
-    ).all()
+def _approved_jobs(session: Session, track=None) -> list[Job]:
+    return _jobs_in(session, (JobState.APPROVED,), track)
 
 
 @router.get("/track/{key}")
@@ -57,17 +59,11 @@ def set_track(key: str, next: str = "/queue"):
 
 
 def _queue_live_context(session: Session, request: Request) -> dict:
-    # Shared by the full page and the 10s-polled partial. Imported here
-    # rather than at module level purely to keep routes_actions's own
-    # prefill-all state as its own module's concern, not pulled into
-    # routes_queue's top-level namespace.
-    from job_agent.dashboard.routes_actions import get_prefill_all_status
-
+    # Shared by the full page and the 10s-polled partial.
     track = current_track(request)
     return {
         "jobs": _queue_jobs(session, track),
-        "tailored_jobs": _tailored_jobs(session, track),
-        "prefill_all_status": get_prefill_all_status(),
+        "approved_jobs": _approved_jobs(session, track),
     }
 
 
@@ -87,7 +83,7 @@ def queue(request: Request, session: Session = Depends(session_dependency)):
             "needs_human_count": _needs_human_count(session),
             "needs_human_entries": _needs_human_entries(session, current_track(request)),
             "applied_count": applied_count(session),
-            "ready_to_prefill_count": ready_to_prefill_count(session),
+            "ready_to_apply_count": ready_to_apply_count(session),
         },
     )
 
@@ -152,12 +148,6 @@ def job_detail(request: Request, job_id: int, session: Session = Depends(session
     validator_report = (
         json.loads(application.validator_report) if application and application.validator_report else None
     )
-    screening_questions = (
-        json.loads(application.screening_answers_json)
-        if application and application.screening_answers_json
-        else None
-    )
-    screenshot_names = _screenshot_names(application)
     last_transition = _last_transition(session, job_id)
 
     return templates.TemplateResponse(
@@ -169,39 +159,15 @@ def job_detail(request: Request, job_id: int, session: Session = Depends(session
             "diff": diff,
             "tailored_content": tailored_content,
             "validator_report": validator_report,
-            "screening_questions": screening_questions,
-            "screenshot_names": screenshot_names,
             "needs_human_count": _needs_human_count(session),
-            "has_form_filler": job.ats_type in FORM_FILLERS,
             "can_retailor": job.state == JobState.NEEDS_HUMAN
             and not (application and application.resume_pdf_path),
             "last_transition_reason": last_transition.reason if last_transition else None,
             "last_transition_at": last_transition.timestamp if last_transition else None,
             "applied_count": applied_count(session),
-            "ready_to_prefill_count": ready_to_prefill_count(session),
+            "ready_to_apply_count": ready_to_apply_count(session),
         },
     )
-
-
-def _screenshot_names(application: Application | None) -> list[str]:
-    if not application or not application.screenshots_dir:
-        return []
-    directory = Path(application.screenshots_dir)
-    if not directory.is_dir():
-        return []
-    return sorted(p.name for p in directory.glob("*.png"))
-
-
-@router.get("/jobs/{job_id}/screenshots/{filename}")
-def download_screenshot(job_id: int, filename: str, session: Session = Depends(session_dependency)):
-    application = _latest_application(session, job_id)
-    if not application or not application.screenshots_dir:
-        raise HTTPException(status_code=404, detail="No screenshots for this job")
-    directory = Path(application.screenshots_dir).resolve()
-    path = (directory / filename).resolve()
-    if path.parent != directory or not path.is_file():
-        raise HTTPException(status_code=404, detail="Screenshot not found")
-    return FileResponse(path, media_type="image/png")
 
 
 @router.get("/jobs/{job_id}/resume.pdf")

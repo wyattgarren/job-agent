@@ -10,11 +10,9 @@
 # Workday sources (ats: workday) are the exception to "board_token is a
 # slug": Workday's API needs tenant + datacenter number + site, which
 # can't be reconstructed from a short slug, so board_token holds the full
-# public career-site base URL instead. They're also apply_mode: manual --
-# Workday requires a candidate account to apply, so these go through
-# discover -> score -> tailor only, then straight to NEEDS_HUMAN with
-# manual_apply_reason explaining why, never through prefill/submit
-# automation.
+# public career-site base URL instead. They're also apply_mode: manual
+# with a manual_apply_reason, which is shown in the tailored job's history
+# (every job is applied to by hand; job-agent never fills or submits forms).
 keywords: &it_keywords
   - "IT support"
   - "help desk"
@@ -339,13 +337,11 @@ sources:
   # Ashby boards (ats: ashby) use Ashby's public Job Postings API --
   # board_token is the name in https://jobs.ashbyhq.com/<board_token>.
   # Each was seen posting an entry-level IT support role (Georgia or
-  # US-remote) in Dec 2026 public listings. Manual apply until an Ashby
-  # form filler exists.
+  # US-remote) in Dec 2026 public listings.
   - name: "Openly"
     ats: ashby
     board_token: "openly"
     apply_mode: manual
-    manual_apply_reason: "no Ashby form prefill yet"
     keywords: *it_keywords
     sales_keywords: *sales_keywords
 
@@ -353,7 +349,6 @@ sources:
     ats: ashby
     board_token: "onebrief"
     apply_mode: manual
-    manual_apply_reason: "no Ashby form prefill yet"
     keywords: *it_keywords
     sales_keywords: *sales_keywords
 
@@ -361,21 +356,18 @@ sources:
     ats: ashby
     board_token: "expressable"
     apply_mode: manual
-    manual_apply_reason: "no Ashby form prefill yet"
     keywords: *it_keywords
 
   - name: "Pivotal Health"
     ats: ashby
     board_token: "pivotal-health"
     apply_mode: manual
-    manual_apply_reason: "no Ashby form prefill yet"
     keywords: *it_keywords
 
   - name: "EliseAI"
     ats: ashby
     board_token: "EliseAI"
     apply_mode: manual
-    manual_apply_reason: "no Ashby form prefill yet"
     keywords: *it_keywords
     sales_keywords: *sales_keywords
 
@@ -383,7 +375,6 @@ sources:
     ats: ashby
     board_token: "apex-technology-inc"
     apply_mode: manual
-    manual_apply_reason: "no Ashby form prefill yet"
     keywords: *it_keywords
     sales_keywords: *sales_keywords
 

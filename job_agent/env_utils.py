@@ -22,9 +22,9 @@ def _is_session_identity_key(key: str) -> bool:
 
 
 def launch_env() -> dict[str, str]:
-    """Environment to pass explicitly to a subprocess (Playwright's
-    `chromium.launch(env=...)`, or `subprocess.run(..., env=...)` for the
-    `claude` CLI) instead of letting it silently inherit `os.environ`.
+    """Environment to pass explicitly to a subprocess
+    (`subprocess.run(..., env=...)` for the `claude` CLI) instead of
+    letting it silently inherit `os.environ`.
 
     `job_agent/tailor/render_pdf.py` sets DYLD_LIBRARY_PATH at import time
     so WeasyPrint can find Homebrew's glib/pango/cairo .dylibs -- that env
