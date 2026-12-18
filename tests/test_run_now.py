@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -146,3 +148,22 @@ def test_status_card_has_run_now_button(client):
 def test_unknown_notice_key_is_ignored(client):
     page = client.get("/runs?run=<script>").text
     assert 'class="run-notice"' not in page
+
+
+def test_run_in_progress_never_takes_the_lock(isolated, monkeypatch):
+    lock_path, _ = isolated
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("run_in_progress must not acquire the run lock")
+
+    monkeypatch.setattr(lock_module, "try_acquire_run_lock", forbidden)
+    monkeypatch.setattr(lock_module.fcntl, "flock", forbidden)
+    assert not run_now.run_in_progress()
+    lock_path.write_text(str(os.getpid()))
+    assert run_now.run_in_progress()
+
+
+def test_pid_left_by_a_dead_process_is_not_a_run(isolated):
+    lock_path, _ = isolated
+    lock_path.write_text("999999999")
+    assert not run_now.run_in_progress()

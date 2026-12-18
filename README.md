@@ -216,7 +216,7 @@ is a new result. The **Runs** page lists the full history.
 
 To run right away without waiting for the next slot, press **Run now** on the Runs page (or on the
 status card). It starts the same scheduled run through launchd, exactly like `schedule run-now`, or
-starts `scheduled-run` directly if the agent isn't installed. It takes the same lock, so it never
+starts `scheduled-run` directly if the agent isn't installed. It uses the same lock, so it never
 overlaps another run: while one is going the button is disabled and the Runs page refreshes itself
 every 15 seconds until it finishes.
 
@@ -235,7 +235,7 @@ matches. Rows older than 60 days are pruned. No LLM calls.
 pytest
 ```
 
-677 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
+680 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
 Lever, Workday, and USAJobs APIs, the iCIMS sitemap and posting pages, the `claude` CLI) were
 verified by hand during development and are then exercised in tests against saved fixtures or
 mocks. The Ashby and SmartRecruiters fixtures are built from each vendor's published API docs and

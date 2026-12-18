@@ -38,3 +38,20 @@ def test_try_acquire_and_release_round_trip(tmp_path):
     fd2 = try_acquire_run_lock(path)
     assert fd2 is not None
     release_run_lock(fd2)
+
+
+def test_holder_pid_written_on_acquire_and_cleared_on_release(tmp_path):
+    import os
+
+    from job_agent.runner.lock import read_lock_holder, run_lock
+
+    path = tmp_path / "run.lock"
+    assert read_lock_holder(path) is None
+    with run_lock(path) as acquired:
+        assert acquired
+        assert read_lock_holder(path) == os.getpid()
+        # A second, refused attempt must not wipe the holder's PID.
+        with run_lock(path) as second:
+            assert not second
+        assert read_lock_holder(path) == os.getpid()
+    assert read_lock_holder(path) is None

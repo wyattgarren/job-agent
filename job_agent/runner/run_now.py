@@ -17,7 +17,7 @@ from pathlib import Path
 
 from job_agent.config import PROJECT_ROOT
 from job_agent.runner import lock as run_lock_module
-from job_agent.runner.lock import release_run_lock, try_acquire_run_lock
+from job_agent.runner.lock import read_lock_holder
 from job_agent.scheduling.launchd import SCHEDULED_LABEL, InstallError, kickstart, python_bin
 
 logger = logging.getLogger(__name__)
@@ -44,14 +44,11 @@ class StartResult:
 def run_in_progress(lock_path: Path | None = None) -> bool:
     """True while any run (scheduled, Run now, or `run --hours`) holds the lock.
 
-    Probes by taking the lock and dropping it at once, so it's held for
-    microseconds; a scheduled run starting in that instant would skip.
+    Read-only (checks the PID the holder wrote), because the status card
+    asks on every page load: actually taking the lock to look could make
+    a scheduled run that starts at that moment skip.
     """
-    fd = try_acquire_run_lock(lock_path or run_lock_module.RUN_LOCK_PATH)
-    if fd is None:
-        return True
-    release_run_lock(fd)
-    return False
+    return read_lock_holder(lock_path or run_lock_module.RUN_LOCK_PATH) is not None
 
 
 def _recently_started(now: float) -> bool:
