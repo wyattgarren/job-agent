@@ -95,6 +95,13 @@ filters:
     - "Emergency Medical Technician"
     - "Peer Specialist"
     - "Mental Health"
+    # Hospital support roles ending in "Support Tech(nician)" would
+    # otherwise match the IT keyword "Support Technician". Hospital IT
+    # titles that name a clinical area ("Clinical Systems Analyst") are
+    # re-admitted by title_exclude_override below.
+    - "Patient"
+    - "Clinical"
+    - "Pharmacy"
     - "Sr"
   # A title containing one of these unambiguous IT-role phrases skips the
   # clinical/role entries above (never the seniority ones -- Senior, Sr.,

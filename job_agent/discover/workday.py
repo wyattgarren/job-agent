@@ -22,7 +22,12 @@ logger = logging.getLogger(__name__)
 # since only postings that already pass the title + location pre-filter
 # ever get a detail call.
 LIST_PAGE_SIZE = 20
-MAX_POSTINGS = 1500
+# Safety cap on how many postings one board's list is paged through.
+# Raised from 1500 in Dec 2026: Team Georgia Careers had ~1,670 postings,
+# so the old cap cut off its oldest ~170. A source can override it with
+# `max_postings` in sources.yaml. At 20 per page and 0.3s apart, 3000 is
+# 150 list calls (under a minute) -- still polite.
+DEFAULT_MAX_POSTINGS = 3000
 _PAGE_PAUSE_SECONDS = 0.3
 _DETAIL_PAUSE_SECONDS = 0.3
 
@@ -160,7 +165,7 @@ class WorkdayFetcher(SourceFetcher):
         # breaking the shared SourceFetcher interface, so this is read
         # from global settings by default instead of being passed in.
         self._location_filter = location_filter or get_settings().filters.location
-        # Set by _list_postings -- True if the board has >= MAX_POSTINGS
+        # Set by _list_postings -- True if the board has >= max_postings
         # postings and paging stopped early. A truncated fetch must never
         # be treated as "the complete current listing" (e.g. for
         # discovery-time expiration), since postings beyond the cap are
@@ -184,11 +189,12 @@ class WorkdayFetcher(SourceFetcher):
         rejects = source_cfg.get("location_rejects", [])
         host, site, cxs_base = _parse_workday_base_url(base_url)
         applied_facets = source_cfg.get("applied_facets") or {}
+        max_postings = source_cfg.get("max_postings", DEFAULT_MAX_POSTINGS)
 
         # bool | None: None means "multi-location placeholder, can't
         # decide until the detail call resolves a real location text".
         candidates: list[tuple[dict, bool | None]] = []
-        for posting in _usable_postings(self._list_postings(cxs_base, applied_facets), cxs_base):
+        for posting in _usable_postings(self._list_postings(cxs_base, applied_facets, max_postings), cxs_base):
             if not _title_matches_keywords(posting["title"], keywords):
                 continue
             locations_text = posting.get("locationsText", "")
@@ -248,9 +254,10 @@ class WorkdayFetcher(SourceFetcher):
         aliases = source_cfg.get("location_aliases", {})
         host, _site, cxs_base = _parse_workday_base_url(base_url)
         applied_facets = source_cfg.get("applied_facets") or {}
+        max_postings = source_cfg.get("max_postings", DEFAULT_MAX_POSTINGS)
 
         candidates: list[dict] = []
-        for posting in _usable_postings(self._list_postings(cxs_base, applied_facets), cxs_base):
+        for posting in _usable_postings(self._list_postings(cxs_base, applied_facets, max_postings), cxs_base):
             if not _title_matches_keywords(posting["title"], keywords):
                 continue
             locations_text = posting.get("locationsText", "")
@@ -271,18 +278,20 @@ class WorkdayFetcher(SourceFetcher):
             )
         return candidates
 
-    def _list_postings(self, cxs_base: str, applied_facets: dict | None = None) -> list[dict]:
+    def _list_postings(
+        self, cxs_base: str, applied_facets: dict | None = None, max_postings: int = DEFAULT_MAX_POSTINGS
+    ) -> list[dict]:
         """applied_facets narrows the list server-side, same as ticking a
         filter on the career site (e.g. {"locationRegionStateProvince":
         ["<Georgia id>"]}). Needed for multi-state boards whose full
-        listing is far past MAX_POSTINGS -- without it, newest-first
+        listing is far past max_postings -- without it, newest-first
         paging would stop long before reaching the Georgia postings.
         Facet ids come from the "facets" block of an unfiltered
         /jobs response and are tenant-specific."""
         postings: list[dict] = []
         offset = 0
         total: int | None = None
-        while offset < MAX_POSTINGS:
+        while offset < max_postings:
             payload = {"appliedFacets": applied_facets or {}, "limit": LIST_PAGE_SIZE, "offset": offset, "searchText": ""}
             response = self._client.post(f"{cxs_base}/jobs", json=payload)
             response.raise_for_status()
@@ -306,10 +315,10 @@ class WorkdayFetcher(SourceFetcher):
         else:
             self.truncated = True
             logger.warning(
-                "Workday board %s has more than MAX_POSTINGS=%d postings; stopped paging early "
+                "Workday board %s has more than max_postings=%d postings; stopped paging early "
                 "(default order is newest-first, so the newest postings are still kept)",
                 cxs_base,
-                MAX_POSTINGS,
+                max_postings,
             )
         return postings
 

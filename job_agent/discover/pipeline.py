@@ -422,7 +422,7 @@ def run_discovery(session: Session, settings: Settings) -> list[Job]:
             len(getattr(fetcher, "listed_ids", ()) or ()),
         )
 
-        # A truncated fetch (Workday's 1500-posting cap) isn't the
+        # A truncated fetch (Workday's max_postings cap) isn't the
         # complete current listing -- postings beyond the cap are still
         # live, just unseen this run. Never treat that as "gone" for any
         # DB row. A failed/excepted fetch above never reaches this point

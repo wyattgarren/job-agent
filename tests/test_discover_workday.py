@@ -9,7 +9,7 @@ import pytest
 
 import job_agent.discover.workday as workday_module
 from job_agent.config import LocationFilterSettings
-from job_agent.discover.workday import WorkdayFetcher
+from job_agent.discover.workday import DEFAULT_MAX_POSTINGS, WorkdayFetcher
 from job_agent.models import ATSType
 
 
@@ -404,35 +404,55 @@ def test_pagination_stops_cleanly_when_a_page_returns_zero_postings_early():
     assert len(raw_jobs) == 20
 
 
-def test_safety_cap_hit_logs_warning_and_stops_paging(caplog):
-    # total is far beyond MAX_POSTINGS (1500) -- the fetcher must stop
-    # paging at the cap (1500 / LIST_PAGE_SIZE=20 -> 75 pages) rather
-    # than fetching forever, and log a warning.
+def _full_pages(n_pages: int, total: int) -> tuple[list[dict], dict]:
     pages = [
         {
-            "total": 100000,
+            "total": total,
             "jobPostings": [
                 _listing(f"IT Support Technician {i}", f"/job/x/IT-{page}-{i}_JR-{i}", "Marietta, GA")
                 for i in range(20)
             ],
         }
-        for page in range(75)
+        for page in range(n_pages)
     ]
     detail = _detail_fixture("workday_detail_it_support.json")
-    detail_by_path = {}
-    for page in range(75):
-        for i in range(20):
-            detail_by_path[f"/job/x/IT-{page}-{i}_JR-{i}"] = detail
+    detail_by_path = {f"/job/x/IT-{page}-{i}_JR-{i}": detail for page in range(n_pages) for i in range(20)}
+    return pages, detail_by_path
+
+
+def test_safety_cap_hit_logs_warning_and_stops_paging(caplog):
+    # total is far beyond the source's max_postings -- the fetcher must
+    # stop paging at the cap (100 / LIST_PAGE_SIZE=20 -> 5 pages) rather
+    # than fetching forever, and log a warning.
+    pages, detail_by_path = _full_pages(5, total=100000)
     transport = RecordingTransport(pages, detail_by_path)
     fetcher = WorkdayFetcher(client=_client(transport), location_filter=DEFAULT_LOCATION_FILTER)
 
     with caplog.at_level(logging.WARNING):
-        raw_jobs = fetcher.fetch_jobs({"board_token": BASE_URL, "name": "Wellstar", "keywords": KEYWORDS})
+        raw_jobs = fetcher.fetch_jobs(
+            {"board_token": BASE_URL, "name": "Wellstar", "keywords": KEYWORDS, "max_postings": 100}
+        )
 
-    assert len(transport.list_calls) == 75  # MAX_POSTINGS=1500 / LIST_PAGE_SIZE=20
-    assert len(raw_jobs) == 1500
-    assert any("MAX_POSTINGS" in r.message for r in caplog.records)
+    assert len(transport.list_calls) == 5
+    assert len(raw_jobs) == 100
+    assert any("max_postings" in r.message for r in caplog.records)
     assert fetcher.truncated is True
+
+
+def test_default_cap_reads_a_board_past_the_old_1500_limit():
+    # Team Georgia Careers had ~1,670 postings in Dec 2026. The old
+    # 1500 cap cut off its oldest ones; the default must now read a
+    # board that size in full and not mark it truncated.
+    assert DEFAULT_MAX_POSTINGS >= 2000
+    pages, detail_by_path = _full_pages(84, total=1680)  # 84 * 20 = 1680
+    transport = RecordingTransport(pages, detail_by_path)
+    fetcher = WorkdayFetcher(client=_client(transport), location_filter=DEFAULT_LOCATION_FILTER)
+
+    postings = fetcher._list_postings("https://wellstar.wd1.myworkdayjobs.com/wday/cxs/wellstar/wellstarcareers")
+
+    assert len(postings) == 1680
+    assert len(transport.list_calls) == 84
+    assert fetcher.truncated is False
 
 
 def test_truncated_is_false_on_a_normal_fetch():

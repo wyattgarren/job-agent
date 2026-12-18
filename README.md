@@ -229,7 +229,7 @@ matches. Rows older than 60 days are pruned. No LLM calls.
 pytest
 ```
 
-662 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
+666 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
 Lever, Workday, and USAJobs APIs, the iCIMS sitemap and posting pages, the `claude` CLI) were
 verified by hand during development and are then exercised in tests against saved fixtures or
 mocks. The Ashby and SmartRecruiters fixtures are built from each vendor's published API docs and

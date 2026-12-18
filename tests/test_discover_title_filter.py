@@ -137,9 +137,12 @@ def test_bare_sr_does_not_false_positive_mid_word():
 
 
 def test_pharmacy_informatics_analyst_not_excluded_by_bare_pharmacy():
-    # We deliberately did not add plain "Pharmacy" to DEFAULT_TITLE_EXCLUDE
-    # -- it would hide real IT roles like this one.
-    assert matches_title_exclude(_job("Pharmacy Informatics Analyst"), DEFAULT_TITLE_EXCLUDE)
+    # Plain "Pharmacy" is in DEFAULT_TITLE_EXCLUDE (Dec 2026, to drop
+    # "Pharmacy Support Tech"), but the override list ("Informatics")
+    # still keeps real hospital IT roles like this one.
+    assert matches_title_exclude(
+        _job("Pharmacy Informatics Analyst"), DEFAULT_TITLE_EXCLUDE, DEFAULT_TITLE_EXCLUDE_OVERRIDE
+    )
 
 
 def test_nursing_support_technician_excluded():
@@ -204,6 +207,63 @@ def test_new_automation_and_hospital_it_titles_pass():
         "IT Analyst I - Revenue Cycle",
     ]:
         assert _passes(title), title
+
+
+def test_state_of_georgia_it_titles_pass():
+    # Real Team Georgia Careers titles (Dec 2026) the older keywords missed.
+    for title in [
+        "Systems Support Tech 1",
+        "Information Technology Specialist",
+        "Junior Systems Analyst",
+        "IT Support Tech II",
+    ]:
+        assert _passes(title), title
+
+
+def test_state_of_georgia_keywords_still_drop_senior_and_clinical_titles():
+    for title in [
+        "Senior Information Technology Specialist",
+        "Systems Support Tech Supervisor",
+        "Sterile Processing Support Tech",
+    ]:
+        assert not _passes(title), title
+
+
+def test_filter_jobs_drops_hospital_support_techs_but_keeps_systems_support_tech():
+    titles = [
+        "Clinical Support Tech",
+        "Clinical Support Technician",
+        "Patient Support Tech II",
+        "Patient Support Technician II",
+        "Pharmacy Support Tech",
+        "Pharmacy Support Technician",
+        "Systems Support Tech 1",
+        "Clinical Application Analyst",
+        "Application Analyst - Patient Access",
+    ]
+    kept = filter_jobs(
+        [_job(t) for t in titles],
+        keywords=_configured_it_keywords(),
+        location_filter=LocationFilterSettings(georgia_cities={"metro_atlanta": ["Atlanta"]}),
+        ambiguous_titles=[],
+        title_exclude=_configured_title_exclude(),
+        title_exclude_override=DEFAULT_TITLE_EXCLUDE_OVERRIDE,
+    )
+    assert [j.title for j in kept] == [
+        "Systems Support Tech 1",
+        "Clinical Application Analyst",
+        "Application Analyst - Patient Access",
+    ]
+
+
+def _configured_title_exclude() -> list[str]:
+    # The live list from settings.yaml, so this test fails if the config
+    # and the code defaults drift apart.
+    import yaml
+    from pathlib import Path
+
+    settings = yaml.safe_load((Path(__file__).parent.parent / "config" / "settings.yaml").read_text())
+    return settings["filters"]["title_exclude"]
 
 
 def test_new_keywords_still_drop_senior_titles():
