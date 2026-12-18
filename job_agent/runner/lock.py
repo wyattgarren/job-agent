@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import fcntl
 import os
+import subprocess
 from contextlib import contextmanager
 from pathlib import Path
 from typing import IO, Generator
@@ -52,8 +53,10 @@ def read_lock_holder(path: Path = RUN_LOCK_PATH) -> int | None:
 
     Read-only: never takes the lock, so looking can't make a run that
     starts at the same moment skip. The holder writes its PID on acquire
-    and clears it on release; a PID left behind by a killed process is
-    ignored because that process no longer exists.
+    and clears it on release. A PID left behind by a killed process is
+    ignored when that process no longer exists, or when the OS has since
+    given the same PID to some other program (macOS reuses PIDs), so a
+    force-killed run can't leave Run now stuck on "busy".
     """
     try:
         text = path.read_text().strip()
@@ -68,7 +71,30 @@ def read_lock_holder(path: Path = RUN_LOCK_PATH) -> int | None:
         return None
     except PermissionError:
         pass  # exists, owned by someone else
+    if not _is_job_agent_process(pid):
+        return None
     return pid
+
+
+def _is_job_agent_process(pid: int) -> bool:
+    """True if `pid` is a job_agent process (every lock holder runs as
+    `python -m job_agent ...`). When the command line can't be read at
+    all, say True: a stuck "busy" is safer than two runs at once."""
+    if pid == os.getpid():
+        return True
+    try:
+        result = subprocess.run(
+            ["ps", "-p", str(pid), "-o", "command="],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return True
+    command = result.stdout.strip()
+    if result.returncode != 0 or not command:
+        return False  # exited between the kill check and ps
+    return "job_agent" in command
 
 
 @contextmanager
