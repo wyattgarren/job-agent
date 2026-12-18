@@ -38,7 +38,6 @@ def client(tmp_path, monkeypatch):
 
     monkeypatch.setattr(routes_queue, "load_master_resume", lambda: MASTER)
     monkeypatch.setattr(routes_actions, "load_master_resume", lambda: MASTER)
-    monkeypatch.setattr(routes_actions, "submit_job", lambda session, settings, job: job)
 
     app = create_app()
     app.dependency_overrides[session_dependency] = override_session

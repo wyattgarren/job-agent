@@ -258,16 +258,6 @@ class ExpirySettings(BaseModel):
     safety_brake_min_count: int = 3
 
 
-class HeldSessionSettings(BaseModel):
-    # How many NEEDS_HUMAN browser sessions (held open for you to finish
-    # by hand) can be open at once -- opening one more than this closes
-    # the oldest, saving whatever was typed into it first.
-    max_concurrent: int = 2
-    # How long a held session waits with nothing happening before it
-    # closes itself (saving whatever was typed first).
-    idle_timeout_minutes: float = 30.0
-
-
 class ScheduleSettings(BaseModel):
     # Twice-daily launchd run times, "HH:MM" 24-hour.
     morning_time: str = "07:30"
@@ -300,7 +290,6 @@ class Settings(BaseSettings):
     filters: FilterSettings = FilterSettings()
     hard_blockers: HardBlockerSettings = HardBlockerSettings()
     application_cap: ApplicationCapSettings = ApplicationCapSettings()
-    held_sessions: HeldSessionSettings = HeldSessionSettings()
     expiry: ExpirySettings = ExpirySettings()
     schedule: ScheduleSettings = ScheduleSettings()
 

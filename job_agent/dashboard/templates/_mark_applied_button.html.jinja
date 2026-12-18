@@ -1,5 +1,5 @@
 {# Manual "I applied to this myself" escape hatch, shown on every job that
-   isn't APPLIED yet (manual-apply sources, or applying without prefill).
+   isn't APPLIED yet. Wyatt applies on the posting himself, then presses this.
    Set mark_applied_next="/queue" to come back to the queue afterwards. #}
 <form method="post" action="/jobs/{{ job.id }}/mark_applied">
   {% if mark_applied_next %}<input type="hidden" name="next" value="{{ mark_applied_next }}">{% endif %}

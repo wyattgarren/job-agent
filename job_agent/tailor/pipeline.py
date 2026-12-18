@@ -20,15 +20,20 @@ from job_agent.transitions import transition as _transition
 
 logger = logging.getLogger(__name__)
 
-# Per-ATS fallback explanation when a manual-apply job has no explicit
-# sources.yaml manual_apply_reason set.
-_DEFAULT_MANUAL_APPLY_EXPLANATIONS = {
+# Every job is applied to by hand now, so a manual-apply source no longer
+# routes anywhere special. Where a site needs an account, the tailored
+# job's history notes it so it's visible before opening the posting.
+_APPLY_NOTES = {
     ATSType.WORKDAY: "Workday requires an account",
     ATSType.USAJOBS: "USAJobs requires a login to apply",
-    ATSType.ASHBY: "no Ashby form prefill yet",
-    ATSType.SMARTRECRUITERS: "no SmartRecruiters form prefill yet",
     ATSType.ICIMS: "iCIMS requires a candidate account",
 }
+
+
+def _apply_note(job: Job) -> str:
+    note = job.manual_apply_reason if job.apply_mode == ApplyMode.MANUAL else None
+    note = note or _APPLY_NOTES.get(job.ats_type)
+    return f"; {note}" if note else ""
 
 
 def _fit_note(resume: ResumeRender) -> str:
@@ -92,18 +97,10 @@ def tailor_job(session: Session, settings: Settings, job: Job, master_resume: di
     session.add(application)
     session.commit()
 
-    if job.apply_mode == ApplyMode.MANUAL:
-        explanation = job.manual_apply_reason or _DEFAULT_MANUAL_APPLY_EXPLANATIONS.get(
-            job.ats_type, f"{job.ats_type.value} requires manual application"
-        )
-        _transition(
-            session, job, JobState.NEEDS_HUMAN, f"manual apply ({explanation}){_fit_note(resume)}", settings
-        )
-    else:
-        _transition(
-            session, job, JobState.TAILORED,
-            f"tailored in {result.attempts} attempt(s){_fit_note(resume)}", settings,
-        )
+    _transition(
+        session, job, JobState.TAILORED,
+        f"tailored in {result.attempts} attempt(s){_fit_note(resume)}{_apply_note(job)}", settings,
+    )
     return job
 
 

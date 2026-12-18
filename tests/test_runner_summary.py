@@ -29,6 +29,7 @@ def test_compute_counts_tallies_by_state(session):
 
     assert counts["total"] == 6
     assert counts["pending_approval"] == 2
+    assert counts["to_review"] == 2
     assert counts["needs_human"] == 1
     assert counts["failed"] == 1
     assert counts["applied"] == 1
@@ -36,6 +37,7 @@ def test_compute_counts_tallies_by_state(session):
 
 def test_build_summary_matches_expected_phrasing(session):
     session.add(_job("u1", JobState.PENDING_APPROVAL))
+    session.add(_job("u5", JobState.TAILORED))
     session.add(_job("u2", JobState.NEEDS_HUMAN))
     session.add(_job("u3", JobState.NEEDS_HUMAN))
     session.add(_job("u4", JobState.FAILED))
@@ -43,12 +45,12 @@ def test_build_summary_matches_expected_phrasing(session):
 
     text, counts = build_summary(session)
 
-    assert text == "1 ready for approval, 2 need you, 1 failed, 0 expired."
+    assert text == "2 to review, 2 need you, 1 failed, 0 expired."
 
 
 def test_build_summary_zero_counts(session):
     text, counts = build_summary(session)
-    assert text == "0 ready for approval, 0 need you, 0 failed, 0 expired."
+    assert text == "0 to review, 0 need you, 0 failed, 0 expired."
 
 
 def test_compute_counts_tallies_expired(session):

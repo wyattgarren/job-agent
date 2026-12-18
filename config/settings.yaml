@@ -1,6 +1,6 @@
 score_threshold: 65
 # Jobs scoring at least stretch_threshold but below score_threshold still go
-# all the way through tailor -> prefill -> PENDING_APPROVAL, just tagged
+# all the way through tailoring to the review queue, just tagged
 # STRETCH in the dashboard. Below stretch_threshold is a flat reject.
 stretch_threshold: 40
 
@@ -25,16 +25,6 @@ hard_blockers:
 application_cap:
   max_per_company: 2
   window_days: 30
-
-# NEEDS_HUMAN sessions held open for you to finish by hand (prefill/submit
-# hitting a CAPTCHA or unanswered required questions, or "Resume form").
-held_sessions:
-  # Opening more than this many at once closes the oldest, saving
-  # whatever was typed into it first.
-  max_concurrent: 2
-  # How long a held session waits with nothing happening before it
-  # closes itself (saving whatever was typed first).
-  idle_timeout_minutes: 30.0
 
 # Safety brake on discovery-time expiration (see discover/pipeline.py) -- if
 # a source's fetch would expire at least safety_brake_min_count jobs AND

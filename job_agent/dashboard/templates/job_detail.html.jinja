@@ -2,8 +2,8 @@
 {% block title %}{{ job.title }} - job-agent{% endblock %}
 {% block content %}
 <p><a href="/queue">&larr; back to queue</a></p>
-{% if request.query_params.get("error") == "browser_missing" %}
-<p class="error" style="color: #c0392b;">This needs Playwright's Chromium. In the repo, run <code>source .venv/bin/activate &amp;&amp; playwright install chromium</code>, then try again.</p>
+{% if request.query_params.get("error") == "run_in_progress" %}
+<p class="error" style="color: #c0392b;">A run is in progress, try again in a few minutes.</p>
 {% endif %}
 <h1>{{ job.title }}</h1>
 <p>{{ job.company }} &middot; {{ job.location or ("Remote" if job.remote else "") }} &middot;
@@ -51,7 +51,7 @@
 <div class="actions">{% include "_mark_applied_button.html.jinja" %}</div>
 {% endif %}
 
-{% if job.state.value == "PENDING_APPROVAL" %}
+{% if job.state.value in ("TAILORED", "PENDING_APPROVAL") %}
 <div class="actions">
   <form method="post" action="/jobs/{{ job.id }}/approve">
     <button class="btn-success" type="submit">Approve</button>
@@ -60,16 +60,14 @@
     <button class="btn-danger" type="submit">Reject</button>
   </form>
 </div>
-<p class="empty-state">Approving opens a visible browser to submit this application -- the page will pause for a few seconds before clicking Submit.</p>
+<p class="empty-state">Approve moves this to Ready to apply on the queue. Nothing is submitted for you: apply on the posting with the resume and cover letter below, then press Mark applied.</p>
+{% elif job.state.value == "APPROVED" %}
+<p><a href="{{ job.url }}" target="_blank" rel="noopener">Open the posting to apply &rarr;</a></p>
+<p class="empty-state">Approved. Apply on the posting with the resume and cover letter below, then press Mark applied.</p>
 {% elif job.state.value == "NEEDS_HUMAN" %}
 <p class="empty-state">Stopped for a human: {{ last_transition_reason }}</p>
 <p><a href="{{ job.url }}" target="_blank" rel="noopener">Open the original posting to apply manually &rarr;</a></p>
 <div class="actions">
-  {% if has_form_filler %}
-  <form method="post" action="/jobs/{{ job.id }}/resume_form">
-    <button class="btn-primary" type="submit">Resume form</button>
-  </form>
-  {% endif %}
   {% if can_retailor %}
   <form method="post" action="/jobs/{{ job.id }}/retailor">
     <button class="btn-primary" type="submit">Retry tailoring</button>
@@ -77,17 +75,14 @@
   {% endif %}
   {% include "_mark_applied_button.html.jinja" %}
 </div>
-{% if has_form_filler %}
-<p class="empty-state">Resume form reopens the posting in a visible browser, re-fills everything already known, and highlights what's left -- it never submits on its own.</p>
-{% else %}
-<p class="empty-state">This site has no automatic form filling. Apply on the posting with the resume and cover letter below, then press Mark applied.</p>
-{% endif %}
 {% if can_retailor %}
 <p class="empty-state">No resume or cover letter yet. Retry tailoring runs it again with your current master resume (takes about a minute).</p>
+{% else %}
+<p class="empty-state">Apply on the posting with the resume and cover letter below, then press Mark applied.</p>
 {% endif %}
 {% elif job.state.value == "APPLIED" %}
 {% if application and application.submitted_at %}
-<p>Submitted at {{ application.submitted_at.strftime('%b %d, %Y %I:%M %p UTC') }}. Confirmation screenshot is below.</p>
+<p>Applied {{ application.submitted_at.strftime('%b %d, %Y %I:%M %p UTC') }}.</p>
 {% else %}
 <p>Applied manually{% if last_transition_at %} at {{ last_transition_at.strftime('%b %d, %Y %I:%M %p UTC') }}{% endif %}.</p>
 {% endif %}
@@ -188,36 +183,4 @@
 </script>
 {% endif %}
 
-<section>
-  <h2>Screening questions</h2>
-  {% if screening_questions %}
-  <ul>
-    {% for q in screening_questions %}
-    <li>
-      <strong>{{ q.question_text }}</strong><br>
-      {% if q.requires_human %}
-      <em>Needs your answer (dropdown/eligibility question, not auto-filled).</em>
-      {% elif q.answer %}
-      {{ q.answer }} <em>({{ q.answered_by }})</em>
-      {% else %}
-      <em>Could not draft an answer -- needs your input.</em>
-      {% endif %}
-    </li>
-    {% endfor %}
-  </ul>
-  {% else %}
-  <p class="empty-state">Not available until an application is prefilled.</p>
-  {% endif %}
-</section>
-
-<section>
-  <h2>Screenshots</h2>
-  {% if screenshot_names %}
-  {% for name in screenshot_names %}
-  <p><img src="/jobs/{{ job.id }}/screenshots/{{ name }}" alt="{{ name }}" style="max-width: 100%; border: 1px solid #ccc;"></p>
-  {% endfor %}
-  {% else %}
-  <p class="empty-state">Not available until an application is prefilled.</p>
-  {% endif %}
-</section>
 {% endblock %}

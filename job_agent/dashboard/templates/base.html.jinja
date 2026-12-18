@@ -35,7 +35,7 @@
   .gap-note { color: #b7791f; font-size: 0.9rem; margin-top: -0.5rem; }
   .actions form { display: inline-block; margin: 0 0.3rem 0.3rem 0; }
   /* Action buttons: solid, color-coded backgrounds with white text (all >= 4.5:1 contrast).
-     Blue = start or continue work (prefill, resume, save, restore). Green = accept or done
+     Blue = start or continue work (retry tailoring, save, restore). Green = accept or done
      (approve, mark applied). Red = reject. Gray = set aside (mark expired). */
   button { cursor: pointer; padding: 0.35rem 0.8rem; border-radius: 0.3rem; border: 1px solid #4b5563;
     background: #4b5563; color: white; font-weight: 600; font-size: 0.9rem; }
@@ -86,11 +86,10 @@
     <a href="/queue">job-agent</a>
     <a href="/applications">Applications</a>
     {% if request.cookies.get("track", "all") != "sales" %}<a href="/gaps">Skill gaps</a>{% endif %}
-    <a href="/settings/standard-answers">Standard Answers</a>
     <a href="/runs">Runs</a>
     <a href="/applications"><span class="badge badge-applied">Applied: {{ applied_count or 0 }}</span></a>
-    {% if ready_to_prefill_count %}
-    <a href="/queue#ready-to-prefill"><span class="badge badge-ready">{{ ready_to_prefill_count }} ready to prefill</span></a>
+    {% if ready_to_apply_count %}
+    <a href="/queue#ready-to-apply"><span class="badge badge-ready">{{ ready_to_apply_count }} ready to apply</span></a>
     {% endif %}
     {% if needs_human_count %}
     <a href="/queue#needs-human"><span class="badge">{{ needs_human_count }} need{{ "s" if needs_human_count == 1 else "" }} you</span></a>

@@ -147,13 +147,6 @@ class ScoreDetail(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
 
 
-class StandardAnswer(SQLModel, table=True):
-    id: int | None = Field(default=None, primary_key=True)
-    category: str = Field(unique=True, index=True)
-    value: str
-    updated_at: datetime = Field(default_factory=utcnow)
-
-
 class RunLog(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     started_at: datetime = Field(default_factory=utcnow)

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import argparse
 
+import pytest
+
 import job_agent.cli as cli_module
 import job_agent.runner.loop as loop_module
 from job_agent.config import Settings
@@ -31,11 +33,10 @@ def test_cmd_run_does_not_crash_after_session_closes(tmp_path, monkeypatch):
     monkeypatch.setattr(loop_module, "run_discovery", lambda s, settings: [])
     monkeypatch.setattr(loop_module, "score_pending_jobs", lambda s, settings: [])
     monkeypatch.setattr(loop_module, "tailor_scored_jobs", lambda s, settings: [])
-    monkeypatch.setattr(loop_module, "prefill_tailored_jobs", lambda s, settings, headless=True: [])
     monkeypatch.setattr(loop_module, "send_notification", lambda settings, text: None)
     monkeypatch.setattr(cli_module, "RUN_LOCK_PATH", tmp_path / "run.lock")
 
-    args = argparse.Namespace(hours=1 / 3600, no_prefill=False)
+    args = argparse.Namespace(hours=1 / 3600)
 
     cli_module.cmd_run(args)  # must not raise
 
@@ -51,29 +52,11 @@ def test_cmd_run_skips_when_lock_already_held(tmp_path, monkeypatch):
 
     held_fd = try_acquire_run_lock(tmp_path / "run.lock")
     try:
-        cli_module.cmd_run(argparse.Namespace(hours=1 / 3600, no_prefill=False))
+        cli_module.cmd_run(argparse.Namespace(hours=1 / 3600))
     finally:
         release_run_lock(held_fd)
 
     assert called == []
-
-
-def test_cmd_run_passes_no_prefill_through_to_run_for_duration(tmp_path, monkeypatch):
-    settings = Settings()
-    settings.paths.database = str(tmp_path / "cli_run_test.db")
-    monkeypatch.setattr(cli_module, "get_settings", lambda: settings)
-    monkeypatch.setattr(cli_module, "RUN_LOCK_PATH", tmp_path / "run.lock")
-
-    captured = {}
-
-    def fake_run_for_duration(session, settings, hours, include_prefill=True):
-        captured["include_prefill"] = include_prefill
-
-    monkeypatch.setattr(cli_module, "run_for_duration", fake_run_for_duration)
-
-    cli_module.cmd_run(argparse.Namespace(hours=1 / 3600, no_prefill=True))
-
-    assert captured["include_prefill"] is False
 
 
 def test_cmd_scheduled_run_skips_when_lock_already_held(tmp_path, monkeypatch):
@@ -151,14 +134,14 @@ def test_cmd_scheduled_run_runs_one_cycle_and_sends_summary(tmp_path, monkeypatc
 
     calls = []
     monkeypatch.setattr(
-        cli_module, "run_cycle", lambda settings, include_prefill=True: calls.append(include_prefill)
+        cli_module, "run_cycle", lambda settings: calls.append(1)
     )
     notified = []
     monkeypatch.setattr(cli_module, "send_notification", lambda settings, text: notified.append(text))
 
     cli_module.cmd_scheduled_run(argparse.Namespace())
 
-    assert calls == [False]
+    assert calls == [1]
     assert len(notified) == 1
     runs = _scheduled_runs(settings)
     assert len(runs) == 1
@@ -184,7 +167,7 @@ def _setup_healthy_scheduled_run(tmp_path, monkeypatch, run_cycle_fn):
 def test_cmd_scheduled_run_records_stage_counts(tmp_path, monkeypatch):
     settings = _setup_healthy_scheduled_run(
         tmp_path, monkeypatch,
-        lambda settings, include_prefill=True: {"discover": 12, "score": 8, "tailor": 3},
+        lambda settings: {"discover": 12, "score": 8, "tailor": 3},
     )
     cli_module.cmd_scheduled_run(argparse.Namespace())
 
@@ -196,7 +179,7 @@ def test_cmd_scheduled_run_records_stage_counts(tmp_path, monkeypatch):
 def test_cmd_scheduled_run_records_partial_when_a_stage_fails(tmp_path, monkeypatch):
     settings = _setup_healthy_scheduled_run(
         tmp_path, monkeypatch,
-        lambda settings, include_prefill=True: {"discover": 5, "score": "LLM timed out", "tailor": 0},
+        lambda settings: {"discover": 5, "score": "LLM timed out", "tailor": 0},
     )
     cli_module.cmd_scheduled_run(argparse.Namespace())
 
@@ -207,7 +190,7 @@ def test_cmd_scheduled_run_records_partial_when_a_stage_fails(tmp_path, monkeypa
 
 
 def test_cmd_scheduled_run_records_crash_as_failed_and_reraises(tmp_path, monkeypatch):
-    def boom(settings, include_prefill=True):
+    def boom(settings):
         raise RuntimeError("disk full")
 
     settings = _setup_healthy_scheduled_run(tmp_path, monkeypatch, boom)
@@ -273,7 +256,7 @@ def test_cmd_scheduled_run_proceeds_after_one_failed_health_check_attempt(tmp_pa
 
     run_cycle_calls = []
     monkeypatch.setattr(
-        cli_module, "run_cycle", lambda settings, include_prefill=True: run_cycle_calls.append(include_prefill)
+        cli_module, "run_cycle", lambda settings: run_cycle_calls.append(1)
     )
     notified = []
     monkeypatch.setattr(cli_module, "send_notification", lambda settings, text: notified.append(text))
@@ -282,7 +265,7 @@ def test_cmd_scheduled_run_proceeds_after_one_failed_health_check_attempt(tmp_pa
 
     assert fake_client.calls == 2  # failed once, retried once, succeeded
     assert sleeps == [15]
-    assert run_cycle_calls == [False]
+    assert run_cycle_calls == [1]
     assert len(notified) == 1
     assert notified[0] != "scheduled run failed: claude CLI not working (check login)"
     assert "new jobs ready" in notified[0]
@@ -309,8 +292,12 @@ def test_build_parser_exposes_scheduled_run_and_schedule_subcommands():
     args = parser.parse_args(["schedule", "uninstall-dashboard"])
     assert args.func is cli_module.cmd_schedule_uninstall_dashboard
 
-    args = parser.parse_args(["run", "--hours", "1", "--no-prefill"])
-    assert args.no_prefill is True
+    # The form-prefill commands were removed with autofill.
+    for removed in ("prefill", "submit"):
+        with pytest.raises(SystemExit):
+            parser.parse_args([removed])
+    with pytest.raises(SystemExit):
+        parser.parse_args(["run", "--hours", "1", "--no-prefill"])
 
 
 def test_cmd_schedule_install_calls_launchd_install(monkeypatch):

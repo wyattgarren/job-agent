@@ -66,7 +66,7 @@ _EXPIRABLE_STATES = {
 }
 
 # Aging out only clears jobs nothing has been built for yet. A TAILORED
-# or later job already has a tailored resume or a prefilled form, so it
+# or later job already has a tailored resume, so it
 # stays until the posting is actually delisted.
 _AGE_EXPIRABLE_STATES = {
     JobState.DISCOVERED,

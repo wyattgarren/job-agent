@@ -137,7 +137,7 @@ def test_tailor_job_validation_failure_moves_to_needs_human(session, monkeypatch
     assert app.resume_pdf_path is None
 
 
-def test_tailor_job_manual_apply_success_moves_to_needs_human_with_default_reason(
+def test_tailor_job_manual_apply_success_goes_to_review_queue_with_account_note(
     session, monkeypatch, tmp_path
 ):
     job = _make_job(session)
@@ -158,10 +158,11 @@ def test_tailor_job_manual_apply_success_moves_to_needs_human_with_default_reaso
 
     result = pipeline_module.tailor_job(session, settings, job, master_resume=MASTER)
 
-    assert result.state == JobState.NEEDS_HUMAN
+    # Every job is applied to by hand now, so manual-apply sources land in
+    # the same review queue as everything else.
+    assert result.state == JobState.TAILORED
     transitions = session.exec(select(StateTransition).where(StateTransition.job_id == job.id)).all()
-    assert transitions[-1].reason == "manual apply (Workday requires an account)"
-    # PDFs still get rendered -- the dashboard's Apply-manually view needs them.
+    assert transitions[-1].reason == "tailored in 1 attempt(s); Workday requires an account"
     app = session.exec(select(Application).where(Application.job_id == job.id)).all()[0]
     assert app.resume_pdf_path and Path(app.resume_pdf_path).exists()
 
@@ -186,9 +187,9 @@ def test_tailor_job_manual_apply_uses_explicit_per_source_reason(session, monkey
 
     result = pipeline_module.tailor_job(session, settings, job, master_resume=MASTER)
 
-    assert result.state == JobState.NEEDS_HUMAN
+    assert result.state == JobState.TAILORED
     transitions = session.exec(select(StateTransition).where(StateTransition.job_id == job.id)).all()
-    assert transitions[-1].reason == "manual apply (Some custom reason)"
+    assert transitions[-1].reason == "tailored in 1 attempt(s); Some custom reason"
 
 
 def test_tailor_job_manual_apply_validation_failure_keeps_validation_reason(

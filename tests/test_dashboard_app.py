@@ -1,16 +1,17 @@
 from __future__ import annotations
 
-from fastapi.testclient import TestClient
-
-import job_agent.dashboard.app as app_module
+from job_agent.dashboard.app import create_app
 
 
-def test_lifespan_shutdown_closes_all_held_sessions(monkeypatch):
-    calls = []
-    monkeypatch.setattr(app_module, "close_all_held_sessions", lambda: calls.append(1))
-
-    app = app_module.create_app()
-    with TestClient(app):
-        assert calls == []
-
-    assert calls == [1]
+def test_autofill_routes_are_gone():
+    paths = set(create_app().openapi()["paths"])
+    for removed in (
+        "/jobs/{job_id}/prefill",
+        "/queue/prefill_all",
+        "/jobs/{job_id}/resume_form",
+        "/settings/standard-answers",
+        "/jobs/{job_id}/screenshots/{filename}",
+    ):
+        assert removed not in paths
+    assert "/jobs/{job_id}/approve" in paths
+    assert "/jobs/{job_id}/mark_applied" in paths

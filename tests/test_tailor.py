@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from job_agent.llm.base import LLMError, LLMResponse
-from job_agent.tailor.tailor import draft_screening_answer, tailor_with_retry
+from job_agent.tailor.tailor import tailor_with_retry
 
 MASTER = {
     "contact": {"name": "Wyatt Garren", "email": "w@example.com", "phone": "555", "location": "GA"},
@@ -87,51 +87,6 @@ def test_tailor_handles_llm_error():
     result = tailor_with_retry(llm, MASTER, "IT Support Technician", "GitLab", "Help desk role.")
     assert result.content is None
     assert result.report is None
-
-
-def test_draft_screening_answer_passes():
-    llm = FakeLLMClient([{"answer": "I worked with Active Directory at Acme Corp."}])
-    result = draft_screening_answer(llm, MASTER, "What relevant experience do you have?")
-    assert result.report.passed
-    assert "Active Directory" in result.content["answer"]
-
-
-def test_draft_screening_answer_retries_on_fabrication():
-    llm = FakeLLMClient(
-        [{"answer": "I have 5 years with Kubernetes."}, {"answer": "I worked with Active Directory."}]
-    )
-    result = draft_screening_answer(llm, MASTER, "What relevant experience do you have?")
-    assert result.report.passed
-    assert len(llm.calls) == 2
-
-
-def test_draft_screening_answer_unwraps_json_wrapped_response():
-    # Regression: a real DLH prefill run saved an answer that was
-    # literally the string '{"screening_answer": "..."}' instead of
-    # plain text -- the LLM nested its answer in an extra JSON layer.
-    llm = FakeLLMClient(
-        [{"answer": '{"screening_answer": "I worked with Active Directory at Acme Corp."}'}]
-    )
-    result = draft_screening_answer(llm, MASTER, "What relevant experience do you have?")
-    assert result.report.passed
-    assert result.content["answer"] == "I worked with Active Directory at Acme Corp."
-    assert len(llm.calls) == 1  # unwrapped cleanly, no retry needed
-
-
-def test_draft_screening_answer_rejects_answer_that_is_still_json_after_unwrap():
-    # If unwrapping doesn't produce a single plain string (e.g. multiple
-    # keys, or nested further), the validator backstop must still catch
-    # it and force a retry rather than silently saving malformed JSON.
-    llm = FakeLLMClient(
-        [
-            {"answer": '{"question": "x", "screening_answer": "y"}'},
-            {"answer": "I worked with Active Directory at Acme Corp."},
-        ]
-    )
-    result = draft_screening_answer(llm, MASTER, "What relevant experience do you have?")
-    assert result.report.passed
-    assert len(llm.calls) == 2
-    assert result.content["answer"] == "I worked with Active Directory at Acme Corp."
 
 
 def test_correction_prompt_includes_previous_answer_and_specific_flags():

@@ -13,7 +13,7 @@ from job_agent.dashboard.view_helpers import (
     applied_count,
     current_track,
     for_track,
-    ready_to_prefill_count,
+    ready_to_apply_count,
 )
 from job_agent.models import Application, Job, JobState, StateTransition
 
@@ -106,6 +106,6 @@ def applications(request: Request, session: Session = Depends(session_dependency
             "total_rejected": _rejected_count(session, track),
             "other_status_counts": _other_status_counts(session, track),
             "applied_count": applied_count(session),
-            "ready_to_prefill_count": ready_to_prefill_count(session),
+            "ready_to_apply_count": ready_to_apply_count(session),
         },
     )

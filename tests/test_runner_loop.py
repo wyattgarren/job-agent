@@ -20,34 +20,10 @@ def test_run_cycle_calls_all_stages_in_order(tmp_path, monkeypatch):
     monkeypatch.setattr(
         loop_module, "tailor_scored_jobs", lambda s, settings: calls.append("tailor") or []
     )
-    monkeypatch.setattr(
-        loop_module,
-        "prefill_tailored_jobs",
-        lambda s, settings, headless=True: calls.append("prefill") or [],
-    )
     settings = Settings()
     settings.paths.database = str(db_path)
 
     loop_module.run_cycle(settings)
-
-    assert calls == ["discover", "score", "tailor", "prefill"]
-
-
-def test_run_cycle_include_prefill_false_skips_prefill_stage(tmp_path, monkeypatch):
-    db_path = tmp_path / "cycle_test.db"
-    init_db(db_path)
-    calls = []
-    monkeypatch.setattr(loop_module, "run_discovery", lambda s, settings: calls.append("discover") or [])
-    monkeypatch.setattr(loop_module, "score_pending_jobs", lambda s, settings: calls.append("score") or [])
-    monkeypatch.setattr(loop_module, "tailor_scored_jobs", lambda s, settings: calls.append("tailor") or [])
-    monkeypatch.setattr(
-        loop_module, "prefill_tailored_jobs",
-        lambda s, settings, headless=True: calls.append("prefill") or [],
-    )
-    settings = Settings()
-    settings.paths.database = str(db_path)
-
-    loop_module.run_cycle(settings, include_prefill=False)
 
     assert calls == ["discover", "score", "tailor"]
 
@@ -72,7 +48,6 @@ def test_run_cycle_opens_its_own_session_per_call(tmp_path, monkeypatch):
     monkeypatch.setattr(loop_module, "run_discovery", lambda s, settings: [])
     monkeypatch.setattr(loop_module, "score_pending_jobs", lambda s, settings: [])
     monkeypatch.setattr(loop_module, "tailor_scored_jobs", lambda s, settings: [])
-    monkeypatch.setattr(loop_module, "prefill_tailored_jobs", lambda s, settings, headless=True: [])
     settings = Settings()
     settings.paths.database = str(db_path)
 
@@ -98,19 +73,14 @@ def test_run_cycle_one_stage_failing_does_not_block_others(tmp_path, monkeypatch
     monkeypatch.setattr(
         loop_module, "tailor_scored_jobs", lambda s, settings: calls.append("tailor") or []
     )
-    monkeypatch.setattr(
-        loop_module,
-        "prefill_tailored_jobs",
-        lambda s, settings, headless=True: calls.append("prefill") or [],
-    )
     settings = Settings()
     settings.paths.database = str(db_path)
 
     results = loop_module.run_cycle(settings)  # must not raise
 
-    assert calls == ["discover", "score", "tailor", "prefill"]
+    assert calls == ["discover", "score", "tailor"]
     # Counts for stages that worked, the error text for the one that didn't.
-    assert results == {"discover": "network down", "score": 0, "tailor": 0, "prefill": 0}
+    assert results == {"discover": "network down", "score": 0, "tailor": 0}
 
 
 def test_run_for_duration_runs_multiple_cycles_even_when_one_overruns(session, monkeypatch):
@@ -122,7 +92,7 @@ def test_run_for_duration_runs_multiple_cycles_even_when_one_overruns(session, m
     assertion despite having this bug."""
     cycle_calls = []
 
-    def slow_then_fast_cycle(settings, include_prefill=True):
+    def slow_then_fast_cycle(settings):
         cycle_calls.append(1)
         if len(cycle_calls) == 1:
             time.sleep(0.3)  # first cycle overruns the 0.1s interval
@@ -138,7 +108,7 @@ def test_run_for_duration_runs_multiple_cycles_even_when_one_overruns(session, m
 
 def test_run_for_duration_runs_at_least_one_cycle_and_builds_summary(session, monkeypatch):
     cycle_calls = []
-    monkeypatch.setattr(loop_module, "run_cycle", lambda settings, include_prefill=True: cycle_calls.append(1))
+    monkeypatch.setattr(loop_module, "run_cycle", lambda settings: cycle_calls.append(1))
 
     notified = {}
     monkeypatch.setattr(
