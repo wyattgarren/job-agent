@@ -20,6 +20,7 @@ from job_agent.dashboard.view_helpers import (
     track_counts,
 )
 from job_agent.models import Application, Job, JobState, StateTransition
+from job_agent.network import connections_for_job, network_hits
 from job_agent.resume import load_master_resume
 
 router = APIRouter()
@@ -61,9 +62,20 @@ def set_track(key: str, next: str = "/queue"):
 def _queue_live_context(session: Session, request: Request) -> dict:
     # Shared by the full page and the 10s-polled partial.
     track = current_track(request)
+    jobs = _queue_jobs(session, track)
+    approved_jobs = _approved_jobs(session, track)
+    # Who you know at each job's company (imported LinkedIn exports).
+    # It never changes the score or order; ?network=1 just hides the rest.
+    hits = network_hits(session, jobs + approved_jobs)
+    network_only = request.query_params.get("network") == "1"
+    if network_only:
+        jobs = [j for j in jobs if j.id in hits]
+        approved_jobs = [j for j in approved_jobs if j.id in hits]
     return {
-        "jobs": _queue_jobs(session, track),
-        "approved_jobs": _approved_jobs(session, track),
+        "jobs": jobs,
+        "approved_jobs": approved_jobs,
+        "network_hits": hits,
+        "network_only": network_only,
     }
 
 
@@ -164,6 +176,7 @@ def job_detail(request: Request, job_id: int, session: Session = Depends(session
             and not (application and application.resume_pdf_path),
             "last_transition_reason": last_transition.reason if last_transition else None,
             "last_transition_at": last_transition.timestamp if last_transition else None,
+            "connections": connections_for_job(session, job),
             "applied_count": applied_count(session),
             "ready_to_apply_count": ready_to_apply_count(session),
         },

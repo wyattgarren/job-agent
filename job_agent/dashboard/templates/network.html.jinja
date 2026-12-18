@@ -1,0 +1,61 @@
+{% extends "base.html.jinja" %}
+{% block title %}Network - job-agent{% endblock %}
+{% block content %}
+<h1>Network</h1>
+{% macro people(company) %}
+  {% set shown = company.connections[:5] %}
+  {% for c in shown %}{{ c.full_name }}{% if c.position %} ({{ c.position }}){% endif %}{% if c.owner != "Me" %} via {{ c.owner }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% if company.connections|length > 5 %}, +{{ company.connections|length - 5 }} more{% endif %}
+{% endmacro %}
+
+{% if not owners %}
+<p class="empty-state">No LinkedIn connections imported yet.</p>
+<p>LinkedIn doesn't let apps read your connections, so this uses the copy of your data LinkedIn gives you:</p>
+<ol>
+  <li>On LinkedIn, open <strong>Settings &rarr; Data privacy &rarr; Get a copy of your data</strong>, pick <strong>Connections</strong>, and request the archive. LinkedIn emails a link, usually within about 10 minutes.</li>
+  <li>Unzip it and run <code>python -m job_agent network import Connections.csv</code>.</li>
+  <li>Someone else, like a parent, can export their own and send it to you if they choose. Import it with a label: <code>python -m job_agent network import dads-Connections.csv --owner "Dad"</code>.</li>
+</ol>
+<p class="footnote">Names, companies and positions stay in your local database. Email addresses are never stored.</p>
+{% else %}
+<p>Imported:
+  {% for owner, n in owners %}<strong>{{ owner }}</strong> ({{ n }} connection{{ "" if n == 1 else "s" }}){% if not loop.last %}, {% endif %}{% endfor %}.
+  Jobs at these companies get a <span class="badge badge-network">KNOW N HERE</span> badge in the queue.
+</p>
+
+<section>
+  <h2>Companies with open jobs ({{ with_jobs|length }})</h2>
+  {% if with_jobs %}
+  <table>
+    <thead><tr><th>Company</th><th>Open jobs</th><th>People you know</th></tr></thead>
+    <tbody>
+      {% for c in with_jobs %}
+      <tr><td>{{ c.name }}</td><td>{{ c.open_jobs }}</td><td>{{ people(c) }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="footnote"><a href="/queue?network=1">See these jobs in the queue</a></p>
+  {% else %}
+  <p class="empty-state">None of the jobs job-agent has found are at a company in your network yet.</p>
+  {% endif %}
+</section>
+
+<section>
+  <h2>Not a job source yet ({{ ideas|length }})</h2>
+  <p class="footnote">Companies your network works at that job-agent doesn't search. If one hires for IT support or tech sales in Georgia, its careers board could be added to <code>config/sources.yaml</code>. Companies with more connections are listed first.</p>
+  {% if ideas %}
+  <table>
+    <thead><tr><th>Company</th><th>People</th><th>People you know</th></tr></thead>
+    <tbody>
+      {% for c in ideas[:100] %}
+      <tr><td>{{ c.name }}</td><td>{{ c.connections|length }}</td><td>{{ people(c) }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if ideas|length > 100 %}<p class="footnote">Showing the top 100 of {{ ideas|length }}.</p>{% endif %}
+  {% else %}
+  <p class="empty-state">Every company in your network is already a job source.</p>
+  {% endif %}
+  {% if sources_without_jobs %}<p class="footnote">{{ sources_without_jobs }} more compan{{ "y is" if sources_without_jobs == 1 else "ies are" }} already a source but has no open jobs right now.</p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

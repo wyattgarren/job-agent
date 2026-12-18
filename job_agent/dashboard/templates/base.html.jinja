@@ -18,6 +18,9 @@
   .badge-grade { background: #0f766e; }
   .badge-sales { background: #be185d; }
   .badge-pay { background: #475569; }
+  .badge-network { background: #0e7490; cursor: help; }
+  .network-filter { font-size: 0.9rem; }
+  .network-people { margin: 0.3rem 0 0 1rem; padding: 0; }
   /* IT support / Sales toggle under the nav. */
   .track-toggle { display: flex; gap: 0; margin: -0.8rem 0 1.2rem; }
   .track-toggle a { padding: 0.25rem 0.9rem; border: 1px solid #8888; text-decoration: none; color: inherit; font-size: 0.9rem; }
@@ -91,6 +94,7 @@
     <a href="/queue">job-agent</a>
     <a href="/applications">Applications</a>
     {% if request.cookies.get("track", "all") != "sales" %}<a href="/gaps">Skill gaps</a>{% endif %}
+    <a href="/network">Network</a>
     <a href="/runs">Runs</a>
     <a href="/applications"><span class="badge badge-applied">Applied: {{ applied_count or 0 }}</span></a>
     {% if ready_to_apply_count %}
