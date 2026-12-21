@@ -11,12 +11,17 @@ from sqlmodel import select
 import job_agent.discover.icims as icims_module
 from job_agent.config import Settings
 from job_agent.discover import pipeline as pipeline_module
+from job_agent.config import load_settings
+from job_agent.discover.base import RawJob
+from job_agent.discover.filters import matches_keywords, matches_title_exclude
 from job_agent.discover.icims import (
     IcimsFetcher,
+    RobotsDisallowedError,
     extract_job_posting,
     format_locations,
     icims_job_id,
     parse_sitemap,
+    robots_allows,
     title_from_slug,
 )
 from job_agent.discover.liveness import check_icims_alive
@@ -27,6 +32,7 @@ BASE = "https://careers-piedmont.icims.com"
 SITEMAP = (FIXTURES / "icims_piedmont_sitemap.xml").read_text()
 IS_TECH_PAGE = (FIXTURES / "icims_piedmont_job_is_technician.html").read_text()
 REMOTE_PAGE = (FIXTURES / "icims_piedmont_job_remote.html").read_text()
+ROBOTS = (FIXTURES / "icims_robots.txt").read_text()
 KEYWORDS = ["IS Technician", "help desk", "Application Analyst", "Epic Application"]
 SOURCE = {"name": "Piedmont Healthcare", "ats": "icims", "board_token": BASE, "keywords": KEYWORDS}
 
@@ -36,14 +42,27 @@ def _no_real_pacing(monkeypatch):
     monkeypatch.setattr(icims_module.time, "sleep", lambda seconds: None)
 
 
+@pytest.fixture(autouse=True)
+def _fresh_robots_cache():
+    # The parsed robots.txt is cached per portal at module level.
+    icims_module.reset_robots_cache()
+    yield
+    icims_module.reset_robots_cache()
+
+
 class RecordingTransport(httpx.BaseTransport):
-    def __init__(self, pages: dict[str, httpx.Response], sitemap: str = SITEMAP):
+    def __init__(
+        self, pages: dict[str, httpx.Response], sitemap: str = SITEMAP, robots: httpx.Response | None = None
+    ):
         self.pages = pages
         self.sitemap = sitemap
+        self.robots = robots or httpx.Response(200, text=ROBOTS)
         self.requests: list[httpx.Request] = []
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
+        if request.url.path == "/robots.txt":
+            return self.robots
         if request.url.path == "/sitemap.xml":
             return httpx.Response(200, text=self.sitemap)
         return self.pages.get(_raw_path(request), httpx.Response(410, text="gone"))
@@ -52,6 +71,10 @@ class RecordingTransport(httpx.BaseTransport):
 def _raw_path(request: httpx.Request) -> str:
     # Keeps %2c as sent; url.path would decode it to ",".
     return request.url.raw_path.split(b"?")[0].decode()
+
+
+def _detail_paths(transport: RecordingTransport) -> list[str]:
+    return [_raw_path(r) for r in transport.requests if r.url.path.startswith("/jobs/")]
 
 
 def _fetcher(pages: dict[str, httpx.Response], **kwargs) -> tuple[IcimsFetcher, RecordingTransport]:
@@ -106,7 +129,7 @@ def test_fetch_jobs_only_fetches_keyword_matches():
 
     jobs = fetcher.fetch_jobs(SOURCE)
 
-    detail_paths = [_raw_path(r) for r in transport.requests if r.url.path != "/sitemap.xml"]
+    detail_paths = _detail_paths(transport)
     # IS Technician, Help Desk Analyst and Epic Application Coord match; the
     # director, transporter and CT tech never get a detail call.
     assert sorted(detail_paths) == sorted(
@@ -116,7 +139,7 @@ def test_fetch_jobs_only_fetches_keyword_matches():
             "/jobs/23145/epic-application-coord---cadence/job",
         ]
     )
-    assert all(r.url.query == b"in_iframe=1" for r in transport.requests if r.url.path != "/sitemap.xml")
+    assert all(r.url.query == b"in_iframe=1" for r in transport.requests if r.url.path.startswith("/jobs/"))
     # The help desk posting returned 410 (closed since the sitemap was built).
     assert {j.external_id for j in jobs} == {"31001", "23145"}
     assert fetcher.listed_ids == {"27742", "23145", "31001", "31002", "20551", "12408"}
@@ -209,7 +232,86 @@ def test_fetch_jobs_caps_detail_calls(monkeypatch):
     monkeypatch.setattr(icims_module, "MAX_DETAIL_FETCHES", 1)
     fetcher, transport = _fetcher({})
     fetcher.fetch_jobs(SOURCE)
-    assert len([r for r in transport.requests if r.url.path != "/sitemap.xml"]) == 1
+    assert len(_detail_paths(transport)) == 1
+
+
+# ---- robots.txt ----
+
+
+def test_robots_txt_read_once_per_portal_and_cached():
+    fetcher, transport = _fetcher({})
+    fetcher.fetch_jobs(SOURCE)
+    fetcher.fetch_jobs(SOURCE)
+    robots_requests = [r for r in transport.requests if r.url.path == "/robots.txt"]
+    assert len(robots_requests) == 1
+    assert transport.requests[0].url.path == "/robots.txt"  # checked before anything else
+
+
+def test_robots_cache_expires(monkeypatch):
+    fetcher, transport = _fetcher({})
+    clock = [1000.0]
+    monkeypatch.setattr(icims_module.time, "monotonic", lambda: clock[0])
+    fetcher.fetch_jobs(SOURCE)
+    clock[0] += icims_module.ROBOTS_CACHE_SECONDS + 1
+    fetcher.fetch_jobs(SOURCE)
+    assert len([r for r in transport.requests if r.url.path == "/robots.txt"]) == 2
+
+
+def test_robots_disallowing_sitemap_raises_and_never_requests_it():
+    robots = httpx.Response(200, text="User-agent: *\nDisallow: /sitemap.xml\n")
+    fetcher, transport = _fetcher({}, robots=robots)
+    with pytest.raises(RobotsDisallowedError, match="robots.txt disallows"):
+        fetcher.fetch_jobs(SOURCE)
+    assert [r.url.path for r in transport.requests] == ["/robots.txt"]
+
+
+def test_robots_disallowing_job_pages_skips_detail_calls():
+    robots = httpx.Response(200, text="User-agent: *\nDisallow: /jobs/\n")
+    fetcher, transport = _fetcher(
+        {"/jobs/31001/is-technician-i%2c-service-center/job": httpx.Response(200, text=IS_TECH_PAGE)}, robots=robots
+    )
+    assert fetcher.fetch_jobs(SOURCE) == []
+    assert _detail_paths(transport) == []
+    # Still listed, so nothing gets expired just because we skipped it.
+    assert "31001" in fetcher.listed_ids
+
+
+def test_robots_rule_for_our_user_agent_applies():
+    robots = httpx.Response(200, text="User-agent: job-agent\nDisallow: /\n\nUser-agent: *\nDisallow:\n")
+    fetcher, transport = _fetcher({}, robots=robots)
+    with pytest.raises(RobotsDisallowedError):
+        fetcher.fetch_jobs(SOURCE)
+
+
+def test_missing_robots_txt_allows_everything():
+    fetcher, transport = _fetcher(
+        {"/jobs/31001/is-technician-i%2c-service-center/job": httpx.Response(200, text=IS_TECH_PAGE)},
+        robots=httpx.Response(404),
+    )
+    assert "31001" in {j.external_id for j in fetcher.fetch_jobs(SOURCE)}
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_forbidden_robots_txt_disallows_everything(status):
+    fetcher, transport = _fetcher({}, robots=httpx.Response(status))
+    with pytest.raises(RobotsDisallowedError):
+        fetcher.fetch_jobs(SOURCE)
+    assert [r.url.path for r in transport.requests] == ["/robots.txt"]
+
+
+def test_robots_txt_server_error_raises():
+    fetcher, transport = _fetcher({}, robots=httpx.Response(503))
+    with pytest.raises(httpx.HTTPStatusError):
+        fetcher.fetch_jobs(SOURCE)
+    assert [r.url.path for r in transport.requests] == ["/robots.txt"]
+
+
+def test_robots_allows_with_fixture_rules():
+    client = httpx.Client(transport=RecordingTransport({}))
+    assert robots_allows(client, f"{BASE}/sitemap.xml")
+    assert robots_allows(client, f"{BASE}/jobs/31001/is-technician-i/job?in_iframe=1")
+    assert not robots_allows(client, f"{BASE}/jobs/login?redirect=x")
+    assert not robots_allows(client, f"{BASE}/connect")
 
 
 # ---- liveness ----
@@ -229,6 +331,15 @@ def test_check_icims_alive_true_with_json_ld():
 @pytest.mark.parametrize("status", [404, 410])
 def test_check_icims_alive_false_when_gone(status):
     assert check_icims_alive(_client(lambda r: httpx.Response(status)), _JOB_URL) is False
+
+
+def test_check_icims_alive_none_when_robots_disallows():
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nDisallow: /jobs/\n")
+        return httpx.Response(410)
+
+    assert check_icims_alive(_client(handler), _JOB_URL) is None
 
 
 def test_check_icims_alive_none_without_json_ld_or_on_error():
@@ -304,3 +415,82 @@ def test_piedmont_source_config():
     assert piedmont["board_token"] == BASE
     assert ApplyMode(piedmont["apply_mode"]) == ApplyMode.MANUAL
     assert "IS Technician" in piedmont["keywords"]
+
+
+def _sources() -> dict[str, dict]:
+    sources = yaml.safe_load((Path(__file__).parent.parent / "config" / "sources.yaml").read_text())["sources"]
+    return {s["name"]: s for s in sources}
+
+
+@pytest.mark.parametrize(
+    "name, board",
+    [
+        ("Emory Healthcare", "https://non-clinical-emory.icims.com"),
+        ("Emory University", "https://staff-emory.icims.com"),
+        ("Northside Hospital", "https://careers-northside.icims.com"),
+    ],
+)
+def test_emory_and_northside_source_config(name, board):
+    source = _sources()[name]
+    assert source["ats"] == "icims"
+    assert source["board_token"] == board
+    assert ApplyMode(source["apply_mode"]) == ApplyMode.MANUAL
+    assert source["keywords"] == _sources()["Piedmont Healthcare"]["keywords"]
+
+
+# ---- Northside / Emory titles against the real keywords and filters ----
+
+NORTHSIDE = "https://careers-northside.icims.com"
+NORTHSIDE_SITEMAP = (FIXTURES / "icims_northside_sitemap.xml").read_text()
+
+
+def _title_passes(title: str) -> bool:
+    """The same two title checks the pipeline runs, with the real config."""
+    keywords = _sources()["Northside Hospital"]["keywords"]
+    filters = load_settings().filters
+    job = RawJob(
+        external_id="1", ats_type=ATSType.ICIMS, company="Northside Hospital", title=title,
+        url=f"{NORTHSIDE}/jobs/1/x/job", location="Atlanta, GA", remote=False, description_raw="",
+    )
+    return matches_keywords(job, keywords, filters.ambiguous_titles) and matches_title_exclude(
+        job, filters.title_exclude, filters.title_exclude_override
+    )
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Help Desk Analyst",
+        "Microsystems Analyst",
+        "Associate Server Engineer",
+        "IT Field Services Technician I",
+        "Service Desk Analyst II",
+    ],
+)
+def test_northside_and_emory_it_titles_pass(title):
+    assert _title_passes(title)
+
+
+@pytest.mark.parametrize(
+    "title", ["Support Tech, PACU", "Patient Support Technician - ED", "Registered Nurse - ICU", "Sr. Microsystems Analyst"]
+)
+def test_northside_clinical_and_senior_titles_drop(title):
+    assert not _title_passes(title)
+
+
+def test_northside_fetch_skips_non_it_postings():
+    source = _sources()["Northside Hospital"]
+    fetcher, transport = _fetcher({}, sitemap=NORTHSIDE_SITEMAP)
+    fetcher.fetch_jobs(source)
+    # The fetcher's slug check is keywords only, so "Patient Support
+    # Technician" still gets one detail call (it matches "Support
+    # Technician") and drops later at title_exclude. "Support Tech, PACU"
+    # and the nurse posting never get a call.
+    assert sorted(_detail_paths(transport)) == sorted(
+        [
+            "/jobs/94240/help-desk-analyst/job",
+            "/jobs/116672/associate-server-engineer/job",
+            "/jobs/117001/microsystems-analyst/job",
+            "/jobs/117103/patient-support-technician---ed/job",
+        ]
+    )

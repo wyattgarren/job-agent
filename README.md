@@ -29,7 +29,7 @@ These are enforced in code, not just in a prompt, and they don't have an overrid
 | **Never fabricate.** Tailoring may only reorder, reword, or emphasize content already in `data/master_resume.yaml`. No new skills, certs, titles, dates, or numbers. | [`tailor/validator.py`](job_agent/tailor/validator.py) — a deterministic checker, not an LLM judging another LLM. Flags any new number or capitalized term not traceable to the master resume; retries once with the LLM, then routes to `NEEDS_HUMAN` if it still fails. |
 | **Never applies for you.** No application form is opened, filled, or submitted by job-agent. | There is no browser automation in the package at all (Playwright is only a dev extra, for `scripts/capture_demo.py`). Approve only moves a job to *Ready to apply*; you apply on the posting and press **Mark applied**. |
 | **No CAPTCHA/bot-detection workarounds, no logins.** | Discovery only reads public job-board APIs and public posting pages. It never logs in, creates an account, or touches a CAPTCHA. Workday, iCIMS and USAJobs need an account to apply, and the tailored job's history says so. |
-| **No LinkedIn/Indeed automation.** | Greenhouse, Lever, Ashby, SmartRecruiters, Workday, iCIMS, and USAJobs are implemented (no SmartRecruiters boards are configured right now), all through the same `SourceFetcher` interface, using each ATS's public job-board API. iCIMS has no public API, so its fetcher reads the portal's public `sitemap.xml` and the keyword-matching posting pages (their schema.org JobPosting JSON-LD), paced 1s apart, only on paths robots.txt allows. LinkedIn connections come only from a Connections.csv you export yourself (see [Who you know](#who-you-know-linkedin-connections)); nothing ever talks to LinkedIn. |
+| **No LinkedIn/Indeed automation.** | Greenhouse, Lever, Ashby, SmartRecruiters, Workday, iCIMS, and USAJobs are implemented (no SmartRecruiters boards are configured right now), all through the same `SourceFetcher` interface, using each ATS's public job-board API. iCIMS has no public API, so its fetcher reads the portal's public `sitemap.xml` and the keyword-matching posting pages (their schema.org JobPosting JSON-LD), paced 1s apart, only on paths robots.txt allows: each portal's robots.txt is read at run time (cached a few hours) and a disallowed path is never requested. LinkedIn connections come only from a Connections.csv you export yourself (see [Who you know](#who-you-know-linkedin-connections)); nothing ever talks to LinkedIn. |
 | **No secrets in code.** | `.env` is gitignored from the very first commit. |
 | **Be polite to sites.** | Rate-limited requests with a real User-Agent; per-source exponential backoff on repeated failures. |
 
@@ -261,11 +261,11 @@ matches. Rows older than 60 days are pruned. No LLM calls.
 pytest
 ```
 
-712 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
+736 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
 Lever, Workday, and USAJobs APIs, the iCIMS sitemap and posting pages, the `claude` CLI) were
 verified by hand during development and are then exercised in tests against saved fixtures or
 mocks. The Ashby and SmartRecruiters fixtures are built from each vendor's published API docs and
-still need a first live run to confirm. See `tests/fixtures/` for the saved API responses.
+still need a first live run to confirm, as do the Emory and Northside iCIMS portals (added before they could be checked by hand). See `tests/fixtures/` for the saved API responses.
 
 ## Generating the demo assets
 
