@@ -3,7 +3,9 @@
 iCIMS has no public anonymous JSON API, so this reads two public pages
 that robots.txt allows (checked live 2026-12-17 on careers-piedmont;
 it only disallows login, referral, candidate, reminder and /connect
-paths):
+paths). Every portal's robots.txt is also read at runtime, once per
+portal per few hours, and a path it disallows is never requested (see
+``robots_allows``):
 
 1. ``/sitemap.xml`` -- one request lists every open posting as
    ``/jobs/<id>/<title-slug>/job`` with a lastmod. It matched the search
@@ -27,6 +29,7 @@ import logging
 import re
 import time
 from urllib.parse import unquote, urlparse
+from urllib.robotparser import RobotFileParser
 from xml.etree import ElementTree
 
 import httpx
@@ -47,6 +50,53 @@ _DETAIL_PAUSE_SECONDS = 1.0
 # Safety cap on detail calls per run. A normal Piedmont run matches a
 # handful of titles; hitting this means the keywords got far too broad.
 MAX_DETAIL_FETCHES = 60
+# How long a portal's parsed robots.txt is reused. Scheduled runs are a
+# fresh process each time, so this mostly matters for the dashboard's
+# long-running liveness checks.
+ROBOTS_CACHE_SECONDS = 6 * 60 * 60
+_robots_cache: dict[str, tuple[float, RobotFileParser]] = {}
+
+
+class RobotsDisallowedError(Exception):
+    """robots.txt disallows a path the fetcher needs (e.g. the sitemap)."""
+
+
+def reset_robots_cache() -> None:
+    _robots_cache.clear()
+
+
+def _load_robots(client: httpx.Client, origin: str) -> RobotFileParser:
+    """Fetch and parse <origin>/robots.txt, following the usual crawler
+    convention: 401/403 means "disallow everything", any other 4xx (no
+    robots.txt at all) means "allow everything", and a 5xx or network
+    error raises -- the site is struggling, so better to skip the run
+    than to guess."""
+    parser = RobotFileParser(f"{origin}/robots.txt")
+    response = client.get(f"{origin}/robots.txt")
+    if response.status_code in (401, 403):
+        parser.disallow_all = True
+    elif 400 <= response.status_code < 500:
+        parser.allow_all = True
+    else:
+        response.raise_for_status()
+        parser.parse(response.text.splitlines())
+    return parser
+
+
+def robots_allows(client: httpx.Client, url: str) -> bool:
+    """True if the portal's robots.txt lets our User-Agent fetch ``url``.
+    The parsed file is cached per portal for ROBOTS_CACHE_SECONDS.
+
+    Note: Python's robotparser matches paths by prefix and doesn't
+    understand ``*`` wildcards inside a path, so a wildcard rule is read
+    literally. iCIMS's rules were plain prefixes when checked."""
+    parts = urlparse(url)
+    origin = f"{parts.scheme}://{parts.netloc}"
+    cached = _robots_cache.get(origin)
+    if cached is None or time.monotonic() - cached[0] > ROBOTS_CACHE_SECONDS:
+        cached = (time.monotonic(), _load_robots(client, origin))
+        _robots_cache[origin] = cached
+    return cached[1].can_fetch(USER_AGENT, url)
 
 
 def icims_job_id(url: str) -> str | None:
@@ -138,7 +188,12 @@ class IcimsFetcher(SourceFetcher):
         company = source_cfg.get("name", base_url)
         keywords = source_cfg.get("keywords", []) + source_cfg.get("sales_keywords", [])
 
-        response = self._client.get(f"{base_url}/sitemap.xml")
+        sitemap_url = f"{base_url}/sitemap.xml"
+        if not robots_allows(self._client, sitemap_url):
+            # Raise rather than return [] so the run is recorded as an
+            # error and no stored job is expired as "gone".
+            raise RobotsDisallowedError(f"{company}: robots.txt disallows {sitemap_url}")
+        response = self._client.get(sitemap_url)
         response.raise_for_status()
         postings = parse_sitemap(response.text)
         if not postings:
@@ -165,8 +220,12 @@ class IcimsFetcher(SourceFetcher):
         return raw_jobs
 
     def _fetch_detail(self, posting: dict, company: str) -> RawJob | None:
+        detail_url = iframe_url(posting["url"])
         try:
-            response = self._client.get(iframe_url(posting["url"]))
+            if not robots_allows(self._client, detail_url):
+                logger.warning("robots.txt disallows %s, skipping", detail_url)
+                return None
+            response = self._client.get(detail_url)
             if response.status_code in (404, 410):
                 return None  # closed since the sitemap was built
             response.raise_for_status()
