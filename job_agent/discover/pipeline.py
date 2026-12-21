@@ -24,6 +24,7 @@ from job_agent.discover.ghost import (
 from job_agent.discover.greenhouse import GreenhouseFetcher
 from job_agent.discover.icims import IcimsFetcher
 from job_agent.discover.lever import LeverFetcher
+from job_agent.discover.rss import RssFetcher
 from job_agent.discover.smartrecruiters import SmartRecruitersFetcher
 from job_agent.discover.source_health import prune_source_runs, record_source_run
 from job_agent.discover.usajobs import UsaJobsFetcher
@@ -49,6 +50,7 @@ FETCHERS = {
     ATSType.WORKDAY: WorkdayFetcher,
     ATSType.USAJOBS: UsaJobsFetcher,
     ATSType.ICIMS: IcimsFetcher,
+    ATSType.RSS: RssFetcher,
 }
 
 # Every state except APPLIED (never touch -- postings close after people
@@ -104,8 +106,10 @@ _failed_sources: list[str] = []
 _stale_boards: list[str] = []
 
 # Fetchers whose raw list is already title/location filtered, so "newest
-# posting is old" says nothing about the board as a whole.
-_PREFILTERED_ATS = {ATSType.WORKDAY, ATSType.USAJOBS, ATSType.ICIMS}
+# posting is old" says nothing about the board as a whole. RSS feeds
+# return only the openings among their news posts, and a school can go
+# months between openings.
+_PREFILTERED_ATS = {ATSType.WORKDAY, ATSType.USAJOBS, ATSType.ICIMS, ATSType.RSS}
 
 
 def _error_text(exc: BaseException) -> str:
