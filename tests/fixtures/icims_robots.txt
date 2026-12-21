@@ -1,0 +1,9 @@
+# Representative iCIMS portal robots.txt: plain prefix rules for the
+# login, referral, candidate, reminder and connect paths (the paths
+# careers-piedmont disallowed when checked on 2026-12-17).
+User-agent: *
+Disallow: /jobs/login
+Disallow: /jobs/referral
+Disallow: /jobs/candidate
+Disallow: /jobs/reminder
+Disallow: /connect
