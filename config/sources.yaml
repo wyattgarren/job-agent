@@ -129,11 +129,8 @@ sources:
   # QGenda was removed 2026-12-16: its Greenhouse board (token "qgenda")
   # started returning 404 Not Found on every scheduled run.
 
-  - name: "1Path Managed Services"
-    ats: greenhouse
-    board_token: "onepath"
-    keywords: *it_keywords
-    sales_keywords: *sales_keywords
+  # 1Path Managed Services was removed 2026-12-21: its only Greenhouse
+  # posting (token "onepath") was 118 days old, so the board looks abandoned.
 
   - name: "CompTech Computer Technologies"
     ats: greenhouse
@@ -261,10 +258,8 @@ sources:
     board_token: "dlhcorporation"
     keywords: *it_keywords
 
-  - name: "Hatch Hires Contractors"
-    ats: greenhouse
-    board_token: "hatchhirescontractors"
-    keywords: *it_keywords
+  # Hatch Hires Contractors was removed 2026-12-21: its Greenhouse board
+  # (token "hatchhirescontractors") returned 0 jobs for 5 runs in a row.
 
   - name: "Wellstar Health System"
     ats: workday
@@ -361,6 +356,11 @@ sources:
   # URL. Applying needs an iCIMS candidate login, so this is manual apply.
   # Locations come from each posting's JSON-LD and go through the normal
   # location filter (Aiken, SC and other out-of-area sites drop there).
+  # The address below is still right as of 2026-12-21. The "nodename nor
+  # servname" failures since 2026-12-18 are an iCIMS-wide outage: every
+  # *.icims.com career portal is a CNAME to dist-sdl-prd.cloud.icims.tools,
+  # which has no A record. Leave this board in place; it recovers by itself.
+  # Piedmont also mirrors its postings at piedmontcareers.org.
   - name: "Piedmont Healthcare"
     ats: icims
     board_token: "https://careers-piedmont.icims.com"
