@@ -164,6 +164,10 @@ def check_job_alive(job: Job, client: httpx.Client | None = None) -> bool | None
             return check_workday_alive(client, board_token, job.url)
         if job.ats_type == ATSType.ICIMS:
             return check_icims_alive(client, job.url)
+        if job.ats_type == ATSType.RSS:
+            # The job's URL is a news post, which stays up after the
+            # opening closes, so there's nothing reliable to check.
+            return None
         logger.warning("No liveness check implemented for ATS type %s", job.ats_type)
         return None
     finally:

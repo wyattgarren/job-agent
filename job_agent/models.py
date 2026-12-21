@@ -30,6 +30,7 @@ class ATSType(str, Enum):
     USAJOBS = "usajobs"
     SMARTRECRUITERS = "smartrecruiters"
     ICIMS = "icims"
+    RSS = "rss"
 
 
 class JobTrack(str, Enum):
