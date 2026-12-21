@@ -1,0 +1,19 @@
+{# What happened after applying. Needs job, status (outcomes.ApplicationStatus),
+   outcome_labels, and optionally outcome_next ("/applications") to come back
+   to the Applications page instead of the job. Recording is by hand only. #}
+<form method="post" action="/jobs/{{ job.id }}/outcome" class="outcome-form">
+  {% if outcome_next %}<input type="hidden" name="next" value="{{ outcome_next }}">{% endif %}
+  <select name="kind" required aria-label="Outcome for {{ job.company }} {{ job.title }}">
+    <option value="" selected disabled>Record&hellip;</option>
+    {% for kind, label in outcome_labels.items() %}
+    <option value="{{ kind.value }}">{{ label }}</option>
+    {% endfor %}
+  </select>
+  <button class="btn-primary btn-small" type="submit">Save</button>
+</form>
+{% if status.has_events %}
+<form method="post" action="/jobs/{{ job.id }}/outcome/undo" class="outcome-form">
+  {% if outcome_next %}<input type="hidden" name="next" value="{{ outcome_next }}">{% endif %}
+  <button class="btn-neutral btn-small" type="submit" title="Remove the last thing you recorded">Undo</button>
+</form>
+{% endif %}

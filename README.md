@@ -49,7 +49,7 @@ DISCOVER  →  SCORE  →  TAILOR  →  (you: APPROVE / EDIT / REJECT)  →  (yo
 | Score | `score.py` | LLM rates fit 0–100 against the master resume with a one-line reason; below-threshold jobs are auto-rejected, and what they asked for feeds the Skill gaps report. |
 | Tailor | `tailor/` | LLM produces a tailored resume + cover letter, the no-fabrication validator checks it (retry once, then flag), WeasyPrint renders both to PDF. The resume is always one page: if it runs over, the layout tightens, then the lowest-priority items (last bullets, extra project bullets, skills past 12, and so on) are cut until it fits. Nothing is added or reworded, and contact, education (with GPA and honors) and certifications are never cut. Every resume, on both tracks, keeps the master summary's own opening word for word, even when trimming (the text before "seeking", or `summary_opening` if set; the validator flags a rewrite), and Education always comes right after the summary. The saved tailored content (the job page diff and Edit form) matches the PDF, and the job page lists anything cut. No extra LLM call. |
 | Review | dashboard | Every tailored job lands in the review queue. You see the score and reason, badges (stretch, ghost check, pay structure, grade), a master-vs-tailored diff and the cover letter, then Approve / Edit / Reject. |
-| Apply | you | Approved jobs wait under **Ready to apply** with the posting link and both PDFs. Apply on the posting, then press **Mark applied** (it works from any state, so you can also apply straight from the review queue). The Applications page keeps the log. |
+| Apply | you | Approved jobs wait under **Ready to apply** with the posting link and both PDFs. Apply on the posting, then press **Mark applied** (it works from any state, so you can also apply straight from the review queue). The Applications page keeps the log and tracks what happened next. |
 
 Every transition between states (`DISCOVERED → SCORED → TAILORED → APPROVED → APPLIED`, plus `REJECTED` /
 `NEEDS_HUMAN` / `FAILED` / `EXPIRED`; `PENDING_APPROVAL` is the old post-prefill state, and jobs
@@ -177,6 +177,24 @@ through [`config/skill_aliases.yaml`](config/skill_aliases.yaml), and anything y
 (earned certs, resume skills and bullets) is left out, as is anything on that file's `ignore` list
 (GPA and academic honors by default).
 
+## After you apply: outcomes and follow-ups
+
+On the **Applications** page (and on an applied job's own page) each application has an Outcome
+column: record **Interview**, **Offer**, **Rejected by employer**, **No response** or **Followed up**
+as replies come in, with **Undo** for a misclick. It's all by hand: job-agent doesn't read your
+email or check employer sites, and there are no LLM calls.
+
+- An application with no outcome gets a **Follow up?** badge after `applications.follow_up_days`
+  (10 by default, in `config/settings.yaml`). Recording **Followed up** restarts that count, and
+  "Show only these" lists just the ones due.
+- **What happened next** shows a funnel by board (and by track, when both have applications):
+  applied, interviews, offers, rejections, no response, still waiting, and the interview rate, so
+  you can see which boards actually lead to interviews. An application that reached an interview
+  still counts as one if it was rejected afterwards.
+
+Each outcome is a row in the `applicationevent` table (a log, not one status column), so nothing
+about the job's own state changes: it stays `APPLIED`.
+
 ## Who you know: LinkedIn connections
 
 Jobs at a company where you know someone get a **KNOW N HERE** badge in the queue (hover it for
@@ -261,7 +279,7 @@ matches. Rows older than 60 days are pruned. No LLM calls.
 pytest
 ```
 
-712 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
+726 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
 Lever, Workday, and USAJobs APIs, the iCIMS sitemap and posting pages, the `claude` CLI) were
 verified by hand during development and are then exercised in tests against saved fixtures or
 mocks. The Ashby and SmartRecruiters fixtures are built from each vendor's published API docs and
@@ -287,6 +305,7 @@ job_agent/
 ├── score.py    0-100 fit rating against the master resume
 ├── gaps.py     ranks certs/skills missing from out-of-reach rejections (no LLM calls)
 ├── network.py  imports LinkedIn Connections.csv exports, matches people to job companies
+├── outcomes.py what happened after applying: outcomes, follow-up nudges, the funnel
 ├── tailor/     tailored content, the no-fabrication validator, PDF rendering
 ├── dashboard/  FastAPI + Jinja2 approval queue, applications log, skill gaps, network, runs, source health
 ├── runner/     the autonomous discover->score->tailor loop

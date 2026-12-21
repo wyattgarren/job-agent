@@ -8,6 +8,11 @@
      <strong>{{ this_week }}</strong> this week &middot;
      <strong>{{ this_month }}</strong> this month &middot;
      <strong>{{ total_rejected }}</strong> total rejected</p>
+  {% if follow_up_count %}
+  <p><span class="badge badge-follow-up">{{ follow_up_count }} to follow up</span>
+     No reply after {{ follow_up_days }} days.
+     {% if follow_up_only %}<a href="/applications">Show all</a>{% else %}<a href="/applications?follow_up=true">Show only these</a>{% endif %}</p>
+  {% endif %}
   {% if other_status_counts %}
   <p>
     {% for row in other_status_counts %}
@@ -17,8 +22,23 @@
   {% endif %}
 </section>
 
+{% if funnel_by_board %}
 <section>
-  {% if entries %}
+  <h2>What happened next</h2>
+  <p class="footnote">Record each employer's reply with the Outcome column below. Interviews count
+     an application that reached an interview even if it was rejected later.</p>
+  {% if funnel_by_track | length > 1 %}
+  {% with rows = funnel_by_track, first_col = "Track" %}{% include "_funnel_table.html.jinja" %}{% endwith %}
+  {% endif %}
+  <h3>By board</h3>
+  {% with rows = funnel_by_board, first_col = "Board" %}{% include "_funnel_table.html.jinja" %}{% endwith %}
+</section>
+{% endif %}
+
+<section>
+  {% if follow_up_only and not entries %}
+  <p class="empty-state">Nothing to follow up on. <a href="/applications">Show all</a></p>
+  {% elif entries %}
   <table>
     <thead>
       <tr>
@@ -28,6 +48,7 @@
         <th>Location</th>
         <th>Tier</th>
         <th>Date applied</th>
+        <th>Outcome</th>
         <th>Links</th>
       </tr>
     </thead>
@@ -46,6 +67,12 @@
           {% endif %}
         </td>
         <td>{{ entry.applied_at.strftime('%b %d, %Y') if entry.applied_at else "-" }}</td>
+        <td>
+          {% with job = entry.job, status = entry.status, outcome_next = "/applications?follow_up=true" if follow_up_only else "/applications" %}
+          {% include "_outcome_badges.html.jinja" %}
+          <div>{% include "_outcome_controls.html.jinja" %}</div>
+          {% endwith %}
+        </td>
         <td>
           <a href="{{ entry.job.url }}" target="_blank" rel="noopener">posting</a>
           {% if entry.application and entry.application.resume_pdf_path %}

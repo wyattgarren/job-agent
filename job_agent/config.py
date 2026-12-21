@@ -276,6 +276,13 @@ class ScheduleSettings(BaseModel):
     internet_check_interval_seconds: float = 30.0
 
 
+class ApplicationTrackingSettings(BaseModel):
+    # An applied job with no outcome yet gets a "Follow up?" badge once
+    # this many days have passed since applying (or since the last
+    # follow-up Wyatt recorded).
+    follow_up_days: int = 10
+
+
 class Settings(BaseSettings):
     # Absolute, not ".env": pydantic-settings resolves a relative env_file
     # against the process's current working directory, not this file's
@@ -299,6 +306,7 @@ class Settings(BaseSettings):
     application_cap: ApplicationCapSettings = ApplicationCapSettings()
     expiry: ExpirySettings = ExpirySettings()
     schedule: ScheduleSettings = ScheduleSettings()
+    applications: ApplicationTrackingSettings = ApplicationTrackingSettings()
 
     ntfy_topic: str | None = None
     usajobs_api_key: str | None = None

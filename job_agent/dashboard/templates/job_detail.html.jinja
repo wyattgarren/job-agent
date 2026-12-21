@@ -100,6 +100,13 @@
 {% else %}
 <p>Applied manually{% if last_transition_at %} at {{ last_transition_at.strftime('%b %d, %Y %I:%M %p UTC') }}{% endif %}.</p>
 {% endif %}
+{% if status %}
+<section>
+  <h2>What happened next</h2>
+  <p>{% include "_outcome_badges.html.jinja" %}</p>
+  {% include "_outcome_controls.html.jinja" %}
+</section>
+{% endif %}
 {% elif job.state.value == "EXPIRED" %}
 <p class="empty-state">This posting is no longer available: {{ last_transition_reason }}</p>
 <div class="actions">

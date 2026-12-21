@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -8,7 +9,8 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlmodel import Session, select
 
-from job_agent.dashboard.deps import session_dependency
+from job_agent.config import Settings
+from job_agent.dashboard.deps import session_dependency, settings_dependency
 from job_agent.dashboard.view_helpers import (
     TRACK_CHOICES,
     TRACK_COOKIE,
@@ -21,6 +23,7 @@ from job_agent.dashboard.view_helpers import (
 )
 from job_agent.models import Application, Job, JobState, StateTransition
 from job_agent.network import connections_for_job, network_hits
+from job_agent.outcomes import OUTCOME_LABELS, application_status, events_by_job
 from job_agent.resume import load_master_resume
 
 router = APIRouter()
@@ -144,7 +147,12 @@ def _latest_application(session: Session, job_id: int) -> Application | None:
 
 
 @router.get("/jobs/{job_id}", response_class=HTMLResponse)
-def job_detail(request: Request, job_id: int, session: Session = Depends(session_dependency)):
+def job_detail(
+    request: Request,
+    job_id: int,
+    session: Session = Depends(session_dependency),
+    settings: Settings = Depends(settings_dependency),
+):
     job = session.get(Job, job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="Job not found")
@@ -162,6 +170,17 @@ def job_detail(request: Request, job_id: int, session: Session = Depends(session
     )
     last_transition = _last_transition(session, job_id)
 
+    # What happened after applying (outcomes.py). Outcomes don't add state
+    # transitions, so for an APPLIED job the last transition is the apply.
+    outcome_status = None
+    if job.state == JobState.APPLIED:
+        outcome_status = application_status(
+            events_by_job(session, [job_id])[job_id],
+            last_transition.timestamp if last_transition else None,
+            datetime.now(UTC),
+            settings.applications.follow_up_days,
+        )
+
     return templates.TemplateResponse(
         request,
         "job_detail.html.jinja",
@@ -177,6 +196,8 @@ def job_detail(request: Request, job_id: int, session: Session = Depends(session
             "last_transition_reason": last_transition.reason if last_transition else None,
             "last_transition_at": last_transition.timestamp if last_transition else None,
             "connections": connections_for_job(session, job),
+            "status": outcome_status,
+            "outcome_labels": OUTCOME_LABELS,
             "applied_count": applied_count(session),
             "ready_to_apply_count": ready_to_apply_count(session),
         },

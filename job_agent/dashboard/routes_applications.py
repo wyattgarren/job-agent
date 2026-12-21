@@ -3,19 +3,28 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, Request
-from fastapi.responses import HTMLResponse
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlmodel import Session, func, select
 
-from job_agent.dashboard.deps import session_dependency
+from job_agent.config import Settings
+from job_agent.dashboard.deps import session_dependency, settings_dependency
 from job_agent.dashboard.view_helpers import (
     applied_count,
     current_track,
     for_track,
     ready_to_apply_count,
 )
-from job_agent.models import Application, Job, JobState, StateTransition
+from job_agent.models import Application, Job, JobState, JobTrack, OutcomeKind, StateTransition
+from job_agent.outcomes import (
+    OUTCOME_LABELS,
+    application_status,
+    build_funnel,
+    events_by_job,
+    record_event,
+    undo_last_event,
+)
 
 router = APIRouter()
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
@@ -53,7 +62,8 @@ def _other_status_counts(session: Session, track=None) -> list[dict]:
 def _rejected_count(session: Session, track=None) -> int:
     # REJECTED = jobs the agent screened out (hard blocker, low score,
     # per-company cap) or that were rejected by hand on the dashboard.
-    # The app doesn't track employer rejections, so this is the only kind.
+    # Employer rejections after applying are outcomes (see outcomes.py),
+    # counted in the funnel instead.
     return session.exec(
         for_track(select(func.count()).select_from(Job).where(Job.state == JobState.REJECTED), track)
     ).one()
@@ -69,15 +79,27 @@ def _start_of_month(now: datetime) -> datetime:
 
 
 @router.get("/applications", response_class=HTMLResponse)
-def applications(request: Request, session: Session = Depends(session_dependency)):
+def applications(
+    request: Request,
+    follow_up: bool = False,
+    session: Session = Depends(session_dependency),
+    settings: Settings = Depends(settings_dependency),
+):
     track = current_track(request)
     jobs = session.exec(for_track(select(Job).where(Job.state == JobState.APPLIED), track)).all()
+    now = datetime.now(UTC)
+    events = events_by_job(session, (job.id for job in jobs))
 
     entries = []
     for job in jobs:
         applied_at = _applied_transition_at(session, job.id)
         application = _latest_application(session, job.id)
-        entries.append({"job": job, "applied_at": applied_at, "application": application})
+        status = application_status(
+            events[job.id], applied_at, now, settings.applications.follow_up_days
+        )
+        entries.append(
+            {"job": job, "applied_at": applied_at, "application": application, "status": status}
+        )
 
     # Oldest first to assign order numbers (#1 = first application),
     # falling back to job id for any row with no recorded transition
@@ -87,7 +109,16 @@ def applications(request: Request, session: Session = Depends(session_dependency
         entry["order_number"] = i
     entries.reverse()  # newest first for display, order_number kept
 
-    now = datetime.now(UTC)
+    # Funnels cover every application in the current track, even when the
+    # table below is narrowed to follow-ups.
+    track_names = {JobTrack.IT: "IT support", JobTrack.SALES: "Sales"}
+    funnel_by_track = build_funnel(entries, lambda e: track_names[e["job"].track])
+    # Each board in sources.yaml is named after its company, so this is
+    # also "which boards lead to interviews".
+    funnel_by_board = build_funnel(entries, lambda e: e["job"].company)
+    follow_up_count = sum(1 for e in entries if e["status"].follow_up_due)
+    shown = [e for e in entries if e["status"].follow_up_due] if follow_up else entries
+
     week_start = _start_of_week(now)
     month_start = _start_of_month(now)
 
@@ -99,7 +130,13 @@ def applications(request: Request, session: Session = Depends(session_dependency
         request,
         "applications.html.jinja",
         {
-            "entries": entries,
+            "entries": shown,
+            "follow_up_only": follow_up,
+            "follow_up_count": follow_up_count,
+            "follow_up_days": settings.applications.follow_up_days,
+            "funnel_by_track": funnel_by_track if track is None else [],
+            "funnel_by_board": funnel_by_board,
+            "outcome_labels": OUTCOME_LABELS,
             "total_applied": total_applied,
             "this_week": this_week,
             "this_month": this_month,
@@ -109,3 +146,38 @@ def applications(request: Request, session: Session = Depends(session_dependency
             "ready_to_apply_count": ready_to_apply_count(session),
         },
     )
+
+
+def _back_to(next_url: str, job_id: int) -> RedirectResponse:
+    # Only the Applications page (optionally its follow-up view) is an
+    # allowed return target besides the job itself, so this can't be an
+    # open redirect.
+    allowed = ("/applications", "/applications?follow_up=true")
+    url = next_url if next_url in allowed else f"/jobs/{job_id}"
+    return RedirectResponse(url=url, status_code=303)
+
+
+@router.post("/jobs/{job_id}/outcome")
+def set_outcome(
+    job_id: int,
+    kind: OutcomeKind = Form(...),
+    next: str = Form(default=""),
+    session: Session = Depends(session_dependency),
+):
+    job = session.get(Job, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.state != JobState.APPLIED:
+        raise HTTPException(status_code=409, detail=f"cannot record an outcome from state {job.state.value}")
+    record_event(session, job, kind)
+    return _back_to(next, job_id)
+
+
+@router.post("/jobs/{job_id}/outcome/undo")
+def undo_outcome(
+    job_id: int, next: str = Form(default=""), session: Session = Depends(session_dependency)
+):
+    if session.get(Job, job_id) is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    undo_last_event(session, job_id)
+    return _back_to(next, job_id)

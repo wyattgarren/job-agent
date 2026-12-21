@@ -1,0 +1,29 @@
+{# One application-funnel table (needs rows: list of outcomes.FunnelRow, first_col). #}
+<table class="funnel">
+  <thead>
+    <tr>
+      <th>{{ first_col }}</th>
+      <th>Applied</th>
+      <th>Interviews</th>
+      <th>Offers</th>
+      <th>Rejected</th>
+      <th>No response</th>
+      <th>Waiting</th>
+      <th>Interview rate</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td>{{ row.label }}</td>
+      <td>{{ row.applied }}</td>
+      <td>{{ row.interviews }}</td>
+      <td>{{ row.offers }}</td>
+      <td>{{ row.rejected }}</td>
+      <td>{{ row.no_response }}</td>
+      <td>{{ row.waiting }}</td>
+      <td>{{ row.interview_rate }}%</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
