@@ -10,7 +10,7 @@ from job_agent.config import Settings, load_sources
 from job_agent.discover.ashby import BOARD_URL_TEMPLATE as ASHBY_BOARD_URL_TEMPLATE
 from job_agent.discover.ashby import ashby_job_id
 from job_agent.discover.greenhouse import USER_AGENT
-from job_agent.discover.icims import extract_job_posting, iframe_url
+from job_agent.discover.icims import extract_job_posting, iframe_url, robots_allows
 from job_agent.discover.smartrecruiters import API_BASE as SMARTRECRUITERS_API_BASE
 from job_agent.discover.workday import _parse_workday_base_url
 from job_agent.models import ATSType, Job, JobState
@@ -124,6 +124,9 @@ def check_icims_alive(client: httpx.Client, job_url: str) -> bool | None:
     and an open one with a page carrying JobPosting JSON-LD."""
     url = iframe_url(job_url)
     try:
+        if not robots_allows(client, url):
+            logger.warning("robots.txt disallows %s; skipping liveness check", url)
+            return None
         response = client.get(url, timeout=_TIMEOUT_SECONDS, follow_redirects=True)
     except Exception as exc:  # noqa: BLE001
         logger.warning("Liveness check failed for %s: %s", url, exc)
