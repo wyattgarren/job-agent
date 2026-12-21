@@ -1,0 +1,10 @@
+{# Current outcome and follow-up badges for one applied job (needs status). #}
+{% if status.outcome %}
+<span class="badge outcome-{{ status.outcome.value | lower }}">{{ status.outcome_label }}</span>
+{% if status.reached_interview and status.outcome.value == "EMPLOYER_REJECTED" %}<span class="footnote">(after interview)</span>{% endif %}
+{% elif status.follow_up_due %}
+<span class="badge badge-follow-up" title="No reply yet. Worth a follow-up email?">Follow up?</span>
+{% else %}
+<span class="footnote">Waiting</span>
+{% endif %}
+{% if status.last_followed_up_at %}<div class="footnote">Followed up {{ status.last_followed_up_at.strftime('%b %d') }}</div>{% endif %}

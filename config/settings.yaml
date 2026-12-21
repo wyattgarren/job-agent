@@ -44,6 +44,13 @@ schedule:
   internet_wait_minutes: 10.0
   internet_check_interval_seconds: 30.0
 
+# Applications page: after you apply, record what happened (Interview,
+# Offer, Rejected by employer, No response). An application with no
+# outcome gets a "Follow up?" badge after follow_up_days; pressing
+# "Followed up" restarts the count.
+applications:
+  follow_up_days: 10
+
 # llm.model: null means "let the claude CLI use its own default model".
 # Set to a specific alias (e.g. "sonnet") to pin it.
 llm:

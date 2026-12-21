@@ -240,3 +240,30 @@ class Connection(SQLModel, table=True):
     @property
     def full_name(self) -> str:
         return f"{self.first_name} {self.last_name}".strip()
+
+
+class OutcomeKind(str, Enum):
+    """What happened after Wyatt applied, recorded by hand on the
+    dashboard. EMPLOYER_REJECTED is kept apart from JobState.REJECTED,
+    which means the agent (or Wyatt) screened the job out before applying."""
+
+    INTERVIEW = "INTERVIEW"
+    OFFER = "OFFER"
+    EMPLOYER_REJECTED = "EMPLOYER_REJECTED"
+    NO_RESPONSE = "NO_RESPONSE"
+    # Not an outcome: Wyatt followed up, which restarts the follow-up clock.
+    FOLLOWED_UP = "FOLLOWED_UP"
+
+
+class ApplicationEvent(SQLModel, table=True):
+    """One row per thing that happened to an applied job after Mark
+    applied (see job_agent/outcomes.py). A log rather than one status
+    column, so a job that went Interview -> Rejected still counts as
+    "reached interview" on the funnel. A new table, not new Job columns,
+    because init_db's create_all adds it to an existing database by
+    itself."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    job_id: int = Field(foreign_key="job.id", index=True)
+    kind: OutcomeKind
+    created_at: datetime = Field(default_factory=utcnow)
