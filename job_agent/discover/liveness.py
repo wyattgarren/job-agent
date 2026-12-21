@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from urllib.parse import urlparse
 
 import httpx
@@ -12,6 +13,7 @@ from job_agent.discover.ashby import ashby_job_id
 from job_agent.discover.greenhouse import USER_AGENT
 from job_agent.discover.icims import extract_job_posting, iframe_url, robots_allows
 from job_agent.discover.smartrecruiters import API_BASE as SMARTRECRUITERS_API_BASE
+from job_agent.discover.successfactors import extract_posting as extract_csb_posting
 from job_agent.discover.workday import _parse_workday_base_url
 from job_agent.models import ATSType, Job, JobState
 from job_agent.transitions import transition
@@ -144,6 +146,34 @@ def check_icims_alive(client: httpx.Client, job_url: str) -> bool | None:
     return None
 
 
+_CSB_FILLED_RE = re.compile(r"this position has been filled|job is no longer available", re.IGNORECASE)
+
+
+def check_successfactors_alive(client: httpx.Client, job_url: str) -> bool | None:
+    """A closed SuccessFactors posting still answers 200, but with "Sorry,
+    this position has been filled." and no JobPosting microdata (checked
+    live on careers.aflac.com 2026-12-21)."""
+    try:
+        if not robots_allows(client, job_url):
+            logger.warning("robots.txt disallows %s; skipping liveness check", job_url)
+            return None
+        response = client.get(job_url, timeout=_TIMEOUT_SECONDS, follow_redirects=True)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Liveness check failed for %s: %s", job_url, exc)
+        return None
+    if response.status_code in (404, 410):
+        return False
+    if not response.is_success:
+        logger.warning("Liveness check for %s returned unexpected status %d", job_url, response.status_code)
+        return None
+    if extract_csb_posting(response.text) is not None:
+        return True
+    if _CSB_FILLED_RE.search(response.text):
+        return False
+    logger.warning("Liveness check for %s found no JobPosting data", job_url)
+    return None
+
+
 def check_job_alive(job: Job, client: httpx.Client | None = None) -> bool | None:
     sources_by_name = {s["name"]: s for s in load_sources().get("sources", [])}
     source_cfg = sources_by_name.get(job.company)
@@ -167,6 +197,13 @@ def check_job_alive(job: Job, client: httpx.Client | None = None) -> bool | None
             return check_workday_alive(client, board_token, job.url)
         if job.ats_type == ATSType.ICIMS:
             return check_icims_alive(client, job.url)
+        if job.ats_type == ATSType.SUCCESSFACTORS:
+            return check_successfactors_alive(client, job.url)
+        if job.ats_type == ATSType.ONEUSG:
+            # A posting page needs a PeopleSoft session first, and a
+            # closed one has no known marker yet. Each run's full listing
+            # already expires delisted jobs (pipeline._missing_from_fetch).
+            return None
         if job.ats_type == ATSType.RSS:
             # The job's URL is a news post, which stays up after the
             # opening closes, so there's nothing reliable to check.

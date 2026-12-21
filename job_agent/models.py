@@ -31,6 +31,8 @@ class ATSType(str, Enum):
     SMARTRECRUITERS = "smartrecruiters"
     ICIMS = "icims"
     RSS = "rss"
+    SUCCESSFACTORS = "successfactors"
+    ONEUSG = "oneusg"
 
 
 class JobTrack(str, Enum):

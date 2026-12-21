@@ -8,7 +8,7 @@ import pytest
 import yaml
 from sqlmodel import select
 
-from job_agent.config import load_settings, load_sources
+from job_agent.config import load_settings
 from job_agent.discover import pipeline as pipeline_module
 from job_agent.discover.liveness import check_job_alive
 from job_agent.discover.rss import (
@@ -214,13 +214,8 @@ def test_rss_job_has_no_liveness_check(monkeypatch):
 # ---- config ----
 
 
-def test_gcsu_source_config():
+def test_rss_fetcher_has_no_configured_source_now():
+    # GCSU moved to OneUSG (see test_discover_oneusg.py); the RSS fetcher
+    # stays for any future news-feed-only employer.
     sources = yaml.safe_load((Path(__file__).parent.parent / "config" / "sources.yaml").read_text())["sources"]
-    gcsu = next(s for s in sources if s["name"] == COMPANY)
-    assert gcsu["ats"] == "rss"
-    assert gcsu["board_token"] == FEED_URL
-    assert gcsu["title_prefix"] == "Position posting:"
-    assert gcsu["location"] == "Milledgeville, GA"
-    assert ApplyMode(gcsu["apply_mode"]) == ApplyMode.MANUAL
-    assert "Technology Support" in gcsu["keywords"]
-    assert any(s["name"] == COMPANY for s in load_sources()["sources"])
+    assert not [s for s in sources if s["ats"] == "rss"]
