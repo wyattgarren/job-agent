@@ -368,6 +368,22 @@ sources:
     manual_apply_reason: "iCIMS requires a candidate account"
     keywords: *it_keywords
 
+  # Georgia College & State University (Milledgeville). Its OneUSG careers
+  # site needs an account, but IT announces each of its openings as a
+  # "Position posting: <title>" news post, and the news site's
+  # Information Technology category has a public RSS feed (robots.txt
+  # allows it; checked live 2026-12-21). One request per run. Items
+  # without the title_prefix are ordinary IT news and are skipped. The
+  # feed has no location field, so every posting gets `location`.
+  - name: "Georgia College & State University"
+    ats: rss
+    board_token: "https://frontpage.gcsu.edu/taxonomy/term/383/feed"
+    title_prefix: "Position posting:"
+    location: "Milledgeville, GA"
+    apply_mode: manual
+    manual_apply_reason: "Apply through the link in the GCSU post (OneUSG requires an account)"
+    keywords: *it_keywords
+
   # Team Georgia Careers: the State of Georgia's own job board
   # (careers.georgia.gov) is a front end for this Workday site, so the
   # existing Workday fetcher reads it through Workday's public job-board
