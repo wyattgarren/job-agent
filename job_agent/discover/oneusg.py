@@ -177,6 +177,10 @@ class OneUsgFetcher(SourceFetcher):
         # Every Job ID in the full listing, before title filtering -- the
         # "everything currently listed" signal for expiry.
         self.listed_ids: set[str] = set()
+        # True when the listing stopped short of "N jobs found" (MAX_PAGES
+        # hit, or "more" added nothing). listed_ids is then incomplete, so
+        # the pipeline must not expire stored jobs that just didn't load.
+        self.truncated = False
 
     def _post(self, page: str, action: str) -> str:
         fields = parse_form_state(page)
@@ -203,7 +207,8 @@ class OneUsgFetcher(SourceFetcher):
             rows = more
             pages += 1
         if len(rows) < total:
-            logger.warning("OneUSG site %s: loaded %d of %d jobs", site_id, len(rows), total)
+            logger.warning("OneUSG site %s: loaded %d of %d jobs; skipping expiry this run", site_id, len(rows), total)
+            self.truncated = True
         return rows
 
     def fetch_jobs(self, source_cfg: dict) -> list[RawJob]:

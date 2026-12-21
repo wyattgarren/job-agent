@@ -170,12 +170,27 @@ def test_single_page_needs_no_more_post():
     assert [p["ICAction"] for p in transport.posts] == [VIEW_ALL_ACTION]
 
 
-def test_more_that_adds_nothing_stops():
+def test_more_that_adds_nothing_stops_and_marks_truncated():
     transport = PeopleSoft(page2=PAGE1)
     fetcher = _fetcher(transport)
     fetcher.fetch_jobs(SOURCE)
     assert [p["ICAction"] for p in transport.posts] == [VIEW_ALL_ACTION, MORE_ACTION]
     assert fetcher.listed_ids == {"306992", "306950"}
+    assert fetcher.truncated is True
+
+
+def test_full_listing_is_not_truncated():
+    fetcher = _fetcher(PeopleSoft())
+    fetcher.fetch_jobs(SOURCE)
+    assert fetcher.truncated is False
+
+
+def test_max_pages_marks_truncated(monkeypatch):
+    monkeypatch.setattr(oneusg_module, "MAX_PAGES", 1)
+    fetcher = _fetcher(PeopleSoft())
+    fetcher.fetch_jobs(SOURCE)
+    assert fetcher.listed_ids == {"306992", "306950"}
+    assert fetcher.truncated is True
 
 
 def test_detail_failure_keeps_row_with_fallback_description():
@@ -246,6 +261,19 @@ def test_pipeline_keeps_listed_job_and_counts_full_listing(session, monkeypatch)
     run = session.exec(select(SourceRun)).one()
     assert run.status == SourceRunStatus.OK
     assert run.fetched == 3
+
+
+def test_pipeline_short_listing_expires_nothing(session, monkeypatch):
+    # Real fetcher, "more" stops early: 306001 never loads but is still live.
+    stored = Job(
+        external_id="306001", ats_type=ATSType.ONEUSG, company="Middle Georgia State University",
+        title="IT Support Specialist", url=posting_url("83000", "306001"), state=JobState.PENDING_APPROVAL,
+    )
+    session.add(stored)
+    session.commit()
+    _run(session, monkeypatch, _fetcher(PeopleSoft(page2=PAGE1)))
+    session.refresh(stored)
+    assert stored.state == JobState.PENDING_APPROVAL
 
 
 def test_pipeline_expires_delisted_job(session, monkeypatch):
