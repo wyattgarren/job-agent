@@ -19,7 +19,10 @@ ALIASES = load_aliases()  # the real config/skill_aliases.yaml
 
 MASTER = {
     "summary": "MIS graduate.",
-    "skills": ["Active Directory", "Python"],
+    "skills": [
+        {"name": "Active Directory", "category": "Systems"},
+        {"name": "Python", "category": "Scripting and tools"},
+    ],
     "experience": [
         {"title": "Help Desk Technician", "bullets": ["Resolved tickets in Zendesk."]},
     ],

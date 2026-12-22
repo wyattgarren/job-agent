@@ -204,7 +204,7 @@ def held_qualifications(master_resume: dict, aliases: Aliases) -> HeldQualificat
     # Coursework/in-progress certs aren't held, so they stay out of the
     # text used for skill matching too.
     chunks: list[str] = [master_resume.get("summary") or ""]
-    chunks += master_resume.get("skills", []) or []
+    chunks += [s.get("name") or "" for s in master_resume.get("skills", []) or []]
     for exp in master_resume.get("experience", []) or []:
         chunks.append(exp.get("title") or "")
         chunks += exp.get("bullets", []) or []
