@@ -24,9 +24,11 @@ from job_agent.discover.ghost import (
 from job_agent.discover.greenhouse import GreenhouseFetcher
 from job_agent.discover.icims import IcimsFetcher
 from job_agent.discover.lever import LeverFetcher
+from job_agent.discover.oneusg import OneUsgFetcher
 from job_agent.discover.rss import RssFetcher
 from job_agent.discover.smartrecruiters import SmartRecruitersFetcher
 from job_agent.discover.source_health import prune_source_runs, record_source_run
+from job_agent.discover.successfactors import SuccessFactorsFetcher
 from job_agent.discover.usajobs import UsaJobsFetcher
 from job_agent.discover.workday import WorkdayFetcher, _parse_workday_base_url, workday_path_suffix
 from job_agent.models import (
@@ -51,6 +53,8 @@ FETCHERS = {
     ATSType.USAJOBS: UsaJobsFetcher,
     ATSType.ICIMS: IcimsFetcher,
     ATSType.RSS: RssFetcher,
+    ATSType.SUCCESSFACTORS: SuccessFactorsFetcher,
+    ATSType.ONEUSG: OneUsgFetcher,
 }
 
 # Every state except APPLIED (never touch -- postings close after people
@@ -109,7 +113,14 @@ _stale_boards: list[str] = []
 # posting is old" says nothing about the board as a whole. RSS feeds
 # return only the openings among their news posts, and a school can go
 # months between openings.
-_PREFILTERED_ATS = {ATSType.WORKDAY, ATSType.USAJOBS, ATSType.ICIMS, ATSType.RSS}
+_PREFILTERED_ATS = {
+    ATSType.WORKDAY,
+    ATSType.USAJOBS,
+    ATSType.ICIMS,
+    ATSType.RSS,
+    ATSType.SUCCESSFACTORS,
+    ATSType.ONEUSG,
+}
 
 
 def _error_text(exc: BaseException) -> str:
@@ -247,10 +258,11 @@ def _missing_from_fetch(
                 missing.append(job)
         return missing
 
-    if ats == ATSType.ICIMS:
+    if ats in (ATSType.ICIMS, ATSType.SUCCESSFACTORS, ATSType.ONEUSG):
         # Like Workday, fetch_jobs() only returns keyword matches, so diff
-        # against every posting id in the sitemap instead. external_id is
-        # the iCIMS posting id.
+        # against every posting id in the full listing (the sitemap, or
+        # OneUSG's "View All Jobs" list) instead. external_id is the
+        # site's own posting id.
         listed_ids = getattr(fetcher, "listed_ids", set())
         return [job for job in candidates if job.external_id not in listed_ids]
 

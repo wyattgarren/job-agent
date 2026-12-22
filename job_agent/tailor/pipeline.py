@@ -27,6 +27,8 @@ _APPLY_NOTES = {
     ATSType.WORKDAY: "Workday requires an account",
     ATSType.USAJOBS: "USAJobs requires a login to apply",
     ATSType.ICIMS: "iCIMS requires a candidate account",
+    ATSType.SUCCESSFACTORS: "SuccessFactors requires a candidate account",
+    ATSType.ONEUSG: "OneUSG requires an applicant account",
 }
 
 

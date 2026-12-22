@@ -59,6 +59,14 @@ keywords: &it_keywords
   # Server Engineer". Both exact phrases, so they don't widen anything else.
   - "Microsystems Analyst"
   - "Associate Server Engineer"
+  # University System of Georgia titles (added Dec 2026): USG schools
+  # post "Systems Support Specialist I", "Systems Support Analyst" and
+  # "IT Systems Support Associate", which "Systems Support Tech" misses.
+  - "Systems Support Specialist"
+  - "Systems Support Analyst"
+  - "Systems Support Associate"
+  # Fulton County Schools' school-based IT role.
+  - "School Technology Specialist"
 
 # Sales track (added Dec 2026): entry-level, preferably IT/tech sales.
 # Matched against the job TITLE only, as whole words -- see
@@ -400,20 +408,119 @@ sources:
     manual_apply_reason: "iCIMS requires a candidate account"
     keywords: *it_keywords
 
-  # Georgia College & State University (Milledgeville). Its OneUSG careers
-  # site needs an account, but IT announces each of its openings as a
-  # "Position posting: <title>" news post, and the news site's
-  # Information Technology category has a public RSS feed (robots.txt
-  # allows it; checked live 2026-12-21). One request per run. Items
-  # without the title_prefix are ordinary IT news and are skipped. The
-  # feed has no location field, so every posting gets `location`.
+  # University System of Georgia schools (added Dec 2026). Every USG
+  # school posts its staff and student jobs on OneUSG Careers, a shared
+  # Oracle PeopleSoft site; board_token is the school's SiteId. Searching
+  # needs no account (only applying does) and the host has no robots.txt;
+  # see discover/oneusg.py. Checked live 2026-12-21: Georgia Tech 239 jobs,
+  # Kennesaw State 261, UNG 262, Georgia Gwinnett 200, Middle Georgia
+  # State 86, GCSU 47, Atlanta Metropolitan 18, USG System Office 34.
+  # Locations are campus names; location_aliases maps the ones that name
+  # no city, and a one-campus school gets a fixed `location`. Campuses
+  # outside the configured areas (MGA Cochran/Eastman/Dublin, UNG Oconee/
+  # Blue Ridge, GT Savannah) are left as-is, so the location filter drops
+  # them.
+  #
+  # GCSU used to be read from its IT news RSS feed, which only carried
+  # IT-department openings, often weeks late; OneUSG lists all of them.
   - name: "Georgia College & State University"
-    ats: rss
-    board_token: "https://frontpage.gcsu.edu/taxonomy/term/383/feed"
-    title_prefix: "Position posting:"
+    ats: oneusg
+    board_token: "36000"
     location: "Milledgeville, GA"
     apply_mode: manual
-    manual_apply_reason: "Apply through the link in the GCSU post (OneUSG requires an account)"
+    manual_apply_reason: "OneUSG requires an applicant account"
+    keywords: *it_keywords
+
+  - name: "Middle Georgia State University"
+    ats: oneusg
+    board_token: "83000"
+    location_aliases:
+      # The university-wide label, used for Macon-based and online jobs.
+      "Middle GA State University": "Macon, GA"
+    apply_mode: manual
+    manual_apply_reason: "OneUSG requires an applicant account"
+    keywords: *it_keywords
+
+  - name: "Georgia Institute of Technology"
+    ats: oneusg
+    board_token: "3000"
+    apply_mode: manual
+    manual_apply_reason: "OneUSG requires an applicant account"
+    keywords: *it_keywords
+
+  - name: "Kennesaw State University"
+    ats: oneusg
+    board_token: "43000"
+    apply_mode: manual
+    manual_apply_reason: "OneUSG requires an applicant account"
+    keywords: *it_keywords
+
+  - name: "University of North Georgia"
+    ats: oneusg
+    board_token: "53000"
+    location_aliases:
+      "UNG - Multi Campus": "Gainesville, GA"
+      "University of North Georgia": "Dahlonega, GA"
+    apply_mode: manual
+    manual_apply_reason: "OneUSG requires an applicant account"
+    keywords: *it_keywords
+
+  - name: "Georgia Gwinnett College"
+    ats: oneusg
+    board_token: "40000"
+    location: "Lawrenceville, GA"
+    apply_mode: manual
+    manual_apply_reason: "OneUSG requires an applicant account"
+    keywords: *it_keywords
+
+  - name: "Atlanta Metropolitan State College"
+    ats: oneusg
+    board_token: "61000"
+    location: "Atlanta, GA"
+    apply_mode: manual
+    manual_apply_reason: "OneUSG requires an applicant account"
+    keywords: *it_keywords
+
+  # The USG System Office: its own IT department (USG Information Tech
+  # Services) and the Shared Services Center in Sandersville.
+  - name: "University System of Georgia"
+    ats: oneusg
+    board_token: "98000"
+    location_aliases:
+      "USO-Information Tech Services": "Atlanta, GA"
+      "USO-TW Building ATL": "Atlanta, GA"
+      "USO-GA Public Library Svc": "Atlanta, GA"
+      "USO-Shared Services Center": "Sandersville, GA"
+    apply_mode: manual
+    manual_apply_reason: "OneUSG requires an applicant account"
+    keywords: *it_keywords
+
+  # SAP SuccessFactors career sites (added Dec 2026); see
+  # discover/successfactors.py. robots.txt allows the sitemap and job
+  # pages (it disallows /services/, the RSS feeds, which aren't used).
+  # Fulton County Schools (Sandy Springs office, schools across north
+  # and south Fulton) had 157 postings when checked 2026-12-21, including
+  # "Technical Support Specialist II" and "School Technology Specialist".
+  - name: "Fulton County Schools"
+    ats: successfactors
+    board_token: "https://jobs.fultonschools.org"
+    apply_mode: manual
+    manual_apply_reason: "SuccessFactors requires a candidate account"
+    keywords: *it_keywords
+
+  # Aflac posts most jobs as "GA, US, 31999" -- its Columbus, GA
+  # headquarters ZIP -- with no city. The alias names it Columbus, which
+  # isn't in the configured areas, so only Aflac's remote US roles (IT
+  # apprentice, support analyst...) get through. Add Columbus to
+  # settings.yaml's georgia_cities to see the on-site ones too.
+  - name: "Aflac"
+    ats: successfactors
+    board_token: "https://careers.aflac.com"
+    location_aliases:
+      "GA, US, 31999": "Columbus, GA"
+      "GA, US": "Columbus, GA"
+    apply_mode: manual
+    manual_apply_reason: "SuccessFactors requires a candidate account"
     keywords: *it_keywords
 
   # Team Georgia Careers: the State of Georgia's own job board
