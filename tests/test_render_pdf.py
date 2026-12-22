@@ -10,6 +10,7 @@ from job_agent.tailor.render_pdf import (
     _format_month_year,
     render_cover_letter_pdf,
     render_resume_pdf,
+    strip_signoff,
 )
 
 _ENTITY_RE = re.compile(r"&[a-zA-Z]+;")
@@ -152,3 +153,38 @@ def test_render_cover_letter_pdf_creates_file(tmp_path: Path):
     assert result == output_path
     assert output_path.exists()
     assert output_path.stat().st_size > 0
+
+
+# --- Cover letter sign-off: the template appends its own "Sincerely,
+# {{ contact.name }}" -- strip_signoff removes a duplicate one the LLM
+# left in the body, without ever touching mid-paragraph text. -------------
+
+
+def test_strip_signoff_removes_trailing_sincerely_and_name():
+    body = "I would be a strong fit for this role.\n\nSincerely,\nWyatt Garren"
+    assert strip_signoff(body, "Wyatt Garren") == "I would be a strong fit for this role."
+
+
+def test_strip_signoff_leaves_body_with_no_signoff_unchanged():
+    body = "I would be a strong fit for this role."
+    assert strip_signoff(body, "Wyatt Garren") == body
+
+
+def test_strip_signoff_does_not_touch_mid_paragraph_thank_you():
+    body = "Thank you for your time and consideration; I look forward to hearing from you."
+    assert strip_signoff(body, "Wyatt Garren") == body
+
+
+def test_strip_signoff_handles_other_closing_words_and_bare_name():
+    assert strip_signoff("Great fit.\n\nBest regards,\nWyatt Garren", "Wyatt Garren") == "Great fit."
+    assert strip_signoff("Great fit.\n\nRegards,", "Wyatt Garren") == "Great fit."
+    assert strip_signoff("Great fit.\n\nWyatt Garren", "Wyatt Garren") == "Great fit."
+
+
+def test_render_cover_letter_pdf_strips_duplicate_signoff(tmp_path: Path):
+    content = {**TAILORED, "cover_letter": "I would be a strong fit for this role.\n\nSincerely,\nWyatt Garren"}
+    output_path = tmp_path / "cover_letter.pdf"
+    render_cover_letter_pdf(content, MASTER, "IT Support Technician", "GitLab", output_path)
+
+    text = _extract_text(output_path)
+    assert text.count("Sincerely") == 1

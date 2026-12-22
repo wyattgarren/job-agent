@@ -4,7 +4,7 @@ import json
 import re
 from dataclasses import dataclass, field
 
-from job_agent.resume import education_honors, summary_opening
+from job_agent.resume import education_honors, skill_categories, summary_opening
 
 _WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9+/#.\-]*")
 _NUMBER_RE = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?%?|\d+(?:\.\d+)?%?")
@@ -68,7 +68,7 @@ def normalize(text: str) -> str:
 def _master_corpus_text(master: dict) -> str:
     contact = master.get("contact", {}) or {}
     chunks: list[str] = [master.get("summary", "") or "", contact.get("name") or ""]
-    chunks += master.get("skills", []) or []
+    chunks += [s.get("name") or "" for s in master.get("skills", []) or []]
     chunks += [c.get("name") or "" for c in (master.get("certifications", []) or [])]
     for edu in master.get("education", []) or []:
         chunks += [
@@ -99,7 +99,23 @@ def _master_numbers(master_text: str) -> set[str]:
 
 
 def _master_skill_set(master: dict) -> set[str]:
-    return {normalize(s) for s in master.get("skills", []) or []}
+    return {normalize(s["name"]) for s in master.get("skills", []) or [] if s.get("name")}
+
+
+# Filler skill phrases that must never appear on a tailored resume, even
+# though they're real master resume entries -- extend this set over time.
+_FILLER_SKILLS = {"networking fundamentals"}
+
+
+def _master_skill_category_map(master: dict) -> dict[str, str | None]:
+    """normalized skill name -> its category exactly as spelled in the
+    master resume (None if the master resume hasn't been migrated to
+    categorized skills yet)."""
+    return {
+        normalize(s["name"]): s.get("category")
+        for s in master.get("skills", []) or []
+        if s.get("name")
+    }
 
 
 def _master_word_set(master_text: str) -> set[str]:
@@ -217,6 +233,72 @@ def check_skills_subset(tailored_skills: list[str], master_skills: set[str]) -> 
         for skill in tailored_skills
         if normalize(skill) not in master_skills
     ]
+
+
+def check_skill_groups(skill_groups: list[dict], master: dict) -> list[FlagItem]:
+    """4-5 groups, each labeled with one of the master resume's real skill
+    categories, each skill under its real category, no filler phrases.
+
+    If the master resume hasn't been migrated to categorized skills yet
+    (any skill has category=None), return exactly one flag instead of
+    flagging every group against categories that don't exist yet."""
+    category_map = _master_skill_category_map(master)
+    if any(cat is None for cat in category_map.values()):
+        return [
+            FlagItem(
+                category="master_data",
+                token="master_resume.yaml skills need categories (see README)",
+                field="skill_groups",
+            )
+        ]
+
+    canonical_labels = {normalize(c) for c in skill_categories(master)}
+    flags: list[FlagItem] = []
+
+    if not (4 <= len(skill_groups) <= 5):
+        flags.append(FlagItem(category="skill_group_count", token=str(len(skill_groups)), field="skill_groups"))
+
+    for group in skill_groups:
+        label = group.get("label") or ""
+        if normalize(label) not in canonical_labels:
+            flags.append(FlagItem(category="skill_group_label", token=label, field="skill_groups"))
+        for skill in group.get("skills", []) or []:
+            norm = normalize(skill)
+            if norm in _FILLER_SKILLS:
+                flags.append(FlagItem(category="skill_filler", token=skill, field="skill_groups"))
+                continue
+            actual_category = category_map.get(norm)
+            if actual_category is not None and normalize(actual_category) != normalize(label):
+                flags.append(FlagItem(category="skill_group_membership", token=skill, field="skill_groups"))
+
+    return flags
+
+
+def check_project_identity(tailored_projects: list[dict], master_projects: list[dict]) -> list[FlagItem]:
+    master_names = {normalize(p.get("name") or "") for p in master_projects}
+    return [
+        FlagItem(category="project_identity", token=p.get("name") or "", field="projects")
+        for p in tailored_projects
+        if normalize(p.get("name") or "") not in master_names
+    ]
+
+
+def check_project_bullets_verbatim(tailored_projects: list[dict], master_projects: list[dict]) -> list[FlagItem]:
+    """Project bullets may only be selected and reordered, never reworded
+    -- this is what keeps fixed wording like AI-assistance labels intact."""
+    master_by_name = {normalize(p.get("name") or ""): p for p in master_projects}
+    flags: list[FlagItem] = []
+    for p in tailored_projects:
+        master_entry = master_by_name.get(normalize(p.get("name") or ""))
+        if master_entry is None:
+            continue  # already flagged by check_project_identity
+        master_bullet_set = {normalize(b) for b in master_entry.get("bullets", []) or []}
+        for bullet in p.get("bullets", []) or []:
+            if normalize(bullet) not in master_bullet_set:
+                flags.append(
+                    FlagItem(category="project_bullet", token=bullet, field=f"project_bullets:{p.get('name')}")
+                )
+    return flags
 
 
 def check_experience_identity(
@@ -501,9 +583,19 @@ def validate_tailored_content(
         flags += check_sales_claims(text, field_name, master_sales_text)
 
     flags += check_summary_opening(tailored.get("summary", "") or "", master)
-    flags += check_skills_subset(tailored.get("skills", []) or [], master_skills)
+
+    skill_groups = tailored.get("skill_groups", []) or []
+    flat_skills = [s for g in skill_groups for s in g.get("skills", []) or []]
+    flags += check_skill_groups(skill_groups, master)
+    flags += check_skills_subset(flat_skills, master_skills)
+
     flags += check_experience_identity(
         tailored.get("experience", []) or [], master.get("experience", []) or []
     )
+
+    tailored_projects = tailored.get("projects", []) or []
+    master_projects = master.get("projects", []) or []
+    flags += check_project_identity(tailored_projects, master_projects)
+    flags += check_project_bullets_verbatim(tailored_projects, master_projects)
 
     return ValidationReport(passed=len(flags) == 0, flags=flags)

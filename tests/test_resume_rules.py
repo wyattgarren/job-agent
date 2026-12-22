@@ -28,6 +28,13 @@ OPENING = (
 )
 ETS = "93rd percentile nationally on the ETS Major Field Test in Business"
 
+_SKILL_GROUP_LABELS = ["Systems", "Networking", "Scripting and tools", "Support"]
+
+
+def _skill_groups(**by_label: list[str]) -> list[dict]:
+    return [{"label": label, "skills": by_label.get(label, [])} for label in _SKILL_GROUP_LABELS]
+
+
 MASTER = {
     "contact": {"name": "Wyatt Garren", "email": "w@example.com", "phone": "555-0100", "location": "GA"},
     # Folded YAML (">") leaves single spaces, but line breaks are tolerated too.
@@ -35,7 +42,12 @@ MASTER = {
         "College graduate with a BBA in Management Information Systems (Georgia College & State University,\n"
         "  December 2026) seeking an entry-level IT Technician role, with hands-on help desk experience."
     ),
-    "skills": ["Active Directory", "Python"],
+    "skills": [
+        {"name": "Active Directory", "category": "Systems"},
+        {"name": "Python", "category": "Scripting and tools"},
+        {"name": "DNS", "category": "Networking"},
+        {"name": "Ticketing", "category": "Support"},
+    ],
     "education": [
         {
             "institution": "Georgia College & State University",
@@ -65,7 +77,7 @@ GOOD_SUMMARY = OPENING + " seeking an entry-level sales role, with hands-on help
 def _tailored(summary: str = GOOD_SUMMARY) -> dict:
     return {
         "summary": summary,
-        "skills": ["Python"],
+        "skill_groups": _skill_groups(**{"Scripting and tools": ["Python"]}),
         "experience": [
             {
                 "company": "Campus IT",
@@ -133,7 +145,7 @@ def test_tailor_retries_when_opening_is_dropped():
 
 def _html(master: dict, tailored: dict) -> str:
     ctx = _resume_context(tailored, master)
-    return _env.get_template("resume.html.jinja").render(layout=LAYOUTS[0], **ctx)
+    return _env.get_template("resume.html.jinja").render(layout=LAYOUTS[0], projects_first=False, **ctx)
 
 
 def test_education_comes_right_after_summary():

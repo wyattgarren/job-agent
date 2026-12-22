@@ -2,17 +2,38 @@ from __future__ import annotations
 
 import pytest
 
-from job_agent.tailor.validator import validate_free_text, validate_tailored_content
+from job_agent.tailor.validator import (
+    check_project_bullets_verbatim,
+    check_project_identity,
+    check_skill_groups,
+    validate_free_text,
+    validate_tailored_content,
+)
+
+# Every tailored-content fixture in this file uses these 4 group labels,
+# matching the categories assigned to MASTER's (and _SALES_MASTER's)
+# skills below -- see _skill_groups().
+_SKILL_GROUP_LABELS = ["Systems", "Networking", "Scripting and tools", "Support"]
+
+
+def _skill_groups(**by_label: list[str]) -> list[dict]:
+    """4 validly-labeled skill groups; skills populated from keyword args
+    (use the label as written, e.g. Systems=[...]), omitted labels get an
+    empty list. Covers check_skill_groups' structural requirements (4-5
+    groups, real labels) without asserting anything about which specific
+    skills a test cares about."""
+    return [{"label": label, "skills": by_label.get(label, [])} for label in _SKILL_GROUP_LABELS]
+
 
 MASTER = {
     "contact": {"name": "Wyatt Garren", "email": "w@example.com", "phone": "555", "location": "GA"},
     "summary": "MIS graduate with hands-on IT support experience.",
     "skills": [
-        "Windows Server",
-        "Active Directory",
-        "Networking (TCP/IP, DNS, DHCP)",
-        "Python",
-        "SQL",
+        {"name": "Windows Server", "category": "Systems"},
+        {"name": "Active Directory", "category": "Systems"},
+        {"name": "Networking (TCP/IP, DNS, DHCP)", "category": "Networking"},
+        {"name": "Python", "category": "Scripting and tools"},
+        {"name": "SQL", "category": "Support"},
     ],
     "education": [
         {"institution": "Georgia College", "degree": "BBA", "field": "MIS", "grad_date": "2026-12", "gpa": 3.35}
@@ -38,7 +59,7 @@ MASTER = {
 def test_faithful_rewording_passes():
     tailored = {
         "summary": "MIS graduate with a hands-on IT support background.",
-        "skills": ["Active Directory", "Windows Server"],
+        "skill_groups": _skill_groups(Systems=["Active Directory", "Windows Server"]),
         "experience": [
             {
                 "company": "Acme Corp",
@@ -59,7 +80,7 @@ def test_faithful_rewording_passes():
 def test_fabricated_skill_is_flagged():
     tailored = {
         "summary": "MIS graduate skilled in Kubernetes.",
-        "skills": ["Kubernetes", "Windows Server"],
+        "skill_groups": _skill_groups(Systems=["Windows Server"], Networking=["Kubernetes"]),
         "experience": [{"company": "Acme Corp", "title": "IT Support Intern", "bullets": []}],
         "cover_letter": "",
     }
@@ -72,7 +93,7 @@ def test_fabricated_skill_is_flagged():
 def test_fabricated_number_is_flagged():
     tailored = {
         "summary": "MIS graduate.",
-        "skills": [],
+        "skill_groups": _skill_groups(),
         "experience": [
             {
                 "company": "Acme Corp",
@@ -90,7 +111,7 @@ def test_fabricated_number_is_flagged():
 def test_fabricated_employer_is_flagged():
     tailored = {
         "summary": "MIS graduate.",
-        "skills": [],
+        "skill_groups": _skill_groups(),
         "experience": [{"company": "Globex Inc", "title": "Sysadmin", "bullets": []}],
         "cover_letter": "",
     }
@@ -102,7 +123,7 @@ def test_fabricated_employer_is_flagged():
 def test_existing_master_numbers_do_not_false_positive():
     tailored = {
         "summary": "Resolved 50+ help desk tickets per week at Acme Corp.",
-        "skills": ["Python", "SQL"],
+        "skill_groups": _skill_groups(**{"Scripting and tools": ["Python"], "Support": ["SQL"]}),
         "experience": [
             {
                 "company": "Acme Corp",
@@ -143,7 +164,7 @@ def test_real_gpa_does_not_false_positive_as_fabricated_number():
 def test_cover_letter_boilerplate_does_not_false_positive():
     tailored = {
         "summary": "MIS graduate.",
-        "skills": [],
+        "skill_groups": _skill_groups(),
         "experience": [],
         "cover_letter": (
             "Dear Hiring Team, I'm excited to apply. "
@@ -157,7 +178,7 @@ def test_cover_letter_boilerplate_does_not_false_positive():
 def test_target_job_title_and_company_are_allowed_in_cover_letter():
     tailored = {
         "summary": "MIS graduate.",
-        "skills": [],
+        "skill_groups": _skill_groups(),
         "experience": [],
         "cover_letter": "I'd love to join GitLab as an IT Support Specialist.",
     }
@@ -176,7 +197,7 @@ def test_thousands_separator_number_matches_master_without_trailing_comma_bug():
     ]
     tailored_bad_sentence = {
         "summary": "MIS graduate.",
-        "skills": [],
+        "skill_groups": _skill_groups(),
         "experience": [],
         "cover_letter": "In 2026, I will graduate.",
     }
@@ -200,7 +221,7 @@ def test_real_employer_abbreviation_with_period_does_not_false_positive():
     ]
     tailored = {
         "summary": "MIS graduate.",
-        "skills": [],
+        "skill_groups": _skill_groups(),
         "experience": [],
         "cover_letter": "My seasonal work for Martin Robbins Fence Co. involved hands-on installation.",
     }
@@ -236,10 +257,10 @@ def test_slash_joined_compound_of_two_real_skills_does_not_false_positive():
     # continuation char) -- neither individually nor as a compound did
     # the old code recognize it, even though both halves are real.
     master = dict(MASTER)
-    master["skills"] = MASTER["skills"] + ["JavaScript"]
+    master["skills"] = MASTER["skills"] + [{"name": "JavaScript", "category": "Scripting and tools"}]
     tailored = {
         "summary": "Built a game in Python/JavaScript with a teammate.",
-        "skills": [],
+        "skill_groups": _skill_groups(),
         "experience": [],
         "cover_letter": "",
     }
@@ -252,7 +273,7 @@ def test_slash_joined_compound_with_one_fabricated_half_still_flagged():
     # just because it's slash-joined with a real one.
     tailored = {
         "summary": "Built a game in Python/Rust with a teammate.",
-        "skills": [],
+        "skill_groups": _skill_groups(),
         "experience": [],
         "cover_letter": "",
     }
@@ -275,7 +296,7 @@ def test_fabricated_company_ending_in_abbreviation_still_flagged():
     ]
     tailored = {
         "summary": "MIS graduate.",
-        "skills": [],
+        "skill_groups": _skill_groups(),
         "experience": [],
         "cover_letter": "I previously worked at Quantum Dynamics Co. as a technician.",
     }
@@ -351,7 +372,7 @@ def test_job_description_division_names_still_flag():
 def test_bullet_leading_verbs_are_sentence_initial():
     tailored = {
         "summary": "",
-        "skills": [],
+        "skill_groups": _skill_groups(),
         "experience": [
             {
                 "company": "Acme Corp",
@@ -419,7 +440,7 @@ def test_honest_in_progress_and_generic_certification_wording_passes():
 def test_certification_claim_checked_in_tailored_bullets():
     tailored = {
         "summary": "",
-        "skills": [],
+        "skill_groups": _skill_groups(),
         "experience": [
             {"company": "Acme Corp", "title": "IT Support Intern", "bullets": ["Supported users as an AWS-certified tech"]}
         ],
@@ -433,7 +454,7 @@ def test_job_title_phrase_only_allowed_in_cover_letter():
     title = "Customer Services Rep 1"
     tailored = {
         "summary": f"Seeking a {title} role.",
-        "skills": [],
+        "skill_groups": _skill_groups(),
         "experience": [{"company": "Acme Corp", "title": "IT Support Intern", "bullets": []}],
         "cover_letter": f"I am applying for the {title} position.",
     }
@@ -482,7 +503,12 @@ def test_real_employer_near_earned_claim_passes():
 
 _SALES_MASTER = {
     "summary": "MIS graduate with help desk experience and an ideal mix of skills.",
-    "skills": ["Active Directory"],
+    "skills": [
+        {"name": "Active Directory", "category": "Systems"},
+        {"name": "Help desk", "category": "Support"},
+        {"name": "Networking", "category": "Networking"},
+        {"name": "Python", "category": "Scripting and tools"},
+    ],
     "experience": [
         {
             "company": "Acme Corp",
@@ -497,7 +523,7 @@ _SALES_MASTER = {
 def _sales_content(bullet: str, cover_letter: str = "I would love to join the team.") -> dict:
     return {
         "summary": "MIS graduate with help desk experience.",
-        "skills": ["Active Directory"],
+        "skill_groups": _skill_groups(Systems=["Active Directory"]),
         "experience": [{"company": "Acme Corp", "title": "Help Desk Technician", "bullets": [bullet]}],
         "cover_letter": cover_letter,
     }
@@ -566,3 +592,120 @@ def test_sales_claim_in_a_screening_answer_is_flagged():
 
 def test_screening_answer_without_sales_claims_passes():
     assert validate_free_text("I resolved tickets for faculty and students.", _SALES_MASTER).passed
+
+
+# --- Skill groups (4-5 labeled categories, no filler) -----------------------
+
+
+def test_skill_groups_pass_with_valid_categories():
+    flags = check_skill_groups(_skill_groups(Systems=["Windows Server"]), MASTER)
+    assert flags == []
+
+
+def test_skill_group_count_out_of_range_is_flagged():
+    too_few = [{"label": "Systems", "skills": ["Windows Server"]}]
+    flags = check_skill_groups(too_few, MASTER)
+    assert any(f.category == "skill_group_count" for f in flags)
+
+    too_many = _skill_groups() + [{"label": "Systems", "skills": []}, {"label": "Systems", "skills": []}]
+    flags = check_skill_groups(too_many, MASTER)
+    assert any(f.category == "skill_group_count" for f in flags)
+
+
+def test_skill_group_wrong_label_is_flagged():
+    groups = [{"label": "Technical Skills", "skills": ["Windows Server"]}] + _skill_groups()[1:]
+    flags = check_skill_groups(groups, MASTER)
+    assert any(f.category == "skill_group_label" and f.token == "Technical Skills" for f in flags)
+
+
+def test_skill_in_wrong_category_group_is_flagged():
+    groups = _skill_groups(Networking=["Windows Server"])  # Windows Server is really "Systems"
+    flags = check_skill_groups(groups, MASTER)
+    assert any(f.category == "skill_group_membership" and f.token == "Windows Server" for f in flags)
+
+
+def test_filler_skill_is_flagged():
+    groups = _skill_groups(Networking=["Networking fundamentals"])
+    flags = check_skill_groups(groups, MASTER)
+    assert any(f.category == "skill_filler" and f.token == "Networking fundamentals" for f in flags)
+
+
+def test_fabricated_skill_in_group_still_flagged_as_skill():
+    # check_skill_groups itself doesn't flag an unknown skill (that's
+    # check_skills_subset's job) -- confirm the combined validator does.
+    tailored = {
+        "summary": "MIS graduate.",
+        "skill_groups": _skill_groups(Systems=["Kubernetes"]),
+        "experience": [],
+        "cover_letter": "",
+    }
+    report = validate_tailored_content(tailored, MASTER)
+    assert any(f.category == "skill" and f.token == "Kubernetes" for f in report.flags)
+
+
+def test_unmigrated_master_skills_yield_exactly_one_flag():
+    unmigrated = {**MASTER, "skills": ["Windows Server", "Active Directory", "Python", "SQL"]}
+    # load_master_resume() normally normalizes string skills to
+    # {"name": ..., "category": None} -- simulate that here directly since
+    # this test builds the master dict by hand rather than loading YAML.
+    unmigrated["skills"] = [{"name": s, "category": None} for s in unmigrated["skills"]]
+    flags = check_skill_groups(_skill_groups(), unmigrated)
+    assert len(flags) == 1
+    assert flags[0].category == "master_data"
+
+
+# --- Projects (LLM-selected, verbatim bullets only) -------------------------
+
+_PROJECT_MASTER_PROJECTS = [
+    {
+        "name": "Home IT Lab",
+        "bullets": [
+            "Built a Windows Server domain controller in Azure.",
+            "Created OUs, users and security groups.",
+            "Documented each help desk ticket.",
+        ],
+    },
+    {
+        "name": "job-agent",
+        "bullets": ["Designed a job-search agent built with Claude Code."],
+    },
+]
+
+
+def test_project_identity_mismatch_is_flagged():
+    tailored_projects = [{"name": "Totally Different Project", "bullets": []}]
+    flags = check_project_identity(tailored_projects, _PROJECT_MASTER_PROJECTS)
+    assert any(f.category == "project_identity" and f.token == "Totally Different Project" for f in flags)
+
+
+def test_project_bullet_not_verbatim_is_flagged():
+    tailored_projects = [{"name": "Home IT Lab", "bullets": ["Set up a Windows Server domain controller."]}]
+    flags = check_project_bullets_verbatim(tailored_projects, _PROJECT_MASTER_PROJECTS)
+    assert any(f.category == "project_bullet" for f in flags)
+
+
+def test_project_bullet_subset_and_reorder_passes():
+    tailored_projects = [
+        {
+            "name": "Home IT Lab",
+            "bullets": [
+                "Documented each help desk ticket.",
+                "Built a Windows Server domain controller in Azure.",
+            ],
+        }
+    ]
+    assert check_project_identity(tailored_projects, _PROJECT_MASTER_PROJECTS) == []
+    assert check_project_bullets_verbatim(tailored_projects, _PROJECT_MASTER_PROJECTS) == []
+
+
+def test_project_checks_wired_into_validate_tailored_content():
+    master = {**MASTER, "projects": _PROJECT_MASTER_PROJECTS}
+    tailored = {
+        "summary": "MIS graduate.",
+        "skill_groups": _skill_groups(),
+        "experience": [],
+        "projects": [{"name": "Home IT Lab", "bullets": ["Set up a domain controller from scratch."]}],
+        "cover_letter": "",
+    }
+    report = validate_tailored_content(tailored, master)
+    assert any(f.category == "project_bullet" for f in report.flags)
