@@ -4,6 +4,7 @@ from fastapi import Request
 from sqlmodel import Session, func, select
 
 from job_agent.models import Job, JobState, JobTrack
+from job_agent.tailor.render_pdf import projects_from_content, skill_groups_from_content
 
 # The dashboard's IT support / Sales toggle. The choice lives in a cookie
 # so every page (and the queue's 10s refresh) shows the same view.
@@ -60,8 +61,12 @@ def ready_to_apply_count(session: Session) -> int:
 
 
 def build_resume_diff(tailored_content: dict, master_resume: dict) -> dict:
-    master_skills = master_resume.get("skills", []) or []
-    tailored_skills = set(tailored_content.get("skills", []) or [])
+    master_skill_names = [s.get("name") for s in master_resume.get("skills", []) or [] if s.get("name")]
+    tailored_skill_names = {
+        skill
+        for group in skill_groups_from_content(tailored_content)
+        for skill in group.get("skills", []) or []
+    }
 
     master_experience_by_key = {
         (e.get("company"), e.get("title")): e for e in master_resume.get("experience", []) or []
@@ -79,10 +84,22 @@ def build_resume_diff(tailored_content: dict, master_resume: dict) -> dict:
             }
         )
 
+    master_projects_by_name = {p.get("name"): p for p in master_resume.get("projects", []) or []}
+    project_diff = [
+        {
+            "name": p.get("name"),
+            "master_bullets": master_projects_by_name.get(p.get("name"), {}).get("bullets", []) or [],
+            "tailored_bullets": p.get("bullets", []) or [],
+        }
+        for p in projects_from_content(tailored_content, master_resume)
+    ]
+
     return {
         "summary": tailored_content.get("summary", ""),
-        "skills_included": [s for s in master_skills if s in tailored_skills],
-        "skills_excluded": [s for s in master_skills if s not in tailored_skills],
+        "skill_groups": skill_groups_from_content(tailored_content),
+        "skills_included": [s for s in master_skill_names if s in tailored_skill_names],
+        "skills_excluded": [s for s in master_skill_names if s not in tailored_skill_names],
         "experience": experience_diff,
+        "projects": project_diff,
         "cover_letter": tailored_content.get("cover_letter", ""),
     }

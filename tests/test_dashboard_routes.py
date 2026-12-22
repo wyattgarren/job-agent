@@ -17,7 +17,11 @@ from job_agent.models import Application, ATSType, FitTier, Job, JobState, State
 MASTER = {
     "contact": {"name": "Wyatt Garren", "email": "w@example.com", "phone": "555", "location": "GA"},
     "summary": "MIS graduate.",
-    "skills": ["Active Directory", "Windows Server", "Python"],
+    "skills": [
+        {"name": "Active Directory", "category": "Systems"},
+        {"name": "Windows Server", "category": "Systems"},
+        {"name": "Python", "category": "Scripting and tools"},
+    ],
     "education": [],
     "experience": [
         {
@@ -754,13 +758,15 @@ def test_edit_updates_tailored_content_and_regenerates_pdfs(client):
     job_id = _seed_job(db_path)
 
     bullets_json = json.dumps({"Acme Corp|IT Support Intern": ["Edited bullet about Active Directory."]})
+    skill_groups_json = json.dumps([{"label": None, "skills": ["Active Directory", "Python"]}])
     response = test_client.post(
         f"/jobs/{job_id}/edit",
         data={
             "summary": "Edited summary.",
-            "skills": "Active Directory, Python",
+            "skill_groups_json": skill_groups_json,
             "cover_letter": "Edited cover letter mentioning Active Directory.",
             "bullets_json": bullets_json,
+            "projects_json": "{}",
         },
         follow_redirects=False,
     )
@@ -770,7 +776,7 @@ def test_edit_updates_tailored_content_and_regenerates_pdfs(client):
         app = session.exec(select(Application).where(Application.job_id == job_id)).all()[0]
         content = json.loads(app.tailored_content_json)
         assert content["summary"] == "Edited summary."
-        assert content["skills"] == ["Active Directory", "Python"]
+        assert content["skill_groups"] == [{"label": None, "skills": ["Active Directory", "Python"]}]
         assert content["experience"][0]["bullets"] == ["Edited bullet about Active Directory."]
         assert Path(app.resume_pdf_path).exists()
         assert Path(app.cover_letter_pdf_path).exists()
@@ -788,9 +794,10 @@ def test_edit_saves_only_what_fits_on_one_page(client):
         f"/jobs/{job_id}/edit",
         data={
             "summary": "Edited summary.",
-            "skills": "Active Directory",
+            "skill_groups_json": json.dumps([{"label": None, "skills": ["Active Directory"]}]),
             "cover_letter": "Edited cover letter.",
             "bullets_json": json.dumps({"Acme Corp|IT Support Intern": long_bullets}),
+            "projects_json": "{}",
         },
         follow_redirects=False,
     )
@@ -802,6 +809,54 @@ def test_edit_saves_only_what_fits_on_one_page(client):
     assert 0 < len(saved) < len(long_bullets)
     assert saved == long_bullets[: len(saved)]  # the first (most relevant) ones are kept
     assert content["trimmed_to_fit"]
+
+
+def test_old_shape_job_detail_and_edit_upgrade_to_new_shape(client):
+    # A job tailored before skill_groups/projects existed: flat "skills",
+    # no "projects" key at all. Viewing and editing it must not error, and
+    # editing it should persist the upgraded (new) shape.
+    test_client, db_path = client
+    job_id = _seed_job(db_path)
+    old_shape = {
+        "summary": "MIS graduate with IT support background.",
+        "skills": ["Active Directory", "Windows Server"],
+        "experience": [
+            {
+                "company": "Acme Corp",
+                "title": "IT Support Intern",
+                "bullets": ["Administered a 200+ device network leveraging Active Directory."],
+            }
+        ],
+        "cover_letter": "I managed Active Directory for 200+ devices at Acme Corp.",
+    }
+    with get_session(db_path) as session:
+        app = session.exec(select(Application).where(Application.job_id == job_id)).first()
+        app.tailored_content_json = json.dumps(old_shape)
+        session.add(app)
+        session.commit()
+
+    detail = test_client.get(f"/jobs/{job_id}")
+    assert detail.status_code == 200
+    assert "Active Directory" in detail.text
+
+    response = test_client.post(
+        f"/jobs/{job_id}/edit",
+        data={
+            "summary": "Edited summary.",
+            "skill_groups_json": json.dumps([{"label": None, "skills": ["Active Directory"]}]),
+            "cover_letter": "Edited cover letter.",
+            "bullets_json": "{}",
+            "projects_json": "{}",
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    with get_session(db_path) as session:
+        app = session.exec(select(Application).where(Application.job_id == job_id)).all()[0]
+        content = json.loads(app.tailored_content_json)
+        assert content["skill_groups"] == [{"label": None, "skills": ["Active Directory"]}]
+        assert "skills" not in content
+        assert "projects" in content
 
 
 def test_job_page_lists_what_was_cut_to_fit_one_page(client):
@@ -837,11 +892,31 @@ def test_retry_tailoring_shown_only_when_no_resume(client):
 
     with get_session(db_path) as session:
         app = session.exec(select(Application).where(Application.job_id == job_id)).first()
-        app.resume_pdf_path = "/tmp/resume.pdf"
+        # cover_letter_pdf_path (not resume_pdf_path) marks a fully
+        # completed application -- a resume alone can be saved for a job
+        # flagged NEEDS_HUMAN for not fitting one page, and that case
+        # should stay retryable (see routes_queue.py / routes_actions.py).
+        app.cover_letter_pdf_path = "/tmp/cover_letter.pdf"
         session.add(app)
         session.commit()
 
     assert f"/jobs/{job_id}/retailor" not in test_client.get(f"/jobs/{job_id}").text
+
+
+def test_retry_tailoring_still_shown_when_only_resume_saved(client):
+    # The overflow case: a resume PDF was rendered and saved but the job
+    # was still flagged NEEDS_HUMAN for not fitting one page, so no cover
+    # letter was generated. Retry must stay available here.
+    test_client, db_path = client
+    job_id = _seed_job(db_path, state=JobState.NEEDS_HUMAN)
+
+    with get_session(db_path) as session:
+        app = session.exec(select(Application).where(Application.job_id == job_id)).first()
+        app.resume_pdf_path = "/tmp/resume.pdf"
+        session.add(app)
+        session.commit()
+
+    assert f"/jobs/{job_id}/retailor" in test_client.get(f"/jobs/{job_id}").text
 
 
 def test_retailor_runs_tailor_job(client, monkeypatch):
@@ -867,7 +942,7 @@ def test_retailor_refuses_when_resume_exists(client, monkeypatch):
     job_id = _seed_job(db_path, state=JobState.NEEDS_HUMAN)
     with get_session(db_path) as session:
         app = session.exec(select(Application).where(Application.job_id == job_id)).first()
-        app.resume_pdf_path = "/tmp/resume.pdf"
+        app.cover_letter_pdf_path = "/tmp/cover_letter.pdf"
         session.add(app)
         session.commit()
     monkeypatch.setattr(
