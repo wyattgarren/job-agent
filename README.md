@@ -287,14 +287,19 @@ still need a first live run to confirm, as do the Emory and Northside iCIMS port
 
 ## Generating the demo assets
 
-The screenshots and GIF above are from seeded sample data, not a real job search:
+The GIF above (and the stills in `docs/screenshots/`) are recorded from the real dashboard running on
+made-up data, not a real job search:
 
 ```bash
-python scripts/dev_seed.py        # seeds config/settings.yaml's DB with 5 sample jobs/applications
-python -m job_agent dashboard --port 8732 &
 playwright install chromium       # once; Playwright comes with the dev extra
-python scripts/capture_demo.py    # screenshots the dashboard, stitches docs/demo.gif
+python scripts/capture_demo.py    # seeds, serves and records; writes docs/demo.gif
 ```
+
+To click around in the demo yourself, run `python scripts/demo_dashboard.py` and open
+<http://127.0.0.1:8732>. Both start from a fresh database under `output/demo/` (gitignored, seeded by
+`scripts/dev_seed.py`) and the example resume, so they never open your own `job_agent.db` or
+`master_resume.yaml`. In the demo, **Run now** adds one made-up job after a few seconds instead of
+starting a real run.
 
 ## Architecture
 
