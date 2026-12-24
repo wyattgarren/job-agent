@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import date, timedelta
+
 import httpx
 import pytest
 from sqlmodel import select
@@ -8,6 +10,7 @@ from job_agent.config import Settings
 from job_agent.discover import pipeline as pipeline_module
 from job_agent.discover.base import RawJob
 from job_agent.models import ApplyMode, ATSType, Job, JobState, StateTransition
+from job_agent.outside import add_outside_application
 
 
 class FakeFetcher:
@@ -604,3 +607,30 @@ def test_run_discovery_below_brake_threshold_expires_normally(session, monkeypat
         session.refresh(job)
         assert job.state == JobState.PENDING_APPROVAL
     assert pipeline_module.get_safety_brake_events() == []
+
+
+@pytest.mark.parametrize(("days_ago", "found_titles"), [
+    (5, ["Help Desk Technician"]),
+    # Long enough ago that the same title is probably a new opening.
+    (120, ["Help Desk Technician", "IT Support Technician"]),
+])
+def test_run_discovery_skips_jobs_already_applied_to_outside(
+    session, monkeypatch, days_ago, found_titles
+):
+    pipeline_module.reset_backoff()
+    add_outside_application(
+        session, "Gitlab, Inc.", "IT  support technician", date.today() - timedelta(days=days_ago)
+    )
+    jobs = [_raw_job("1"), _raw_job("2", title="Help Desk Technician")]
+    jobs[1].description_raw = "Answer the help desk phone."
+    monkeypatch.setattr(pipeline_module, "FETCHERS", {ATSType.GREENHOUSE: lambda: FakeFetcher(jobs)})
+    monkeypatch.setattr(
+        pipeline_module,
+        "load_sources",
+        lambda: {"sources": [{"ats": "greenhouse", "name": "GitLab", "keywords": ["support", "help desk"]}]},
+    )
+
+    discovered = pipeline_module.run_discovery(session, Settings(rate_limit_seconds=0))
+
+    assert sorted(j.title for j in discovered) == found_titles
+    assert len(session.exec(select(Job)).all()) == 1 + len(found_titles)

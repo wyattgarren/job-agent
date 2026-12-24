@@ -186,7 +186,8 @@ toward the same totals, follow-up badges, outcomes and funnel, marked *Added by 
 
 To keep the count right, nothing is added twice: a link job-agent already has marks that job applied
 (or says it's already on your list), and the same title at the same company asks whether it's the
-same job first. A mistake can be taken off with **Remove from list** on its details page. The link is
+same job first. It works the other way too: discovery skips a posting with the same company and title
+as one you added in the last 90 days, so it isn't scored and queued as new. A mistake can be taken off with **Remove from list** on its details page. The link is
 only stored, never opened, and there are no LLM calls: these jobs aren't scored or tailored.
 
 ## After you apply: outcomes and follow-ups
@@ -291,7 +292,7 @@ matches, and the RSS feed counts every item, news included. Rows older than 60 d
 pytest
 ```
 
-831 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
+833 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
 Lever, Workday, and USAJobs APIs, the iCIMS and SuccessFactors sitemaps and posting pages, the OneUSG job search, the GCSU RSS feed, the `claude` CLI) were
 verified by hand during development and are then exercised in tests against saved fixtures or
 mocks. The Ashby and SmartRecruiters fixtures are built from each vendor's published API docs and

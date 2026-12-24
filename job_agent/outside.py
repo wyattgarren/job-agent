@@ -10,7 +10,7 @@ only stored, never opened.
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from uuid import uuid4
 
@@ -24,12 +24,23 @@ from job_agent.models import (
     Job,
     JobState,
     JobTrack,
+    ScoreDetail,
     StateTransition,
 )
 from job_agent.network import company_key
 from job_agent.transitions import transition
 
 ADDED_REASON = "applied outside job-agent, added by hand"
+
+# Discovery skips a posting that looks like one Wyatt already applied to
+# outside job-agent. After this long, the same title at the same company
+# is more likely a new opening, so it's let through again.
+SAME_JOB_DAYS = 90
+
+
+def same_job_key(company: str, title: str) -> tuple[str, str]:
+    """Company and title, ignoring case, spacing and endings like Inc or LLC."""
+    return company_key(company), " ".join(title.casefold().split())
 
 
 def clean_url(raw: str) -> str:
@@ -63,18 +74,28 @@ def find_by_url(session: Session, url: str) -> Job | None:
 
 
 def find_similar(session: Session, company: str, title: str) -> list[Job]:
-    """Stored jobs with the same company and title, ignoring case, spacing
-    and endings like Inc or LLC."""
-
-    def same_title(text: str) -> str:
-        return " ".join(text.casefold().split())
-
-    wanted = (company_key(company), same_title(title))
+    """Stored jobs with the same company and title (see same_job_key)."""
+    wanted = same_job_key(company, title)
     return [
         job
         for job in session.exec(select(Job).order_by(Job.id.desc())).all()
-        if same_title(job.title) == wanted[1] and company_key(job.company) == wanted[0]
+        if same_job_key(job.company, job.title) == wanted
     ]
+
+
+def recent_outside_keys(session: Session, now: datetime) -> set[tuple[str, str]]:
+    """same_job_key of every application added by hand and made in the
+    last SAME_JOB_DAYS, for discovery to skip."""
+    rows = session.exec(
+        select(Job.company, Job.title)
+        .join(StateTransition, StateTransition.job_id == Job.id)
+        .where(
+            Job.ats_type == ATSType.OUTSIDE,
+            StateTransition.to_state == JobState.APPLIED,
+            StateTransition.timestamp >= now - timedelta(days=SAME_JOB_DAYS),
+        )
+    ).all()
+    return {same_job_key(company, title) for company, title in rows}
 
 
 def add_outside_application(
@@ -135,7 +156,7 @@ def remove_outside_application(session: Session, job: Job) -> None:
     next run find it again."""
     if job.ats_type != ATSType.OUTSIDE:
         raise ValueError("only applications added by hand can be removed")
-    for table in (ApplicationEvent, StateTransition):
+    for table in (ApplicationEvent, StateTransition, Application, ScoreDetail):
         session.exec(delete(table).where(table.job_id == job.id))
     session.delete(job)
     session.commit()
