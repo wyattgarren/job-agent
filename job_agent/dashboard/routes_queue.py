@@ -2,15 +2,14 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
 from sqlmodel import Session, select
 
 from job_agent.config import Settings
 from job_agent.dashboard.deps import session_dependency, settings_dependency
+from job_agent.dashboard.templating import templates
 from job_agent.dashboard.view_helpers import (
     TRACK_CHOICES,
     TRACK_COOKIE,
@@ -27,7 +26,6 @@ from job_agent.outcomes import OUTCOME_LABELS, application_status, events_by_job
 from job_agent.resume import load_master_resume
 
 router = APIRouter()
-templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
 # Jobs show up for review once they're tailored. PENDING_APPROVAL is the
 # old post-prefill state; jobs left there still show here.

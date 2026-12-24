@@ -192,6 +192,19 @@ through [`config/skill_aliases.yaml`](config/skill_aliases.yaml), and anything y
 (earned certs, resume skills and bullets) is left out, as is anything on that file's `ignore` list
 (GPA and academic honors by default).
 
+## Applications you made elsewhere
+
+Applied on LinkedIn, a company's own site or through a referral? On the **Applications** page, open
+**+ Add an application you made elsewhere** and enter the company, job title and date applied (today by
+default), plus the posting link and location if you have them. It joins the same list and counts
+toward the same totals, follow-up badges, outcomes and funnel, marked *Added by hand*.
+
+To keep the count right, nothing is added twice: a link job-agent already has marks that job applied
+(or says it's already on your list), and the same title at the same company asks whether it's the
+same job first. It works the other way too: discovery skips a posting with the same company and title
+as one you added in the last 90 days, so it isn't scored and queued as new. A mistake can be taken off with **Remove from list** on its details page. The link is
+only stored, never opened, and there are no LLM calls: these jobs aren't scored or tailored.
+
 ## After you apply: outcomes and follow-ups
 
 On the **Applications** page (and on an applied job's own page) each application has an Outcome
@@ -202,7 +215,7 @@ email or check employer sites, and there are no LLM calls.
 - An application with no outcome gets a **Follow up?** badge after `applications.follow_up_days`
   (10 by default, in `config/settings.yaml`). Recording **Followed up** restarts that count, and
   "Show only these" lists just the ones due.
-- **What happened next** shows a funnel by board (and by track, when both have applications):
+- **What happened next** shows a funnel by company (and by track, when both have applications):
   applied, interviews, offers, rejections, no response, still waiting, and the interview rate, so
   you can see which boards actually lead to interviews. An application that reached an interview
   still counts as one if it was rejected afterwards.
@@ -294,7 +307,7 @@ matches, and the RSS feed counts every item, news included. Rows older than 60 d
 pytest
 ```
 
-877 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
+893 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
 Lever, Workday, and USAJobs APIs, the iCIMS and SuccessFactors sitemaps and posting pages, the OneUSG job search, the GCSU RSS feed, the `claude` CLI) were
 verified by hand during development and are then exercised in tests against saved fixtures or
 mocks. The Ashby and SmartRecruiters fixtures are built from each vendor's published API docs and
@@ -325,6 +338,7 @@ job_agent/
 ├── score.py    0-100 fit rating against the master resume
 ├── gaps.py     ranks certs/skills missing from out-of-reach rejections (no LLM calls)
 ├── network.py  imports LinkedIn Connections.csv exports, matches people to job companies
+├── outside.py  applications made without job-agent, added by hand
 ├── outcomes.py what happened after applying: outcomes, follow-up nudges, the funnel
 ├── tailor/     tailored content, the no-fabrication validator, PDF rendering
 ├── dashboard/  FastAPI + Jinja2 approval queue, applications log, skill gaps, network, runs, source health

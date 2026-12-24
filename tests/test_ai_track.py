@@ -4,12 +4,14 @@ gaps and the dashboard toggle. Titles are real ones, seen live 2026-12-24."""
 from __future__ import annotations
 
 import json
+from datetime import date
 from types import SimpleNamespace
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+import job_agent.discover.pipeline as pipeline_module
 import job_agent.discover.workday as workday_module
 import job_agent.score as score_module
 import job_agent.tailor.pipeline as tailor_pipeline
@@ -25,6 +27,7 @@ from job_agent.gaps import build_gap_report
 from job_agent.llm.base import LLMResponse
 from job_agent.llm.prompts import AI_SCORE_SYSTEM_PROMPT, SCORE_RESPONSE_SCHEMA
 from job_agent.models import ATSType, Job, JobState, JobTrack, ScoreDetail
+from job_agent.outside import add_outside_application
 from job_agent.runner.summary import build_scheduled_run_summary
 from job_agent.tailor.tailor import AI_EMPHASIS
 
@@ -239,6 +242,32 @@ def test_posting_with_no_location_anywhere_is_kept_unverified(monkeypatch):
     assert not job.location_verified
 
 
+def test_discovery_skips_an_ai_job_already_applied_to_by_hand(session, monkeypatch):
+    monkeypatch.setattr(workday_module.time, "sleep", lambda s: None)
+    board = _Board({
+        "/job/IL---Chicago/AI_R1": {
+            "title": ACCENTURE_TITLE, "location": "IL - Chicago", "additionalLocations": ["Atlanta, 75 Fifth, Corp"],
+        },
+        "/job/Atlanta/AI_R2": {"title": "Associate AI Engineer", "location": "GA - Atlanta"},
+    })
+    source = {
+        "name": "Accenture", "ats": "workday", "ai_keywords": AI_KW,
+        "board_token": "https://accenture.wd103.myworkdayjobs.com/AccentureCareers",
+    }
+    monkeypatch.setattr(pipeline_module, "load_sources", lambda: {"sources": [source]})
+    monkeypatch.setattr(
+        pipeline_module, "FETCHERS",
+        {ATSType.WORKDAY: lambda: WorkdayFetcher(
+            client=httpx.Client(transport=board), location_filter=LOCATION)},
+    )
+    pipeline_module.reset_backoff()
+    add_outside_application(session, "Accenture", ACCENTURE_TITLE, date.today(), track=JobTrack.AI)
+
+    found = pipeline_module.run_discovery(session, Settings(rate_limit_seconds=0))
+
+    assert [(j.title, j.track) for j in found] == [("Associate AI Engineer", JobTrack.AI)]
+
+
 # --- Scoring and tailoring ---------------------------------------------------
 
 
@@ -342,6 +371,7 @@ def test_dashboard_ai_toggle(tmp_path, monkeypatch):
 
         assert client.get("/track/ai", follow_redirects=False).status_code == 303
         client.cookies.set("track", "ai")
+        assert '<option value="AI" selected>' in client.get("/applications").text
         html = client.get("/queue").text
         assert "Associate AI Engineer" in html and "Help Desk Tech" not in html
         assert "What AI and automation jobs rejected" in client.get("/gaps").text

@@ -168,7 +168,7 @@ def record(page: Page) -> Recorder:
     # Applications: record an outcome and watch the funnel change.
     rec.click(nav.get_by_role("link", name="Applications", exact=True))
     rec.still("04_applications.png")
-    rec.hold(2800, "Applications: see which boards lead to interviews")
+    rec.hold(2800, "Applications: every one in one place, even ones made elsewhere")
     row = page.get_by_role("row").filter(has_text="Orchard Street Labs").filter(
         has=page.locator("select")
     )
