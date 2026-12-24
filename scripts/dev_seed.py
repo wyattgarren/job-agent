@@ -37,6 +37,7 @@ from job_agent.models import (
     StateTransition,
 )
 from job_agent.network import company_key
+from job_agent.outside import add_outside_application
 from job_agent.resume import load_master_resume
 from job_agent.runner.run_history import last_expected_slot
 from job_agent.tailor.render_pdf import render_cover_letter_pdf, render_resume_pdf
@@ -94,6 +95,9 @@ APPLIED_JOBS = [
         [(OutcomeKind.NO_RESPONSE, 4)],
     ),
 ]
+
+# Applied without job-agent and added by hand: (company, title, location, days ago)
+OUTSIDE_APPLICATION = ("Pinecrest Parcel", "IT Help Desk Technician", "Savannah, GA", 3)
 
 # Out-of-reach rejections for the Skill gaps page:
 # (company, title, required certs, missing skills, years)
@@ -302,6 +306,11 @@ def _seed_applied(session: Session, settings: Settings, now: datetime) -> None:
                 )
             )
         session.commit()
+
+    company, title, location, days_ago = OUTSIDE_APPLICATION
+    add_outside_application(
+        session, company, title, (now - timedelta(days=days_ago)).date(), location=location
+    )
 
 
 def _seed_rejected(session: Session, now: datetime) -> None:

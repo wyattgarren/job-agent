@@ -33,6 +33,8 @@ class ATSType(str, Enum):
     RSS = "rss"
     SUCCESSFACTORS = "successfactors"
     ONEUSG = "oneusg"
+    # Not a job board: Wyatt applied without job-agent and typed it in (outside.py).
+    OUTSIDE = "outside"
 
 
 class JobTrack(str, Enum):
@@ -98,6 +100,11 @@ class Job(SQLModel, table=True):
 
     applications: list["Application"] = Relationship(back_populates="job")
     transitions: list["StateTransition"] = Relationship(back_populates="job")
+
+    @property
+    def has_posting_link(self) -> bool:
+        # False for an outside application that was added without a link.
+        return self.url.startswith(("http://", "https://"))
 
     @property
     def ghost_flag_list(self) -> list[str]:

@@ -1,0 +1,43 @@
+{# Log an application made without job-agent. Stays open after a save so
+   several can be typed in a row, and keeps what was typed on an error. #}
+<section class="add-application" id="add">
+  {% if added_job %}
+  <p class="run-notice">Added <a href="/jobs/{{ added_job.id }}">{{ added_job.title }} at {{ added_job.company }}</a>. Add another below, or you're done.</p>
+  {% endif %}
+  <details {% if added_job or form_error or similar_jobs %}open{% endif %}>
+    <summary>+ Add an application you made elsewhere</summary>
+    <form method="post" action="/applications/add">
+      {% if form_error %}<p class="form-error" role="alert">{{ form_error }}</p>{% endif %}
+      <div class="fields">
+        <label>Company <input name="company" required value="{{ form.company or '' }}" {% if added_job %}autofocus{% endif %}></label>
+        <label>Job title <input name="title" required value="{{ form.title or '' }}"></label>
+        <label>Date applied <input type="date" name="applied_on" required max="{{ today }}" value="{{ form.applied_on or today }}"></label>
+        <label>Track
+          <select name="track">
+            <option value="IT" {% if form.track != "SALES" %}selected{% endif %}>IT support</option>
+            <option value="SALES" {% if form.track == "SALES" %}selected{% endif %}>Sales</option>
+          </select>
+        </label>
+        <label>Link to the posting (optional) <input name="url" value="{{ form.url or '' }}"></label>
+        <label>Location (optional) <input name="location" value="{{ form.location or '' }}"></label>
+      </div>
+      {% if similar_jobs %}
+      {# Pressing Enter uses the first button: just check again, never pick an answer. #}
+      <button type="submit" hidden></button>
+      <p role="alert"><strong>Is it one of these?</strong> job-agent already has the same title at this company.</p>
+      <ul>
+        {% for job in similar_jobs %}
+        <li>
+          <a href="/jobs/{{ job.id }}" target="_blank" rel="noopener">{{ job.title }} at {{ job.company }}</a>{% if job.location %}, {{ job.location }}{% endif %}
+          {% if job.state.value == "APPLIED" %}(already on your applications list)
+          {% else %}<button class="btn-success btn-small" type="submit" name="same_as" value="{{ job.id }}">Yes, mark this one applied</button>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      <button class="btn-primary" type="submit" name="same_as" value="new">No, add it as a separate application</button>
+      {% else %}
+      <button class="btn-primary" type="submit">Add application</button>
+      {% endif %}
+    </form>
+  </details>
+</section>

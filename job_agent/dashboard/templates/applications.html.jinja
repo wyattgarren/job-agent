@@ -4,7 +4,7 @@
 <h1>Applications</h1>
 
 <section>
-  <p><strong>{{ total_applied }}</strong> total applied &middot;
+  <p><strong>{{ total_applied }}</strong> total applied{% if added_by_hand %} ({{ added_by_hand }} added by hand){% endif %} &middot;
      <strong>{{ this_week }}</strong> this week &middot;
      <strong>{{ this_month }}</strong> this month &middot;
      <strong>{{ total_rejected }}</strong> total rejected</p>
@@ -22,7 +22,9 @@
   {% endif %}
 </section>
 
-{% if funnel_by_board %}
+{% include "_add_application.html.jinja" %}
+
+{% if funnel_by_company %}
 <section>
   <h2>What happened next</h2>
   <p class="footnote">Record each employer's reply with the Outcome column below. Interviews count
@@ -30,8 +32,8 @@
   {% if funnel_by_track | length > 1 %}
   {% with rows = funnel_by_track, first_col = "Track" %}{% include "_funnel_table.html.jinja" %}{% endwith %}
   {% endif %}
-  <h3>By board</h3>
-  {% with rows = funnel_by_board, first_col = "Board" %}{% include "_funnel_table.html.jinja" %}{% endwith %}
+  <h3>By company</h3>
+  {% with rows = funnel_by_company, first_col = "Company" %}{% include "_funnel_table.html.jinja" %}{% endwith %}
 </section>
 {% endif %}
 
@@ -60,7 +62,9 @@
         <td>{{ entry.job.title }} {% with job = entry.job %}{% include "_track_badges.html.jinja" %}{% endwith %}</td>
         <td>{{ entry.job.location or ("Remote" if entry.job.remote else "") }}</td>
         <td>
-          {% if entry.job.fit_tier and entry.job.fit_tier.value == "stretch" %}
+          {% if entry.job.ats_type.value == "outside" %}
+          <span class="footnote">Added by hand</span>
+          {% elif entry.job.fit_tier and entry.job.fit_tier.value == "stretch" %}
           <span class="badge badge-stretch">STRETCH</span>
           {% else %}
           Good fit
@@ -74,7 +78,10 @@
           {% endwith %}
         </td>
         <td>
-          <a href="{{ entry.job.url }}" target="_blank" rel="noopener">posting</a>
+          <a href="/jobs/{{ entry.job.id }}">details</a>
+          {% if entry.job.has_posting_link %}
+          &middot; <a href="{{ entry.job.url }}" target="_blank" rel="noopener">posting</a>
+          {% endif %}
           {% if entry.application and entry.application.resume_pdf_path %}
           &middot; <a href="/jobs/{{ entry.job.id }}/resume.pdf" target="_blank" rel="noopener">resume</a>
           {% endif %}
@@ -87,7 +94,7 @@
     </tbody>
   </table>
   {% else %}
-  <p class="empty-state">No applications yet.</p>
+  <p class="empty-state">No applications yet. Applied somewhere else? Add it above.</p>
   {% endif %}
 </section>
 {% endblock %}
