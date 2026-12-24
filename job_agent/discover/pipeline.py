@@ -40,6 +40,7 @@ from job_agent.models import (
     SourceRunStatus,
     StateTransition,
 )
+from job_agent.outside import recent_outside_keys, same_job_key
 from job_agent.transitions import transition
 
 logger = logging.getLogger(__name__)
@@ -378,6 +379,23 @@ def _apply_ghost_checks(
     return kept
 
 
+def _drop_already_applied(session: Session, source_name: str, jobs: list[RawJob], now: datetime) -> list[RawJob]:
+    """Drop postings Wyatt already applied to without job-agent and added
+    by hand (usually with a different link, or none), so they aren't
+    scored, tailored and queued as if they were new."""
+    applied = recent_outside_keys(session, now)
+    kept = []
+    for job in jobs:
+        if same_job_key(job.company, job.title) in applied:
+            logger.info(
+                "%s: skipped %r (%s) -- already applied outside job-agent",
+                source_name, job.title, job.url,
+            )
+        else:
+            kept.append(job)
+    return kept
+
+
 def run_discovery(session: Session, settings: Settings) -> list[Job]:
     sources_cfg = load_sources()
     discovered: list[Job] = []
@@ -479,9 +497,12 @@ def run_discovery(session: Session, settings: Settings) -> list[Job]:
             title_exclude_override=settings.filters.title_exclude_override,
             sales_keywords=source_cfg.get("sales_keywords", []),
             sales_title_exclude=settings.filters.sales_title_exclude,
+            ai_keywords=source_cfg.get("ai_keywords", []),
+            ai_title_exclude=settings.filters.ai_title_exclude,
         )
 
         new_jobs = [j for j in filtered if j.url not in _existing_urls(session)]
+        new_jobs = _drop_already_applied(session, source_name, new_jobs, now)
         if ghost_cfg.enabled:
             new_jobs = _apply_ghost_checks(session, settings, source_name, new_jobs, now)
         for raw in new_jobs:
@@ -493,12 +514,13 @@ def run_discovery(session: Session, settings: Settings) -> list[Job]:
         )
 
         logger.info(
-            "%s: %d fetched, %d matched filters, %d new (%d sales)",
+            "%s: %d fetched, %d matched filters, %d new (%d sales, %d AI)",
             source_name,
             len(raw_jobs),
             len(filtered),
             len(new_jobs),
             sum(1 for j in new_jobs if j.track == JobTrack.SALES),
+            sum(1 for j in new_jobs if j.track == JobTrack.AI),
         )
 
         time.sleep(settings.rate_limit_seconds)

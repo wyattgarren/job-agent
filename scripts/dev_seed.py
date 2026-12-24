@@ -1,156 +1,389 @@
-"""Seed the configured database with realistic sample jobs/applications
-for dashboard development and portfolio demo screenshots.
+"""Seed a throwaway demo database with made-up jobs, applications,
+connections and runs, for dashboard development and the README demo.
 
-Not part of the installed package -- a standalone dev utility.
+Everything goes under output/demo/ (gitignored) and uses the example
+resume (data/master_resume.example.yaml). The real job_agent.db and
+data/master_resume.yaml are never opened, so this is safe to run in a
+checkout that's in daily use. Each run starts over from an empty demo
+database.
+
+Every person and company here is invented. Not part of the installed
+package -- a standalone dev utility.
 """
 
 from __future__ import annotations
 
 import json
+import shutil
 from datetime import UTC, datetime, timedelta
 
-from job_agent.config import get_settings
+from sqlmodel import Session
+
+from job_agent.config import PROJECT_ROOT, PathSettings, Settings, load_settings
 from job_agent.db import get_session, init_db
-from job_agent.models import Application, ATSType, Job, JobState, StateTransition
+from job_agent.models import (
+    Application,
+    ApplicationEvent,
+    ATSType,
+    Connection,
+    FitTier,
+    Job,
+    JobState,
+    JobTrack,
+    OutcomeKind,
+    ScheduledRun,
+    ScheduledRunStatus,
+    ScoreDetail,
+    StateTransition,
+)
+from job_agent.network import company_key
+from job_agent.outside import add_outside_application
 from job_agent.resume import load_master_resume
+from job_agent.runner.run_history import last_expected_slot
 from job_agent.tailor.render_pdf import render_cover_letter_pdf, render_resume_pdf
 
-TAILORED_CONTENT = {
-    "summary": (
-        "BBA in MIS with hands-on help desk and network administration "
-        "experience, seeking an entry-level IT Technician role at Nimbus "
-        "Cloud Systems."
+DEMO_DIR = PROJECT_ROOT / "output" / "demo"
+EXAMPLE_RESUME_PATH = PROJECT_ROOT / "data" / "master_resume.example.yaml"
+
+# (company, title, location, score, reason, extra Job fields)
+REVIEW_JOBS = [
+    (
+        "BrightPath Networks", "Network Administrator I", "Atlanta, GA", 76,
+        "Good fit on networking fundamentals; the posting prefers Cisco cert experience the candidate doesn't list.",
+        {},
     ),
-    "skills": ["Windows Server", "Active Directory", "Networking (TCP/IP, DNS, DHCP)", "Python"],
-    "experience": [
-        {
-            "company": "Lakeview University IT Services",
-            "title": "Help Desk Technician",
-            "bullets": [
-                "Resolved 50+ help desk tickets per week covering account access, printer, and connectivity issues.",
-                "Managed network of 300+ devices using Active Directory group policy.",
-            ],
-        },
-    ],
-    "cover_letter": (
-        "Dear Hiring Team,\n\n"
-        "I'm excited to apply for the IT Technician role at Nimbus Cloud "
-        "Systems. At Lakeview University IT Services I resolved 50+ help "
-        "desk tickets a week and managed Active Directory for a 300+ "
-        "device network, and I'd love to bring that same reliability to "
-        "your team.\n\nSincerely,\nJordan Ellis"
+    (
+        "Cedarline Software", "Sales Development Representative", "Alpharetta, GA", 72,
+        "IT background suits a tech sales role; no direct sales experience.",
+        {"track": JobTrack.SALES, "pay_structure": "base_plus_commission"},
     ),
-}
+    (
+        "Larkspur Consulting", "AI Automation Analyst", "Atlanta, GA", 70,
+        "Python and scripting fit an entry-level automation role; no AI project on the resume yet.",
+        {"track": JobTrack.AI},
+    ),
+    (
+        "Tallpine Credit Union", "Junior Systems Administrator", "Macon, GA", 58,
+        "Windows Server and Active Directory match; the role also wants PowerShell and Azure.",
+        {"fit_tier": FitTier.STRETCH},
+    ),
+]
+APPROVED_JOB = (
+    "Copperleaf Insurance", "Desktop Support Technician", "Marietta, GA", 84,
+    "Strong match on ticketing, account support and device management.",
+)
+NEEDS_HUMAN_JOB = (
+    "Meridian Health Group", "Desktop Support Specialist", "Remote, United States", 81,
+    "Strong fit on desktop support and ticketing experience.",
+)
+# The job the demo's Run now press finds.
+NEW_JOB = (
+    "Nimbus Cloud Systems", "IT Support Technician", "Remote, United States", 88,
+    "Strong match: help desk experience, Active Directory, and networking fundamentals all line up directly with the posting.",
+)
+
+# (company, title, location, score, track, days since applying, [(outcome, days ago)])
+APPLIED_JOBS = [
+    ("Lakeside Financial", "Help Desk Analyst", "Remote, United States", 82, JobTrack.IT, 1, []),
+    ("Lakeside Financial", "IT Support Associate", "Atlanta, GA", 79, JobTrack.IT, 6, []),
+    ("Orchard Street Labs", "Technical Support Specialist", "Atlanta, GA", 77, JobTrack.IT, 13, []),
+    (
+        "Quillfeather Media", "Service Desk Technician", "Decatur, GA", 80, JobTrack.IT, 19,
+        [(OutcomeKind.INTERVIEW, 9)],
+    ),
+    (
+        "Cedarline Software", "Inside Sales Associate", "Alpharetta, GA", 70, JobTrack.SALES, 23,
+        [(OutcomeKind.INTERVIEW, 15), (OutcomeKind.EMPLOYER_REJECTED, 8)],
+    ),
+    (
+        "Vantage Robotics", "IT Operations Technician", "Norcross, GA", 74, JobTrack.IT, 31,
+        [(OutcomeKind.NO_RESPONSE, 4)],
+    ),
+]
+
+# Applied without job-agent and added by hand: (company, title, location, days ago)
+OUTSIDE_APPLICATION = ("Pinecrest Parcel", "IT Help Desk Technician", "Savannah, GA", 3)
+
+# Out-of-reach rejections for the Skill gaps page:
+# (company, title, required certs, missing skills, years)
+REJECTED_JOBS = [
+    ("Ironbark Security", "SOC Analyst", ["CompTIA Security+"], ["SIEM tools"], None),
+    ("Blue Heron Telecom", "Network Technician II", ["Cisco CCNA"], ["Cisco routing and switching"], 3),
+    ("Stonebridge Freight", "Cloud Support Associate", ["AZ-900"], ["Microsoft Azure", "PowerShell"], None),
+    ("Marigold Health", "Systems Administrator", ["CompTIA Security+"], ["PowerShell", "VMware"], 5),
+    ("Kestrel Analytics", "Endpoint Administrator", [], ["Microsoft Intune", "PowerShell"], 3),
+]
+
+# (owner, first, last, company, position)
+CONNECTIONS = [
+    ("Me", "Priya", "Sample", "Nimbus Cloud Systems", "Support Team Lead"),
+    ("Mentor", "Marcus", "Example", "Nimbus Cloud Systems, Inc.", "IT Director"),
+    ("Me", "Dana", "Placeholder", "BrightPath Networks", "Network Engineer"),
+    ("Mentor", "Elena", "Demo", "Copperleaf Insurance", "Service Desk Manager"),
+    ("Me", "Theo", "Sample", "Oakline Fabrication", "Systems Administrator"),
+    ("Mentor", "Ruth", "Example", "Oakline Fabrication", "Operations Manager"),
+    ("Me", "Sam", "Placeholder", "Pinecrest Parcel", "Help Desk Technician"),
+]
 
 
-def _add_transition(session, job: Job, from_state, to_state, reason: str) -> None:
-    session.add(StateTransition(job_id=job.id, from_state=from_state, to_state=to_state, reason=reason))
+def demo_settings() -> Settings:
+    """config/settings.yaml, but with the database and PDFs under
+    output/demo/ and notifications off."""
+    settings = load_settings()
+    demo_dir = DEMO_DIR.relative_to(PROJECT_ROOT)
+    settings.paths = PathSettings(
+        database=str(demo_dir / "demo.db"), output_dir=str(demo_dir / "documents")
+    )
+    settings.ntfy_topic = None
+    return settings
 
 
-def seed() -> None:
-    settings = get_settings()
-    init_db(settings.database_path)
-    master_resume = load_master_resume()
+def demo_resume() -> dict:
+    return load_master_resume(EXAMPLE_RESUME_PATH)
 
-    with get_session(settings.database_path) as session:
-        # 1: TAILORED, waiting for review
-        job1 = Job(
-            ats_type=ATSType.GREENHOUSE, company="Nimbus Cloud Systems", title="IT Support Technician",
-            url="https://job-boards.greenhouse.io/nimbuscloud/jobs/1001",
-            location="Remote, United States", remote=True,
-            description_raw="Entry-level IT support role: help desk tickets, Windows Server, networking basics.",
-            state=JobState.TAILORED, score=88,
-            score_reason="Strong match: help desk experience, Active Directory, and networking fundamentals all line up directly with the posting.",
+
+def demo_sources() -> dict:
+    """A sources.yaml listing the made-up companies as the job boards."""
+    jobs = [*REVIEW_JOBS, APPROVED_JOB, NEEDS_HUMAN_JOB, NEW_JOB, *APPLIED_JOBS, *REJECTED_JOBS]
+    names = dict.fromkeys(job[0] for job in jobs)
+    return {"sources": [{"name": name, "ats": "greenhouse"} for name in names]}
+
+
+def tailored_content(company: str, title: str) -> dict:
+    """What the tailoring step would save. Every fact is in the example
+    resume, as the real validator requires."""
+    return {
+        "summary": (
+            "College graduate with a BBA in Management Information Systems (Georgia College, "
+            f"May 2026) seeking the {title} role at {company}, with hands-on help desk and "
+            "network administration experience."
+        ),
+        "skills": [
+            "Active Directory",
+            "Ticketing systems (Zendesk, Jira)",
+            "Windows Server",
+            "Networking (TCP/IP, DNS, DHCP)",
+            "Python",
+        ],
+        "experience": [
+            {
+                "company": "Lakeview University IT Services",
+                "title": "Help Desk Technician",
+                "bullets": [
+                    "Resolved 50+ help desk tickets per week across account access, printer, and connectivity issues.",
+                    "Used Active Directory group policy to manage a network of 300+ devices.",
+                    "Wrote 20+ internal knowledge-base articles documenting recurring issues.",
+                ],
+            },
+            {
+                "company": "Campus Networking Lab",
+                "title": "Student IT Assistant",
+                "bullets": [
+                    "Configured DHCP and DNS for a 40-node lab network under faculty supervision.",
+                ],
+            },
+        ],
+        "cover_letter": (
+            "Dear Hiring Team,\n\n"
+            f"I'm excited to apply for the {title} role at {company}. At Lakeview University IT "
+            "Services I resolved 50+ help desk tickets per week and managed a network of 300+ "
+            "devices with Active Directory, and I'd love to bring that same reliability to your "
+            "team.\n\nSincerely,\nJordan Ellis"
+        ),
+    }
+
+
+def _add_job(session: Session, company: str, title: str, location: str, score: int, reason: str,
+             state: JobState, found_at: datetime, **extra) -> Job:
+    slug = "".join(ch for ch in company.lower() if ch.isalnum())
+    role = "-".join(title.lower().split())
+    job = Job(
+        # example.com, so a click in the demo can never open a real posting.
+        ats_type=ATSType.GREENHOUSE, url=f"https://jobs.example.com/{slug}/{role}",
+        company=company, title=title, location=location, remote=location.startswith("Remote"),
+        score=score, score_reason=reason, state=state,
+        posted_at=found_at - timedelta(days=2), discovered_at=found_at, updated_at=found_at,
+        **{"fit_tier": FitTier.GOOD_FIT, **extra},
+    )
+    session.add(job)
+    session.commit()
+    session.refresh(job)
+    return job
+
+
+def _add_history(session: Session, job: Job, *steps: tuple[JobState, str, datetime]) -> None:
+    previous = None
+    for state, reason, at in steps:
+        session.add(
+            StateTransition(
+                job_id=job.id, from_state=previous, to_state=state, reason=reason, timestamp=at
+            )
         )
-        session.add(job1)
-        session.commit()
-        session.refresh(job1)
+        previous = state
+    session.commit()
 
-        resume_path = settings.output_dir / str(job1.id) / "resume.pdf"
-        cover_path = settings.output_dir / str(job1.id) / "cover_letter.pdf"
-        render_resume_pdf(TAILORED_CONTENT, master_resume, resume_path)
-        render_cover_letter_pdf(TAILORED_CONTENT, master_resume, job1.title, job1.company, cover_path)
-        app1 = Application(
-            job_id=job1.id,
-            resume_pdf_path=str(resume_path),
-            cover_letter_pdf_path=str(cover_path),
-            tailored_content_json=json.dumps(TAILORED_CONTENT),
+
+def _pipeline_steps(job: Job, at: datetime) -> list[tuple[JobState, str, datetime]]:
+    return [
+        (JobState.DISCOVERED, "discovered", at),
+        (JobState.SCORED, f"score {job.score}", at),
+        (JobState.TAILORED, "tailored in 1 attempt(s)", at),
+    ]
+
+
+def _add_documents(session: Session, settings: Settings, job: Job,
+                   submitted_at: datetime | None = None) -> None:
+    resume = demo_resume()
+    content = tailored_content(job.company, job.title)
+    folder = settings.output_dir / str(job.id)
+    render_resume_pdf(content, resume, folder / "resume.pdf")
+    render_cover_letter_pdf(content, resume, job.title, job.company, folder / "cover_letter.pdf")
+    session.add(
+        Application(
+            job_id=job.id,
+            resume_pdf_path=str(folder / "resume.pdf"),
+            cover_letter_pdf_path=str(folder / "cover_letter.pdf"),
+            tailored_content_json=json.dumps(content),
             validator_passed=True,
             validator_report=json.dumps({"passed": True, "flags": []}),
+            submitted_at=submitted_at,
         )
-        session.add(app1)
-        _add_transition(session, job1, None, JobState.DISCOVERED, "discovered")
-        _add_transition(session, job1, JobState.DISCOVERED, JobState.SCORED, "score 88")
-        _add_transition(session, job1, JobState.SCORED, JobState.TAILORED, "tailored in 1 attempt(s)")
-        session.commit()
+    )
+    session.commit()
 
-        job2 = Job(
-            ats_type=ATSType.GREENHOUSE, company="BrightPath Networks", title="Network Administrator I",
-            url="https://job-boards.greenhouse.io/brightpath/jobs/2002",
-            location="Atlanta, GA", remote=False,
-            description_raw="Junior network administrator, DNS/DHCP, Cisco switches, on-site in Atlanta.",
-            state=JobState.APPROVED, score=76,
-            score_reason="Good fit on networking fundamentals; posting prefers Cisco cert experience the candidate doesn't list.",
-        )
-        session.add(job2)
-        session.commit()
-        session.refresh(job2)
-        app2 = Application(job_id=job2.id, validator_passed=True, validator_report=json.dumps({"passed": True, "flags": []}))
-        session.add(app2)
-        _add_transition(session, job2, JobState.TAILORED, JobState.APPROVED, "approved via dashboard")
-        session.commit()
 
-        # 2 above: APPROVED, ready to apply. 3: NEEDS_HUMAN (tailoring failed)
-        job3 = Job(
-            ats_type=ATSType.GREENHOUSE, company="Meridian Health Group", title="Desktop Support Specialist",
-            url="https://job-boards.greenhouse.io/meridianhealth/jobs/3003",
-            location="Remote, United States", remote=True,
-            description_raw="Desktop support specialist, Windows imaging, ticketing systems.",
-            state=JobState.NEEDS_HUMAN, score=81,
-            score_reason="Strong fit on desktop support and ticketing experience.",
-        )
-        session.add(job3)
-        session.commit()
-        session.refresh(job3)
-        app3 = Application(job_id=job3.id, validator_passed=False)
-        session.add(app3)
-        _add_transition(
-            session, job3, JobState.SCORED, JobState.NEEDS_HUMAN,
+def add_new_job(session: Session, settings: Settings) -> Job:
+    """The posting a demo run "finds": tailored and waiting for review."""
+    now = datetime.now(UTC)
+    job = _add_job(session, *NEW_JOB, JobState.TAILORED, now)
+    _add_documents(session, settings, job)
+    _add_history(session, job, *_pipeline_steps(job, now))
+    return job
+
+
+def _seed_jobs(session: Session, settings: Settings, now: datetime) -> None:
+    for i, (*fields, extra) in enumerate(REVIEW_JOBS, start=1):
+        found = now - timedelta(days=i)
+        job = _add_job(session, *fields, JobState.TAILORED, found, **extra)
+        _add_documents(session, settings, job)
+        _add_history(session, job, *_pipeline_steps(job, found))
+
+    found = now - timedelta(days=2)
+    job = _add_job(session, *APPROVED_JOB, JobState.APPROVED, found)
+    _add_documents(session, settings, job)
+    _add_history(
+        session, job, *_pipeline_steps(job, found),
+        (JobState.APPROVED, "approved via dashboard", now - timedelta(days=1)),
+    )
+
+    job = _add_job(session, *NEEDS_HUMAN_JOB, JobState.NEEDS_HUMAN, found)
+    session.add(Application(job_id=job.id, validator_passed=False))
+    _add_history(
+        session, job,
+        (JobState.DISCOVERED, "discovered", found),
+        (JobState.SCORED, f"score {job.score}", found),
+        (
+            JobState.NEEDS_HUMAN,
             "tailored content failed no-fabrication validation twice (flagged: 'SCCM')",
+            found,
+        ),
+    )
+
+
+def _seed_applied(session: Session, settings: Settings, now: datetime) -> None:
+    for company, title, location, score, track, days_ago, events in APPLIED_JOBS:
+        applied_at = now - timedelta(days=days_ago)
+        found = applied_at - timedelta(days=1)
+        job = _add_job(
+            session, company, title, location, score, "Direct match on support experience.",
+            JobState.APPLIED, found, track=track,
         )
+        _add_documents(session, settings, job, submitted_at=applied_at)
+        _add_history(
+            session, job, *_pipeline_steps(job, found),
+            (JobState.APPROVED, "approved via dashboard", applied_at),
+            (JobState.APPLIED, "marked applied manually via dashboard", applied_at),
+        )
+        for kind, event_days_ago in events:
+            session.add(
+                ApplicationEvent(
+                    job_id=job.id, kind=kind, created_at=now - timedelta(days=event_days_ago)
+                )
+            )
         session.commit()
 
-        # 4: APPLIED
-        job4 = Job(
-            ats_type=ATSType.GREENHOUSE, company="Lakeside Financial", title="Help Desk Analyst",
-            url="https://job-boards.greenhouse.io/lakesidefinancial/jobs/4004",
-            location="Remote, United States", remote=True,
-            description_raw="Help desk analyst, ticketing systems, account provisioning.",
-            state=JobState.APPLIED, score=82, score_reason="Direct match on help desk and ticketing experience.",
-        )
-        session.add(job4)
-        session.commit()
-        session.refresh(job4)
-        app4 = Application(job_id=job4.id, submitted_at=datetime.now(UTC) - timedelta(hours=2))
-        session.add(app4)
-        _add_transition(session, job4, JobState.APPROVED, JobState.APPLIED, "marked applied manually via dashboard")
-        session.commit()
+    company, title, location, days_ago = OUTSIDE_APPLICATION
+    add_outside_application(
+        session, company, title, (now - timedelta(days=days_ago)).date(), location=location
+    )
 
-        # 5: FAILED
-        job5 = Job(
-            ats_type=ATSType.GREENHOUSE, company="Vantage Robotics", title="IT Operations Intern",
-            url="https://job-boards.greenhouse.io/vantagerobotics/jobs/5005",
-            location="Remote, United States", remote=True,
-            description_raw="IT operations intern.",
-            state=JobState.FAILED, score=70, score_reason="Reasonable fit for an internship-level role.",
-        )
-        session.add(job5)
-        session.commit()
-        session.refresh(job5)
-        _add_transition(session, job5, JobState.SCORED, JobState.FAILED, "LLM tailoring error: request timed out")
-        session.commit()
 
+def _seed_rejected(session: Session, now: datetime) -> None:
+    for i, (company, title, certs, skills, years) in enumerate(REJECTED_JOBS, start=1):
+        found = now - timedelta(days=2 * i)
+        reason = "Rejected: score 30 is below the stretch threshold."
+        job = _add_job(session, company, title, "Atlanta, GA", 30, reason, JobState.REJECTED, found)
+        session.add(
+            ScoreDetail(
+                job_id=job.id,
+                details_json=json.dumps(
+                    {
+                        "required_certifications": certs,
+                        "missing_required_skills": skills,
+                        "required_min_years_experience": years,
+                    }
+                ),
+            )
+        )
+        _add_history(
+            session, job,
+            (JobState.DISCOVERED, "discovered", found),
+            (JobState.REJECTED, reason, found),
+        )
+
+
+def _seed_connections(session: Session) -> None:
+    for owner, first, last, company, position in CONNECTIONS:
+        session.add(
+            Connection(
+                owner=owner, first_name=first, last_name=last, company=company,
+                company_key=company_key(company), position=position,
+            )
+        )
+    session.commit()
+
+
+def _seed_runs(session: Session, settings: Settings) -> None:
+    # Fill the most recent schedule slots, so the status card says the
+    # last run succeeded instead of "missed" whatever time this is run.
+    slot = datetime.now(UTC).astimezone()
+    for discovered, scored, tailored in [(6, 6, 1), (4, 4, 2), (9, 8, 1), (3, 3, 0), (7, 7, 2)]:
+        slot = last_expected_slot(slot - timedelta(minutes=1), settings)
+        started = slot.astimezone(UTC)
+        session.add(
+            ScheduledRun(
+                started_at=started, ended_at=started + timedelta(minutes=6),
+                status=ScheduledRunStatus.SUCCESS,
+                discovered=discovered, scored=scored, tailored=tailored,
+            )
+        )
+    session.commit()
+
+
+def seed() -> Settings:
+    shutil.rmtree(DEMO_DIR, ignore_errors=True)
+    DEMO_DIR.mkdir(parents=True)
+    settings = demo_settings()
+    init_db(settings.database_path)
+    now = datetime.now(UTC)
+    with get_session(settings.database_path) as session:
+        _seed_jobs(session, settings, now)
+        _seed_applied(session, settings, now)
+        _seed_rejected(session, now)
+        _seed_connections(session)
+        _seed_runs(session, settings)
     print(f"Seeded demo database at {settings.database_path}")
+    return settings
 
 
 if __name__ == "__main__":

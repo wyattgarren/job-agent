@@ -6,11 +6,11 @@
 <p class="error" style="color: #c0392b;">A run is in progress, try again in a few minutes.</p>
 {% endif %}
 <h1>{{ job.title }}</h1>
-<p>{{ job.company }} &middot; {{ job.location or ("Remote" if job.remote else "") }} &middot;
-  <a href="{{ job.url }}" target="_blank" rel="noopener">original posting</a>
+<p>{{ job.company }} &middot; {{ job.location or ("Remote" if job.remote else "") }}
+  {% if job.has_posting_link %}&middot; <a href="{{ job.url }}" target="_blank" rel="noopener">original posting</a>{% endif %}
 </p>
-<p class="score">Fit score: {{ job.score }}/100
-  <span class="badge {{ 'badge-sales' if job.track.value == 'SALES' else 'badge-pay' }}">{{ "SALES" if job.track.value == "SALES" else "IT SUPPORT" }}</span>
+<p class="score">{% if job.ats_type.value == "outside" %}Added by hand{% else %}Fit score: {{ job.score }}/100{% endif %}
+  <span class="badge {{ {'SALES': 'badge-sales', 'AI': 'badge-ai'}.get(job.track.value, 'badge-pay') }}">{{ {"SALES": "SALES", "AI": "AI & AUTOMATION"}.get(job.track.value, "IT SUPPORT") }}</span>
   {% set pay_labels = {"base_plus_commission": "BASE + COMMISSION", "commission_only": "COMMISSION ONLY", "salary": "SALARY"} %}
   {% if job.pay_structure in pay_labels %}<span class="badge badge-pay">{{ pay_labels[job.pay_structure] }}</span>{% endif %}
   {% if job.fit_tier and job.fit_tier.value == "stretch" %}
@@ -39,7 +39,7 @@
 {% if job.fit_gap_note %}
 <p class="gap-note">{{ job.fit_gap_note }}</p>
 {% endif %}
-<p>{{ job.score_reason }}</p>
+{% if job.ats_type.value != "outside" %}<p>{{ job.score_reason }}</p>{% endif %}
 {% if connections %}
 <section class="network-section">
   <h2>You know someone here ({{ connections|length }})</h2>
@@ -95,7 +95,12 @@
 <p class="empty-state">Apply on the posting with the resume and cover letter below, then press Mark applied.</p>
 {% endif %}
 {% elif job.state.value == "APPLIED" %}
-{% if application and application.submitted_at %}
+{% if job.ats_type.value == "outside" %}
+<p>Applied outside job-agent{% if last_transition_at %} on {{ last_transition_at.strftime('%b %d, %Y') }}{% endif %}.</p>
+<form method="post" action="/jobs/{{ job.id }}/remove" onsubmit="return confirm('Remove this application from your list?')">
+  <button class="btn-neutral btn-small" type="submit">Remove from list</button>
+</form>
+{% elif application and application.submitted_at %}
 <p>Applied {{ application.submitted_at.strftime('%b %d, %Y %I:%M %p UTC') }}.</p>
 {% else %}
 <p>Applied manually{% if last_transition_at %} at {{ last_transition_at.strftime('%b %d, %Y %I:%M %p UTC') }}{% endif %}.</p>

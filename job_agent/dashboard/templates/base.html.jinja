@@ -17,6 +17,7 @@
   .badge-ghost { background: #b45309; }
   .badge-grade { background: #0f766e; }
   .badge-sales { background: #be185d; }
+  .badge-ai { background: #6d28d9; }
   .badge-pay { background: #475569; }
   .badge-network { background: #0e7490; cursor: help; }
   .badge-follow-up { background: #b45309; }
@@ -26,11 +27,16 @@
   .outcome-no_response { background: #6b7280; }
   .outcome-form { display: inline-block; margin: 0.3rem 0.3rem 0 0; }
   .outcome-form select { font-size: 0.85rem; }
+  .add-application summary { cursor: pointer; font-weight: 600; }
+  .add-application .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem 1rem; margin: 0.8rem 0; }
+  .add-application label { font-size: 0.85rem; }
+  .add-application input, .add-application select { display: block; width: 100%; box-sizing: border-box; margin-top: 0.2rem; padding: 0.35rem; font: inherit; }
+  .form-error { color: #c0392b; font-weight: 600; }
   .funnel td, .funnel th { text-align: right; }
   .funnel td:first-child, .funnel th:first-child { text-align: left; }
   .network-filter { font-size: 0.9rem; }
   .network-people { margin: 0.3rem 0 0 1rem; padding: 0; }
-  /* IT support / Sales toggle under the nav. */
+  /* IT support / AI / Sales toggle under the nav. */
   .track-toggle { display: flex; gap: 0; margin: -0.8rem 0 1.2rem; }
   .track-toggle a { padding: 0.25rem 0.9rem; border: 1px solid #8888; text-decoration: none; color: inherit; font-size: 0.9rem; }
   .track-toggle a:first-child { border-radius: 0.4rem 0 0 0.4rem; }
@@ -115,7 +121,7 @@
   </nav>
   {% set active_track = request.cookies.get("track", "all") %}
   <div class="track-toggle" role="group" aria-label="Job track">
-    {% for key, label in [("all", "All"), ("it", "IT support"), ("sales", "Sales")] %}
+    {% for key, label in [("all", "All"), ("it", "IT support"), ("ai", "AI & automation"), ("sales", "Sales")] %}
     <a href="/track/{{ key }}?next={{ request.url.path | urlencode }}" class="{{ 'on' if key == active_track else '' }}">{{ label }}</a>
     {% endfor %}
   </div>

@@ -8,14 +8,14 @@ from sqlmodel import Session, select
 from job_agent.config import Settings
 from job_agent.discover.liveness import expire_if_dead
 from job_agent.llm import get_llm_client
-from job_agent.models import ApplyMode, ATSType, Application, Job, JobState, JobTrack
+from job_agent.models import ApplyMode, ATSType, Application, Job, JobState
 from job_agent.resume import load_master_resume
 from job_agent.tailor.render_pdf import (
     ResumeRender,
     render_cover_letter_pdf,
     render_resume_pdf_one_page,
 )
-from job_agent.tailor.tailor import SALES_EMPHASIS, tailor_with_retry
+from job_agent.tailor.tailor import TRACK_EMPHASIS, leads_with_projects, tailor_with_retry
 from job_agent.transitions import transition as _transition
 
 logger = logging.getLogger(__name__)
@@ -53,7 +53,7 @@ def tailor_job(session: Session, settings: Settings, job: Job, master_resume: di
     master_resume = master_resume if master_resume is not None else load_master_resume()
     llm = get_llm_client(settings)
 
-    emphasis = SALES_EMPHASIS if job.track == JobTrack.SALES else ""
+    emphasis = TRACK_EMPHASIS.get(job.track, "")
     result = tailor_with_retry(
         llm, master_resume, job.title, job.company, job.description_raw, emphasis=emphasis
     )
@@ -84,9 +84,9 @@ def tailor_job(session: Session, settings: Settings, job: Job, master_resume: di
         return job
 
     output_dir = settings.output_dir / str(job.id)
-    projects_first = job.track == JobTrack.IT
     resume = render_resume_pdf_one_page(
-        result.content, master_resume, output_dir / "resume.pdf", projects_first=projects_first
+        result.content, master_resume, output_dir / "resume.pdf",
+        projects_first=leads_with_projects(job.track),
     )
     # Save what's actually on the PDF (after any one-page trimming).
     application.tailored_content_json = json.dumps(resume.content)

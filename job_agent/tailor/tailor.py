@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 
 from job_agent.llm.base import LLMClient, LLMError
+from job_agent.models import JobTrack
 from job_agent.resume import summary_opening
 from job_agent.tailor.validator import (
     ValidationReport,
@@ -93,6 +94,30 @@ SALES_EMPHASIS = (
     "says so. The cover letter should be honest about being new to sales "
     "and point to the transferable strengths that are actually there.\n\n"
 )
+
+
+# Same idea for AI-track jobs. Project bullets are always copied word for
+# word, so this steers which projects lead, plus the summary, skills,
+# experience bullets and cover letter.
+AI_EMPHASIS = (
+    "This is an AI/AUTOMATION role. Put the master resume's programming, "
+    "automation, AI-tool and cloud skills first, and lead the summary and "
+    "cover letter with its real projects that used AI tools or automated "
+    "something, including how the candidate checked the results. When the "
+    "master resume says something was built with AI assistance, say so too. "
+    "Do NOT imply paid software engineering, data science or machine "
+    "learning experience, and do NOT claim any model, framework or tool "
+    "that only the job description names.\n\n"
+)
+
+TRACK_EMPHASIS = {JobTrack.SALES: SALES_EMPHASIS, JobTrack.AI: AI_EMPHASIS}
+
+
+def leads_with_projects(track: JobTrack) -> bool:
+    """Whether Projects go above Experience on the resume. True for IT and
+    AI jobs, where the hands-on work is in the projects. Sales jobs keep
+    Experience first, since customer-facing work is the stronger asset."""
+    return track != JobTrack.SALES
 
 
 # The resume must fit on one page (Wyatt is a new graduate). render_pdf.py

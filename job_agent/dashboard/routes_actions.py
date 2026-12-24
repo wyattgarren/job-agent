@@ -10,11 +10,12 @@ from sqlmodel import Session, select
 
 from job_agent.config import Settings
 from job_agent.dashboard.deps import session_dependency, settings_dependency
-from job_agent.models import Application, Job, JobState, JobTrack, StateTransition
+from job_agent.models import Application, Job, JobState, StateTransition
 from job_agent.resume import load_master_resume
 from job_agent.runner.lock import RUN_LOCK_PATH, run_lock
 from job_agent.tailor.pipeline import tailor_job
 from job_agent.tailor.render_pdf import render_cover_letter_pdf, render_resume_pdf_one_page
+from job_agent.tailor.tailor import leads_with_projects
 from job_agent.transitions import transition as _transition
 
 logger = logging.getLogger(__name__)
@@ -199,9 +200,9 @@ def edit_job(
 
     master_resume = load_master_resume()
     output_dir = settings.output_dir / str(job.id)
-    projects_first = job.track == JobTrack.IT
     resume = render_resume_pdf_one_page(
-        content, master_resume, output_dir / "resume.pdf", projects_first=projects_first
+        content, master_resume, output_dir / "resume.pdf",
+        projects_first=leads_with_projects(job.track),
     )
     content = resume.content  # what's on the PDF, after any one-page trimming
     application.tailored_content_json = json.dumps(content)

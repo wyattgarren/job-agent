@@ -6,11 +6,11 @@ from sqlmodel import Session, func, select
 from job_agent.models import Job, JobState, JobTrack
 from job_agent.tailor.render_pdf import projects_from_content, skill_groups_from_content
 
-# The dashboard's IT support / Sales toggle. The choice lives in a cookie
+# The dashboard's IT support / AI / Sales toggle. The choice lives in a cookie
 # so every page (and the queue's 10s refresh) shows the same view.
 TRACK_COOKIE = "track"
-TRACK_CHOICES = [("all", "All"), ("it", "IT support"), ("sales", "Sales")]
-_TRACK_BY_KEY = {"it": JobTrack.IT, "sales": JobTrack.SALES}
+TRACK_CHOICES = [("all", "All"), ("it", "IT support"), ("ai", "AI & automation"), ("sales", "Sales")]
+_TRACK_BY_KEY = {"it": JobTrack.IT, "ai": JobTrack.AI, "sales": JobTrack.SALES}
 
 # The per-track counts strip at the top of the queue page.
 _STRIP_STATES = [
@@ -34,7 +34,7 @@ def for_track(query, track: JobTrack | None):
 
 def track_counts(session: Session) -> dict:
     """{"columns": [...], "rows": [{"key", "label", "counts": [...]}]} for
-    both tracks, from one GROUP BY query."""
+    every track, from one GROUP BY query."""
     rows = session.exec(
         select(Job.track, Job.state, func.count()).group_by(Job.track, Job.state)
     ).all()

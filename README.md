@@ -1,6 +1,6 @@
 # job-agent
 
-A local app that discovers entry-level IT jobs (and, on a second track, entry-level tech sales jobs) from public Greenhouse, Lever, Ashby, Workday, iCIMS, SAP SuccessFactors and USAJobs job boards, plus University System of Georgia schools on OneUSG Careers (SmartRecruiters and RSS news feeds are supported too, but no such sources are configured right now),
+A local app that discovers entry-level IT jobs (plus separate tracks for entry-level AI and automation jobs and tech sales jobs) from public Greenhouse, Lever, Ashby, Workday, iCIMS, SAP SuccessFactors and USAJobs job boards, plus University System of Georgia schools on OneUSG Careers (SmartRecruiters and RSS news feeds are supported too, but no such sources are configured right now),
 scores them against your resume, shows which skills and certifications employers keep asking for that
 you don't have yet, and tailors a one-page resume and cover letter per job. You review each job in the
 dashboard, approve the ones worth it, and apply on the real posting yourself.
@@ -47,7 +47,7 @@ DISCOVER  →  SCORE  →  TAILOR  →  (you: APPROVE / EDIT / REJECT)  →  (yo
 |---|---|---|
 | Discover | `discover/` | Pulls jobs from each board in `config/sources.yaml`, filters by keyword/location/seniority, dedupes by URL, then drops ghost postings: older than 60 days, reposted copies, scam phrases, and whole boards whose newest posting is over 90 days old (`discover/ghost.py`, no LLM calls). Softer warning signs get a CHECK POSTING badge. |
 | Score | `score.py` | LLM rates fit 0–100 against the master resume with a one-line reason; below-threshold jobs are auto-rejected, and what they asked for feeds the Skill gaps report. |
-| Tailor | `tailor/` | LLM produces a tailored resume + cover letter, the no-fabrication validator checks it (retry once, then flag), WeasyPrint renders both to PDF. The resume is always one page: if it runs over, the layout tightens, then the lowest-priority items (last bullets, extra project bullets, skills past 12, and so on) are cut until it fits. Nothing is added or reworded, and contact, education (with GPA and honors) and certifications are never cut. Every resume, on both tracks, keeps the master summary's own opening word for word, even when trimming (the text before "seeking", or `summary_opening` if set; the validator flags a rewrite), and Education always comes right after the summary. The saved tailored content (the job page diff and Edit form) matches the PDF, and the job page lists anything cut. No extra LLM call. |
+| Tailor | `tailor/` | LLM produces a tailored resume + cover letter, the no-fabrication validator checks it (retry once, then flag), WeasyPrint renders both to PDF. The resume is always one page: if it runs over, the layout tightens, then the lowest-priority items (last bullets, extra project bullets, skills past 12, and so on) are cut until it fits. A resume that still can't fit goes to `NEEDS_HUMAN`. Skills are grouped under your own categories, and the LLM picks and orders the projects that fit the job but must copy their bullets word for word (the validator checks both). Projects come before Experience for IT and AI jobs, and after it for sales jobs. Trimming never adds or rewords anything, and contact, education (with GPA and honors) and certifications are never cut. Every resume, on every track, keeps the master summary's own opening word for word, even when trimming (the text before "seeking", or `summary_opening` if set; the validator flags a rewrite), and Education always comes right after the summary. The saved tailored content (the job page diff and Edit form) matches the PDF, and the job page lists anything cut. No extra LLM call. |
 | Review | dashboard | Every tailored job lands in the review queue. You see the score and reason, badges (stretch, ghost check, pay structure, grade), a master-vs-tailored diff and the cover letter, then Approve / Edit / Reject. |
 | Apply | you | Approved jobs wait under **Ready to apply** with the posting link and both PDFs. Apply on the posting, then press **Mark applied** (it works from any state, so you can also apply straight from the review queue). The Applications page keeps the log and tracks what happened next. |
 
@@ -83,7 +83,10 @@ python -m job_agent init-db
 
 `data/master_resume.yaml` holds the resume content every tailored output is validated against — it's
 gitignored, so replace the example content with your own real experience before running
-`score`/`tailor` for real. Edit `config/sources.yaml` with the Greenhouse boards you want to watch,
+`score`/`tailor` for real. Each skill there is a `name` plus a `category` (Systems, Support, ...), and
+you need at least 4 categories, 5 at most on any one resume: a tailored resume prints skills as 4–5
+labeled lines, using only your own categories. If any skill has no category, tailoring stops with one
+clear flag instead of guessing; see `data/master_resume.example.yaml` for the format. Edit `config/sources.yaml` with the Greenhouse boards you want to watch,
 and `config/settings.yaml` for the score threshold, rate limit, and location filters.
 
 ## Usage
@@ -131,15 +134,30 @@ alias jobupdate='~/Cursor/Projects/Ongoing/job-agent/.venv/bin/python -m job_age
 `-m job_agent` finds the package from any folder because it's installed into the venv with
 `pip install -e`, and `update` always pulls the repo the package lives in.
 
-## Two tracks: IT support and sales
+## Three tracks: IT support, AI & automation, and sales
 
 Every job belongs to one track, decided at discovery by which keyword list its title matched:
 
-- **IT support** (the original track): `keywords` in `config/sources.yaml`. Unchanged by the sales track.
+- **IT support** (the original track): `keywords` in `config/sources.yaml`. Unchanged by the other tracks.
+- **AI & automation**: entry-level AI, automation and AI-assisted engineering roles, like Accenture's
+  "AI Native Analyst". A title matches on one of the `ai_keywords` phrases ("AI Automation", "AI
+  Operations", ...), or on an AI word plus an entry-level word ("Associate AI Engineer", "Forward
+  Deployed Engineer, New Grad"). A bare "AI Engineer" or "AI Consultant" doesn't match, because those
+  are mostly mid-level and every match costs a scoring call. Every board except USAJobs lists
+  `ai_keywords`; Accenture, Finastra and Deepgram are searched for this track only.
 - **Sales**: `sales_keywords` (SDR, BDR, Account Executive, Inside Sales, ...), matched against the
   title only, as whole words, so it adds few scoring calls. Only sources that list `sales_keywords`
   can produce sales jobs: tech companies yes; hospitals, schools, government and staffing boards no.
   The goal is IT/tech sales, with high-upside commission roles elsewhere as a fallback.
+
+What's different for AI jobs:
+
+| Stage | AI-track behavior |
+|---|---|
+| Discover | Title only, as whole words. `filters.ai_title_exclude` drops marketing, factory, lab, building and test automation, research, faculty and student posts, and AI sales. Seniority words still apply. |
+| Score | Still **one** LLM call per job, with an AI rubric: hands-on AI tools, scripting, APIs, Git and cloud count, including from projects; an information systems degree meets "computer science or a related field"; roles that require paid engineering or data science experience score low. |
+| Tailor | An emphasis note puts programming, automation and AI-tool skills and real projects first, and says not to imply paid engineering experience or name tools that only the posting mentions. The same validator checks the result. |
+| Skill gaps | Included, and the toggle narrows the report to AI jobs. |
 
 What's different for sales jobs:
 
@@ -149,17 +167,17 @@ What's different for sales jobs:
 | Ghost filter | Pay-to-join, starter kits, MLM / "network marketing", and commission-only pay pitched with "be your own boss"-style lines are dropped. Commission-only, 1099 and similar get a CHECK POSTING badge. Real base + commission or uncapped OTE roles pass with no flag. |
 | Score | Still **one** LLM call per job, with a sales rubric: customer-facing work, communication and your IT background count, tech sales scores highest, and non-tech sales loses about 15 points. The same call reports the pay structure (shown as a badge) and whether it's tech sales. |
 | Tailor | A short emphasis note puts real customer-facing and communication content first. The validator also flags sales-experience words (quota, pipeline, closed deals, revenue, book of business, cold calling) in any tailored resume or cover letter unless your master resume already uses them, so a sales claim can't be invented. |
-| Skill gaps | Not tracked: the report covers IT support jobs only. |
+| Skill gaps | Not tracked: the report covers IT support and AI jobs only. |
 
-The dashboard has an **All / IT support / Sales** toggle under the nav (remembered in a cookie). It
+The dashboard has an **All / IT support / AI & automation / Sales** toggle under the nav (remembered in a cookie). It
 filters the queue, Needs-you list and applications. The queue page also shows a small per-track
-table: to score, to review, to apply, needs you, and applied. Skill gaps are IT-only, so the
-Skill gaps link is hidden under Sales. The per-company cap
-(`application_cap`) is shared across both tracks.
+table: to score, to review, to apply, needs you, and applied. Skill gaps never cover
+sales jobs, so the Skill gaps link is hidden under Sales. The per-company cap
+(`application_cap`) is shared across all tracks.
 
 ## Skill gaps: what to learn or earn next
 
-Every IT support job rejected as out of reach (a hard blocker, or a score below `stretch_threshold`) says
+Every IT support or AI job rejected as out of reach (a hard blocker, or a score below `stretch_threshold`) says
 something about what employers want. The dashboard's **Skill gaps** page (`/gaps`) and
 `python -m job_agent gaps [--days 30] [--limit 15]` rank the certifications, skills, and years of
 experience those jobs asked for that your master resume doesn't show, with how many jobs named
@@ -177,6 +195,19 @@ through [`config/skill_aliases.yaml`](config/skill_aliases.yaml), and anything y
 (earned certs, resume skills and bullets) is left out, as is anything on that file's `ignore` list
 (GPA and academic honors by default).
 
+## Applications you made elsewhere
+
+Applied on LinkedIn, a company's own site or through a referral? On the **Applications** page, open
+**+ Add an application you made elsewhere** and enter the company, job title and date applied (today by
+default), plus the posting link and location if you have them. It joins the same list and counts
+toward the same totals, follow-up badges, outcomes and funnel, marked *Added by hand*.
+
+To keep the count right, nothing is added twice: a link job-agent already has marks that job applied
+(or says it's already on your list), and the same title at the same company asks whether it's the
+same job first. It works the other way too: discovery skips a posting with the same company and title
+as one you added in the last 90 days, so it isn't scored and queued as new. A mistake can be taken off with **Remove from list** on its details page. The link is
+only stored, never opened, and there are no LLM calls: these jobs aren't scored or tailored.
+
 ## After you apply: outcomes and follow-ups
 
 On the **Applications** page (and on an applied job's own page) each application has an Outcome
@@ -187,7 +218,7 @@ email or check employer sites, and there are no LLM calls.
 - An application with no outcome gets a **Follow up?** badge after `applications.follow_up_days`
   (10 by default, in `config/settings.yaml`). Recording **Followed up** restarts that count, and
   "Show only these" lists just the ones due.
-- **What happened next** shows a funnel by board (and by track, when both have applications):
+- **What happened next** shows a funnel by company (and by track, when both have applications):
   applied, interviews, offers, rejections, no response, still waiting, and the interview rate, so
   you can see which boards actually lead to interviews. An application that reached an interview
   still counts as one if it was rejected afterwards.
@@ -279,7 +310,7 @@ matches, and the RSS feed counts every item, news included. Rows older than 60 d
 pytest
 ```
 
-851 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
+927 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
 Lever, Workday, and USAJobs APIs, the iCIMS and SuccessFactors sitemaps and posting pages, the OneUSG job search, the GCSU RSS feed, the `claude` CLI) were
 verified by hand during development and are then exercised in tests against saved fixtures or
 mocks. The Ashby and SmartRecruiters fixtures are built from each vendor's published API docs and
@@ -287,14 +318,19 @@ still need a first live run to confirm, as do the Emory and Northside iCIMS port
 
 ## Generating the demo assets
 
-The screenshots and GIF above are from seeded sample data, not a real job search:
+The GIF above (and the stills in `docs/screenshots/`) are recorded from the real dashboard running on
+made-up data, not a real job search:
 
 ```bash
-python scripts/dev_seed.py        # seeds config/settings.yaml's DB with 5 sample jobs/applications
-python -m job_agent dashboard --port 8732 &
 playwright install chromium       # once; Playwright comes with the dev extra
-python scripts/capture_demo.py    # screenshots the dashboard, stitches docs/demo.gif
+python scripts/capture_demo.py    # seeds, serves and records; writes docs/demo.gif
 ```
+
+To click around in the demo yourself, run `python scripts/demo_dashboard.py` and open
+<http://127.0.0.1:8732>. Both start from a fresh database under `output/demo/` (gitignored, seeded by
+`scripts/dev_seed.py`) and the example resume, so they never open your own `job_agent.db` or
+`master_resume.yaml`. In the demo, **Run now** adds one made-up job after a few seconds instead of
+starting a real run.
 
 ## Architecture
 
@@ -305,6 +341,7 @@ job_agent/
 ├── score.py    0-100 fit rating against the master resume
 ├── gaps.py     ranks certs/skills missing from out-of-reach rejections (no LLM calls)
 ├── network.py  imports LinkedIn Connections.csv exports, matches people to job companies
+├── outside.py  applications made without job-agent, added by hand
 ├── outcomes.py what happened after applying: outcomes, follow-up nudges, the funnel
 ├── tailor/     tailored content, the no-fabrication validator, PDF rendering
 ├── dashboard/  FastAPI + Jinja2 approval queue, applications log, skill gaps, network, runs, source health

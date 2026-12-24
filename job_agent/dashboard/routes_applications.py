@@ -1,22 +1,29 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
-from pathlib import Path
+from datetime import UTC, date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
 from sqlmodel import Session, func, select
 
 from job_agent.config import Settings
 from job_agent.dashboard.deps import session_dependency, settings_dependency
+from job_agent.dashboard.templating import templates
 from job_agent.dashboard.view_helpers import (
     applied_count,
     current_track,
     for_track,
     ready_to_apply_count,
 )
-from job_agent.models import Application, Job, JobState, JobTrack, OutcomeKind, StateTransition
+from job_agent.models import (
+    Application,
+    ATSType,
+    Job,
+    JobState,
+    JobTrack,
+    OutcomeKind,
+    StateTransition,
+)
 from job_agent.outcomes import (
     OUTCOME_LABELS,
     application_status,
@@ -25,9 +32,16 @@ from job_agent.outcomes import (
     record_event,
     undo_last_event,
 )
+from job_agent.outside import (
+    add_outside_application,
+    clean_url,
+    find_by_url,
+    find_similar,
+    mark_existing_applied,
+    remove_outside_application,
+)
 
 router = APIRouter()
-templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
 
 def _applied_transition_at(session: Session, job_id: int) -> datetime | None:
@@ -82,9 +96,27 @@ def _start_of_month(now: datetime) -> datetime:
 def applications(
     request: Request,
     follow_up: bool = False,
+    added: int | None = None,
     session: Session = Depends(session_dependency),
     settings: Settings = Depends(settings_dependency),
 ):
+    added_job = session.get(Job, added) if added is not None else None
+    return _applications_page(request, session, settings, follow_up=follow_up, added_job=added_job)
+
+
+def _applications_page(
+    request: Request,
+    session: Session,
+    settings: Settings,
+    follow_up: bool = False,
+    added_job: Job | None = None,
+    form: dict | None = None,
+    form_error: str = "",
+    similar_jobs: list[Job] | None = None,
+    status_code: int = 200,
+):
+    """The page itself. The add form (POST /applications/add) also renders
+    it, to show a problem without losing what was typed."""
     track = current_track(request)
     jobs = session.exec(for_track(select(Job).where(Job.state == JobState.APPLIED), track)).all()
     now = datetime.now(UTC)
@@ -111,11 +143,12 @@ def applications(
 
     # Funnels cover every application in the current track, even when the
     # table below is narrowed to follow-ups.
-    track_names = {JobTrack.IT: "IT support", JobTrack.SALES: "Sales"}
+    track_names = {JobTrack.IT: "IT support", JobTrack.AI: "AI & automation", JobTrack.SALES: "Sales"}
     funnel_by_track = build_funnel(entries, lambda e: track_names[e["job"].track])
     # Each board in sources.yaml is named after its company, so this is
-    # also "which boards lead to interviews".
-    funnel_by_board = build_funnel(entries, lambda e: e["job"].company)
+    # also "which boards lead to interviews". Outside applications are
+    # grouped by the company typed in.
+    funnel_by_company = build_funnel(entries, lambda e: e["job"].company)
     follow_up_count = sum(1 for e in entries if e["status"].follow_up_due)
     shown = [e for e in entries if e["status"].follow_up_due] if follow_up else entries
 
@@ -135,9 +168,15 @@ def applications(
             "follow_up_count": follow_up_count,
             "follow_up_days": settings.applications.follow_up_days,
             "funnel_by_track": funnel_by_track if track is None else [],
-            "funnel_by_board": funnel_by_board,
+            "funnel_by_company": funnel_by_company,
             "outcome_labels": OUTCOME_LABELS,
             "total_applied": total_applied,
+            "added_by_hand": sum(1 for e in entries if e["job"].ats_type == ATSType.OUTSIDE),
+            "today": date.today().isoformat(),
+            "added_job": added_job,
+            "form": form or {"track": (track or JobTrack.IT).value},
+            "form_error": form_error,
+            "similar_jobs": similar_jobs or [],
             "this_week": this_week,
             "this_month": this_month,
             "total_rejected": _rejected_count(session, track),
@@ -145,7 +184,87 @@ def applications(
             "applied_count": applied_count(session),
             "ready_to_apply_count": ready_to_apply_count(session),
         },
+        status_code=status_code,
     )
+
+
+@router.post("/applications/add")
+def add_application(
+    request: Request,
+    company: str = Form(default=""),
+    title: str = Form(default=""),
+    applied_on: str = Form(default=""),
+    url: str = Form(default=""),
+    location: str = Form(default=""),
+    track: JobTrack = Form(default=JobTrack.IT),
+    # Answer to "is it one of these?": "new", or the id of the stored job.
+    same_as: str = Form(default=""),
+    session: Session = Depends(session_dependency),
+    settings: Settings = Depends(settings_dependency),
+):
+    """Log an application made without job-agent."""
+    company, title, location = (" ".join(v.split()) for v in (company, title, location))
+    form = {
+        "company": company, "title": title, "applied_on": applied_on,
+        "url": url.strip(), "location": location, "track": track.value,
+    }
+
+    def show_again(error: str = "", similar: list[Job] | None = None, status_code: int = 422):
+        return _applications_page(
+            request, session, settings, form=form, form_error=error,
+            similar_jobs=similar, status_code=status_code,
+        )
+
+    def done(job: Job) -> RedirectResponse:
+        return RedirectResponse(url=f"/applications?added={job.id}", status_code=303)
+
+    if not company or not title:
+        return show_again("Company and job title are both needed.")
+    try:
+        applied_date = date.fromisoformat(applied_on)
+    except ValueError:
+        return show_again("Pick the date you applied.")
+    if applied_date > date.today():
+        return show_again("The date applied can't be in the future.")
+    try:
+        link = clean_url(url) if url.strip() else None
+    except ValueError:
+        return show_again("That link doesn't look like a web address. Fix it or leave it blank.")
+
+    # Same posting link: it's certainly the same job, so no need to ask.
+    existing = find_by_url(session, link) if link else None
+    similar = find_similar(session, company, title) if existing is None else []
+    if existing is None and same_as != "new":
+        existing = next((job for job in similar if str(job.id) == same_as), None)
+    if existing is not None:
+        if existing.state == JobState.APPLIED:
+            return show_again(
+                f"Already on your list: {existing.title} at {existing.company}.", status_code=409
+            )
+        mark_existing_applied(session, existing, applied_date)
+        return done(existing)
+
+    # Same company and title but no matching link: could be the same job or
+    # a second opening, so ask rather than count it twice.
+    if similar and same_as != "new":
+        return show_again(similar=similar, status_code=409)
+
+    return done(
+        add_outside_application(
+            session, company, title, applied_date, url=link, location=location or None, track=track
+        )
+    )
+
+
+@router.post("/jobs/{job_id}/remove")
+def remove_application(job_id: int, session: Session = Depends(session_dependency)):
+    job = session.get(Job, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.ats_type != ATSType.OUTSIDE:
+        raise HTTPException(status_code=409, detail="only applications added by hand can be removed")
+    remove_outside_application(session, job)
+    return RedirectResponse(url="/applications", status_code=303)
 
 
 def _back_to(next_url: str, job_id: int) -> RedirectResponse:

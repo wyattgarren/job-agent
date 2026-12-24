@@ -252,7 +252,7 @@ def test_tailor_job_llm_failure_moves_to_needs_human(session, monkeypatch, tmp_p
     assert result.state == JobState.NEEDS_HUMAN
 
 
-def test_tailor_job_passes_projects_first_for_it_track_and_not_for_sales(session, monkeypatch, tmp_path):
+def test_tailor_job_passes_projects_first_for_it_and_ai_tracks_and_not_for_sales(session, monkeypatch, tmp_path):
     from job_agent.tailor.validator import validate_tailored_content
 
     seen_kwargs = {}
@@ -280,6 +280,10 @@ def test_tailor_job_passes_projects_first_for_it_track_and_not_for_sales(session
     )
     pipeline_module.tailor_job(session, settings, sales_job, master_resume=MASTER)
     assert seen_kwargs["projects_first"] is False
+
+    ai_job = _make_job(session, track=JobTrack.AI, url="https://boards.greenhouse.io/gitlab/jobs/3")
+    pipeline_module.tailor_job(session, settings, ai_job, master_resume=MASTER)
+    assert seen_kwargs["projects_first"] is True
 
 
 def test_tailor_job_flags_needs_human_when_resume_overflows_one_page(session, monkeypatch, tmp_path):
