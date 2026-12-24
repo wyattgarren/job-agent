@@ -9,7 +9,7 @@ from job_agent.config import Settings
 from job_agent.discover.liveness import expire_if_dead
 from job_agent.llm import get_llm_client
 from job_agent.models import ApplyMode, ATSType, Application, Job, JobState
-from job_agent.resume import load_master_resume
+from job_agent.resume import UNCATEGORIZED_SKILLS, has_uncategorized_skills, load_master_resume
 from job_agent.tailor.render_pdf import (
     ResumeRender,
     render_cover_letter_pdf,
@@ -51,6 +51,11 @@ def tailor_job(session: Session, settings: Settings, job: Job, master_resume: di
         return job
 
     master_resume = master_resume if master_resume is not None else load_master_resume()
+    if has_uncategorized_skills(master_resume):
+        # The validator would flag this every time, so don't spend LLM calls on it.
+        _transition(session, job, JobState.NEEDS_HUMAN, UNCATEGORIZED_SKILLS, settings)
+        return job
+
     llm = get_llm_client(settings)
 
     emphasis = TRACK_EMPHASIS.get(job.track, "")

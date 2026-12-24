@@ -4,7 +4,13 @@ import json
 import re
 from dataclasses import dataclass, field
 
-from job_agent.resume import education_honors, skill_categories, summary_opening
+from job_agent.resume import (
+    UNCATEGORIZED_SKILLS,
+    education_honors,
+    has_uncategorized_skills,
+    skill_categories,
+    summary_opening,
+)
 
 _WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9+/#.\-]*")
 _NUMBER_RE = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?%?|\d+(?:\.\d+)?%?")
@@ -240,14 +246,14 @@ def check_skill_groups(skill_groups: list[dict], master: dict) -> list[FlagItem]
     categories, each skill under its real category, no filler phrases.
 
     If the master resume hasn't been migrated to categorized skills yet
-    (any skill has category=None), return exactly one flag instead of
+    (any skill has no category), return exactly one flag instead of
     flagging every group against categories that don't exist yet."""
     category_map = _master_skill_category_map(master)
-    if any(cat is None for cat in category_map.values()):
+    if has_uncategorized_skills(master):
         return [
             FlagItem(
                 category="master_data",
-                token="master_resume.yaml skills need categories (see README)",
+                token=UNCATEGORIZED_SKILLS,
                 field="skill_groups",
             )
         ]

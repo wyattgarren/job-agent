@@ -45,6 +45,15 @@ def skill_categories(master: dict) -> list[str]:
     return seen
 
 
+UNCATEGORIZED_SKILLS = "master_resume.yaml skills need categories (see README)"
+
+
+def has_uncategorized_skills(master: dict) -> bool:
+    """True until every skill in master_resume.yaml has a category. Skill
+    groups can't be checked before then, so tailoring can't pass."""
+    return any(s.get("name") and not s.get("category") for s in master.get("skills", []) or [])
+
+
 def master_skills_by_category(master: dict) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
     for s in master.get("skills", []) or []:

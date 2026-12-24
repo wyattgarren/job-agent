@@ -286,6 +286,25 @@ def test_tailor_job_passes_projects_first_for_it_and_ai_tracks_and_not_for_sales
     assert seen_kwargs["projects_first"] is True
 
 
+def test_tailor_job_makes_no_llm_call_when_master_skills_lack_categories(session, monkeypatch):
+    class NeverCalledLLM:
+        calls = 0
+
+        def complete(self, *args, **kwargs):
+            NeverCalledLLM.calls += 1
+            raise AssertionError("the LLM must not be called")
+
+    monkeypatch.setattr(pipeline_module, "get_llm_client", lambda settings: NeverCalledLLM())
+    master = {**MASTER, "skills": [*MASTER["skills"], {"name": "Windows", "category": None}]}
+
+    job = pipeline_module.tailor_job(session, Settings(), _make_job(session), master_resume=master)
+
+    assert NeverCalledLLM.calls == 0
+    assert job.state == JobState.NEEDS_HUMAN
+    last = session.exec(select(StateTransition).where(StateTransition.job_id == job.id)).all()[-1]
+    assert last.reason == "master_resume.yaml skills need categories (see README)"
+
+
 def test_tailor_job_flags_needs_human_when_resume_overflows_one_page(session, monkeypatch, tmp_path):
     from job_agent.tailor.validator import validate_tailored_content
 
