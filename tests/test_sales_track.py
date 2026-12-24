@@ -488,11 +488,11 @@ def test_applications_filter_by_track(client):
     assert "SalesCo" in test_client.get("/applications").text
 
 
-def test_gaps_page_is_it_only_and_hidden_under_sales(client):
+def test_gaps_page_skips_sales_and_is_hidden_under_sales(client):
     test_client, _db = client
     test_client.cookies.set("track", "sales")
     html = test_client.get("/gaps").text
-    assert "Skill gaps cover IT support jobs only." in html
+    assert "Skill gaps cover IT support and AI jobs only." in html
     assert 'href="/gaps"' not in html  # nav link hidden under Sales
     test_client.cookies.set("track", "all")
     html = test_client.get("/gaps").text

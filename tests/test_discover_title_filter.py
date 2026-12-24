@@ -175,7 +175,8 @@ def test_title_exclude_override_requires_an_actual_override_phrase():
     )
 
 
-# --- AI automation and hospital IT keywords (added Dec 2026) -------------
+# --- Hospital IT keywords (added Dec 2026) -------------------------------
+# AI automation titles moved to their own track: see test_ai_track.py.
 
 def _configured_it_keywords() -> list[str]:
     import yaml
@@ -192,14 +193,8 @@ def _passes(title: str, description: str = "") -> bool:
     ) and matches_title_exclude(job, DEFAULT_TITLE_EXCLUDE, DEFAULT_TITLE_EXCLUDE_OVERRIDE)
 
 
-def test_new_automation_and_hospital_it_titles_pass():
+def test_new_hospital_it_titles_pass():
     for title in [
-        "Automation Specialist",
-        "AI Automation Specialist",
-        "AI Automation Associate",
-        "RPA Analyst",
-        "RPA Specialist I",
-        "Automation Analyst",
         "Service Center Technician",
         "IS Technician II",
         "NOC Technician",
@@ -268,13 +263,6 @@ def _configured_title_exclude() -> list[str]:
 
 def test_new_keywords_still_drop_senior_titles():
     for title in [
-        "Senior Automation Specialist",
-        "Sr. Automation Analyst",
-        "Lead RPA Analyst",
-        "Automation Analyst Manager",
-        "AI Automation Engineer III",
-        "Automation Engineer III",
-        "RPA Developer",
         "Senior IT Analyst",
         "IS Technician Supervisor",
         "NOC Technician Lead",

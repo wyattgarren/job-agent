@@ -48,7 +48,7 @@ class RawJob:
     posted_at: datetime | None = None
     # Soft ghost/scam warnings set by the pipeline (discover/ghost.py).
     ghost_flags: list[str] = field(default_factory=list)
-    # IT support or sales, set by discover/filters.py's keyword gate.
+    # IT support, sales or AI, set by discover/filters.py's keyword gate.
     track: JobTrack = JobTrack.IT
 
 

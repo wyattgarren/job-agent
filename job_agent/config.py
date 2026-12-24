@@ -233,9 +233,33 @@ DEFAULT_SALES_TITLE_EXCLUDE = [
 ]
 
 
+# AI-track-only title excludes (on top of title_exclude), matched as whole
+# words: automation that isn't AI or office automation, academic and
+# research posts, and selling AI rather than building or running it.
+DEFAULT_AI_TITLE_EXCLUDE = [
+    "Marketing",
+    "Building Automation",
+    "Test",
+    "QA",
+    "Professor",
+    "Instructor",
+    "Lecturer",
+    "Faculty",
+    "Research",
+    "Scientist",
+    "Postdoctoral",
+    "PhD",
+    "Advanced Degree",
+    "Experienced",
+    "Sales",
+    "Seller",
+]
+
+
 class FilterSettings(BaseModel):
     title_exclude: list[str] = list(DEFAULT_TITLE_EXCLUDE)
     sales_title_exclude: list[str] = list(DEFAULT_SALES_TITLE_EXCLUDE)
+    ai_title_exclude: list[str] = list(DEFAULT_AI_TITLE_EXCLUDE)
     title_exclude_override: list[str] = list(DEFAULT_TITLE_EXCLUDE_OVERRIDE)
     ambiguous_titles: list[str] = list(DEFAULT_AMBIGUOUS_TITLES)
     location: LocationFilterSettings = LocationFilterSettings()

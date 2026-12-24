@@ -18,7 +18,7 @@ is left out. So is anything that isn't a technology skill, cert or kind
 of tech experience (a driver's license, a clearance, a degree, soft
 skills...): see is_technical() and the alias file's tech_terms/non_tech
 lists. Those are counted in GapReport.left_out so nothing vanishes
-silently. The report covers IT-track jobs only: Wyatt doesn't want
+silently. The report covers IT and AI-track jobs: Wyatt doesn't want
 skill gaps for sales jobs, so those are never counted.
 """
 
@@ -302,9 +302,13 @@ class GapReport:
         return [r for r in self.rows if r.kind == kind]
 
 
-def out_of_reach_jobs(session: Session, days: int | None = None) -> list[Job]:
-    # IT track only -- sales jobs are deliberately left out of the report.
-    query = select(Job).where(Job.state == JobState.REJECTED, Job.track == JobTrack.IT)
+def out_of_reach_jobs(
+    session: Session, days: int | None = None, track: JobTrack | None = None
+) -> list[Job]:
+    # Sales jobs are deliberately left out of the report.
+    query = select(Job).where(Job.state == JobState.REJECTED, Job.track != JobTrack.SALES)
+    if track is not None:
+        query = query.where(Job.track == track)
     if days is not None:
         cutoff = datetime.now(UTC) - timedelta(days=days)
         query = query.where(Job.discovered_at >= cutoff)
@@ -317,10 +321,11 @@ def build_gap_report(
     master_resume: dict,
     aliases: Aliases | None = None,
     days: int | None = None,
+    track: JobTrack | None = None,
 ) -> GapReport:
     aliases = aliases or load_aliases()
     held = held_qualifications(master_resume, aliases)
-    jobs = out_of_reach_jobs(session, days)
+    jobs = out_of_reach_jobs(session, days, track)
 
     job_ids = [j.id for j in jobs]
     details = (

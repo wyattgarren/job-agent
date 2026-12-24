@@ -33,13 +33,6 @@ keywords: &it_keywords
   - "Technology Support"
   - "Application Analyst"
   - "HRIS Analyst"
-  # AI automation roles (added Dec 2026). Senior levels still drop via
-  # title_exclude (Senior, Lead, Engineer III...); "RPA Developer" drops
-  # via "Developer".
-  - "Automation Specialist"
-  - "AI Automation"
-  - "RPA"
-  - "Automation Analyst"
   # Hospital IT titles (added Dec 2026).
   - "Service Center Technician"
   - "IS Technician"
@@ -96,48 +89,79 @@ sales_keywords: &sales_keywords
   - "Sales Specialist"
   - "Sales Executive"
 
+# AI track (added Dec 2026): entry-level AI, automation and AI-assisted
+# engineering roles, like Accenture's "AI Native Analyst". Matched against
+# the job TITLE only, as whole words. Besides these phrases, a title with
+# an AI word plus an entry-level word ("Associate AI Engineer") also
+# matches -- see discover/filters.py matches_ai_title. A source only yields
+# AI jobs if it lists ai_keywords. Seniority words and
+# filters.ai_title_exclude still apply. The first four phrases used to be
+# IT keywords.
+ai_keywords: &ai_keywords
+  - "Automation Specialist"
+  - "AI Automation"
+  - "RPA"
+  - "Automation Analyst"
+  - "Process Automation"
+  - "Workflow Automation"
+  - "AI Specialist"
+  - "AI Operations"
+  - "AI Support"
+  - "AI Implementation"
+  - "AI Enablement"
+  - "AI Adoption"
+  - "AI Coordinator"
+  - "Prompt Engineer"
+
 sources:
   - name: "New Relic"
     ats: greenhouse
     board_token: "newrelic"
     keywords: *it_keywords
     sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
 
   - name: "Geotab"
     ats: greenhouse
     board_token: "geotab"
     keywords: *it_keywords
     sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
 
   - name: "Illumia"
     ats: greenhouse
     board_token: "illumiallc"
     keywords: *it_keywords
     sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
 
   - name: "Infomedia"
     ats: greenhouse
     board_token: "infomedia"
     keywords: *it_keywords
     sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
 
   - name: "Zinnia"
     ats: greenhouse
     board_token: "zinnia"
     keywords: *it_keywords
     sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
 
   - name: "Cook Systems"
     ats: greenhouse
     board_token: "cooksys"
     keywords: *it_keywords
     sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
 
   - name: "Electrosoft"
     ats: greenhouse
     board_token: "electrosoft"
     keywords: *it_keywords
     sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
 
   # QGenda was removed 2026-12-16: its Greenhouse board (token "qgenda")
   # started returning 404 Not Found on every scheduled run.
@@ -150,30 +174,35 @@ sources:
     board_token: "comptechcomputertechnologies"
     keywords: *it_keywords
     sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
 
   - name: "Surefire Cyber"
     ats: greenhouse
     board_token: "surefirecyber"
     keywords: *it_keywords
     sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
 
   - name: "Datacor"
     ats: greenhouse
     board_token: "datacor"
     keywords: *it_keywords
     sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
 
   - name: "CyberSheath"
     ats: greenhouse
     board_token: "cybersheath"
     keywords: *it_keywords
     sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
 
   - name: "Interdependence"
     ats: greenhouse
     board_token: "interdependence"
     keywords: *it_keywords
     sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
 
   # Sales-track boards (Dec 2026): tech companies hiring SDR/BDR/AE roles
   # in Georgia or remote US. Verified live 2026-12-11 (each board resolved
@@ -183,46 +212,55 @@ sources:
     ats: greenhouse
     board_token: "samsara"
     sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
 
   - name: "OneTrust"   # privacy/security SaaS, Atlanta HQ
     ats: greenhouse
     board_token: "onetrust"
     sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
 
   - name: "Vonage"   # communications APIs, Atlanta SDR team
     ats: greenhouse
     board_token: "vonage"
     sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
 
   - name: "Flexport"   # logistics software, Atlanta AE roles
     ats: greenhouse
     board_token: "flexport"
     sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
 
   - name: "Huntress"   # cybersecurity sold through MSPs, remote US SDRs
     ats: greenhouse
     board_token: "huntress"
     sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
 
   - name: "ConnectWise"   # MSP software, remote US AEs
     ats: greenhouse
     board_token: "connectwise"
     sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
 
   - name: "Twilio"   # communications APIs, remote US digital sales
     ats: greenhouse
     board_token: "twilio"
     sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
 
   - name: "Airtable"   # SaaS, remote US AEs
     ats: greenhouse
     board_token: "airtable"
     sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
 
   - name: "Zscaler"   # cloud security, remote US AEs
     ats: greenhouse
     board_token: "zscaler"
     sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
 
   # More sales-track boards, verified live 2026-12-18 (each resolved,
   # posted within the last week, and had a matching role in Georgia or
@@ -231,27 +269,32 @@ sources:
     ats: greenhouse
     board_token: "gusto"
     sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
 
   - name: "Toast"   # restaurant POS, remote US BDRs
     ats: greenhouse
     board_token: "toast"
     sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
 
   - name: "Jamf"   # Apple device management, remote US AEs
     ats: greenhouse
     board_token: "jamf"
     sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
 
   - name: "FullStory"   # analytics SaaS, Atlanta HQ, Atlanta SDRs
     ats: ashby
     board_token: "fullstory"
     apply_mode: manual
     sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
 
   - name: "Greenlight"   # kids' fintech, Atlanta HQ, Atlanta BDRs
     ats: lever
     board_token: "greenlight"
     sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
 
   # IT-software company with both tracks: NinjaOne sells IT management
   # software to MSPs and IT teams (channel AEs covering Georgia, remote).
@@ -260,16 +303,19 @@ sources:
     board_token: "ninjaone"
     keywords: *it_keywords
     sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
 
   - name: "Contact Government Services"
     ats: lever
     board_token: "cgsfederal"
     keywords: *it_keywords
+    ai_keywords: *ai_keywords
 
   - name: "DLH Corporation"
     ats: greenhouse
     board_token: "dlhcorporation"
     keywords: *it_keywords
+    ai_keywords: *ai_keywords
 
   # Hatch Hires Contractors was removed 2026-12-21: its Greenhouse board
   # (token "hatchhirescontractors") returned 0 jobs for 5 runs in a row.
@@ -280,6 +326,7 @@ sources:
     apply_mode: manual
     manual_apply_reason: "Workday requires an account"
     keywords: *it_keywords
+    ai_keywords: *ai_keywords
     # Wellstar's locationsText is mostly facility names, not cities --
     # verified live. Safe aliases map a known facility to a city already
     # in filters.location.georgia_cities; location_rejects are facility
@@ -309,6 +356,7 @@ sources:
     apply_mode: manual
     manual_apply_reason: "Workday requires an account"
     keywords: *it_keywords
+    ai_keywords: *ai_keywords
 
   - name: "Northeast Georgia Health System"
     ats: workday
@@ -316,6 +364,7 @@ sources:
     apply_mode: manual
     manual_apply_reason: "Workday requires an account"
     keywords: *it_keywords
+    ai_keywords: *ai_keywords
 
   - name: "Grady Health System"
     ats: workday
@@ -323,6 +372,7 @@ sources:
     apply_mode: manual
     manual_apply_reason: "Workday requires an account"
     keywords: *it_keywords
+    ai_keywords: *ai_keywords
 
   - name: "Houston Healthcare"
     ats: workday
@@ -330,6 +380,7 @@ sources:
     apply_mode: manual
     manual_apply_reason: "Workday requires an account"
     keywords: *it_keywords
+    ai_keywords: *ai_keywords
 
   # Atrium Health Navicent (Macon, Milledgeville) posts on Advocate
   # Health's system-wide Workday site -- careers.atriumhealth.org now
@@ -347,6 +398,7 @@ sources:
     apply_mode: manual
     manual_apply_reason: "Workday requires an account"
     keywords: *it_keywords
+    ai_keywords: *ai_keywords
     applied_facets:
       locationRegionStateProvince:
         - "dec8eabbb13d45bdb159b8e25d896110"  # Georgia
@@ -380,6 +432,7 @@ sources:
     apply_mode: manual
     manual_apply_reason: "iCIMS requires a candidate account"
     keywords: *it_keywords
+    ai_keywords: *ai_keywords
 
   # Emory and Northside (Atlanta) are on iCIMS too, so they reuse the same
   # fetcher (added Dec 2026). Emory has two portals: Emory Healthcare's
@@ -393,6 +446,7 @@ sources:
     apply_mode: manual
     manual_apply_reason: "iCIMS requires a candidate account"
     keywords: *it_keywords
+    ai_keywords: *ai_keywords
 
   - name: "Emory University"
     ats: icims
@@ -400,6 +454,7 @@ sources:
     apply_mode: manual
     manual_apply_reason: "iCIMS requires a candidate account"
     keywords: *it_keywords
+    ai_keywords: *ai_keywords
 
   - name: "Northside Hospital"
     ats: icims
@@ -407,6 +462,7 @@ sources:
     apply_mode: manual
     manual_apply_reason: "iCIMS requires a candidate account"
     keywords: *it_keywords
+    ai_keywords: *ai_keywords
 
   # University System of Georgia schools (added Dec 2026). Every USG
   # school posts its staff and student jobs on OneUSG Careers, a shared
@@ -430,6 +486,7 @@ sources:
     apply_mode: manual
     manual_apply_reason: "OneUSG requires an applicant account"
     keywords: *it_keywords
+    ai_keywords: *ai_keywords
 
   - name: "Middle Georgia State University"
     ats: oneusg
@@ -440,6 +497,7 @@ sources:
     apply_mode: manual
     manual_apply_reason: "OneUSG requires an applicant account"
     keywords: *it_keywords
+    ai_keywords: *ai_keywords
 
   - name: "Georgia Institute of Technology"
     ats: oneusg
@@ -447,6 +505,7 @@ sources:
     apply_mode: manual
     manual_apply_reason: "OneUSG requires an applicant account"
     keywords: *it_keywords
+    ai_keywords: *ai_keywords
 
   - name: "Kennesaw State University"
     ats: oneusg
@@ -454,6 +513,7 @@ sources:
     apply_mode: manual
     manual_apply_reason: "OneUSG requires an applicant account"
     keywords: *it_keywords
+    ai_keywords: *ai_keywords
 
   - name: "University of North Georgia"
     ats: oneusg
@@ -464,6 +524,7 @@ sources:
     apply_mode: manual
     manual_apply_reason: "OneUSG requires an applicant account"
     keywords: *it_keywords
+    ai_keywords: *ai_keywords
 
   - name: "Georgia Gwinnett College"
     ats: oneusg
@@ -472,6 +533,7 @@ sources:
     apply_mode: manual
     manual_apply_reason: "OneUSG requires an applicant account"
     keywords: *it_keywords
+    ai_keywords: *ai_keywords
 
   - name: "Atlanta Metropolitan State College"
     ats: oneusg
@@ -480,6 +542,7 @@ sources:
     apply_mode: manual
     manual_apply_reason: "OneUSG requires an applicant account"
     keywords: *it_keywords
+    ai_keywords: *ai_keywords
 
   # The USG System Office: its own IT department (USG Information Tech
   # Services) and the Shared Services Center in Sandersville.
@@ -494,6 +557,7 @@ sources:
     apply_mode: manual
     manual_apply_reason: "OneUSG requires an applicant account"
     keywords: *it_keywords
+    ai_keywords: *ai_keywords
 
   # SAP SuccessFactors career sites (added Dec 2026); see
   # discover/successfactors.py. robots.txt allows the sitemap and job
@@ -507,6 +571,7 @@ sources:
     apply_mode: manual
     manual_apply_reason: "SuccessFactors requires a candidate account"
     keywords: *it_keywords
+    ai_keywords: *ai_keywords
 
   # Aflac posts most jobs as "GA, US, 31999" -- its Columbus, GA
   # headquarters ZIP -- with no city. The alias names it Columbus, which
@@ -522,6 +587,7 @@ sources:
     apply_mode: manual
     manual_apply_reason: "SuccessFactors requires a candidate account"
     keywords: *it_keywords
+    ai_keywords: *ai_keywords
 
   # Team Georgia Careers: the State of Georgia's own job board
   # (careers.georgia.gov) is a front end for this Workday site, so the
@@ -534,6 +600,7 @@ sources:
     apply_mode: manual
     manual_apply_reason: "Workday requires an account"
     keywords: *it_keywords
+    ai_keywords: *ai_keywords
 
   # Atlanta-area corporate Workday boards (added Dec 2026, verified live
   # 2026-12-18). Unlike the hospital and government boards above, these
@@ -547,6 +614,7 @@ sources:
     manual_apply_reason: "Workday requires an account"
     keywords: *it_keywords
     sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
 
   - name: "Equifax"   # data/analytics, Alpharetta HQ (187 postings)
     ats: workday
@@ -555,6 +623,7 @@ sources:
     manual_apply_reason: "Workday requires an account"
     keywords: *it_keywords
     sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
 
   # Ashby boards (ats: ashby) use Ashby's public Job Postings API --
   # board_token is the name in https://jobs.ashbyhq.com/<board_token>.
@@ -566,6 +635,7 @@ sources:
     apply_mode: manual
     keywords: *it_keywords
     sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
 
   - name: "Onebrief"
     ats: ashby
@@ -573,18 +643,21 @@ sources:
     apply_mode: manual
     keywords: *it_keywords
     sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
 
   - name: "Expressable"
     ats: ashby
     board_token: "expressable"
     apply_mode: manual
     keywords: *it_keywords
+    ai_keywords: *ai_keywords
 
   - name: "Pivotal Health"
     ats: ashby
     board_token: "pivotal-health"
     apply_mode: manual
     keywords: *it_keywords
+    ai_keywords: *ai_keywords
 
   - name: "EliseAI"
     ats: ashby
@@ -592,6 +665,7 @@ sources:
     apply_mode: manual
     keywords: *it_keywords
     sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
 
   - name: "Apex Technology"
     ats: ashby
@@ -599,6 +673,42 @@ sources:
     apply_mode: manual
     keywords: *it_keywords
     sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
+
+  # AI-track boards (added Dec 2026, verified live 2026-12-24: each had a
+  # matching entry-level AI role in Atlanta or remote US that day).
+  # ai_keywords only, so these never add IT or sales jobs.
+  #
+  # Accenture's full board is ~39,000 jobs worldwide, so applied_facets
+  # narrows it to its five Atlanta locations (691 postings). A job open in
+  # many cities counts if Atlanta is one of them. Its list gives no
+  # location text, so the fetcher reads it from each matching posting.
+  - name: "Accenture"
+    ats: workday
+    board_token: "https://accenture.wd103.myworkdayjobs.com/AccentureCareers"
+    apply_mode: manual
+    manual_apply_reason: "Workday requires an account"
+    ai_keywords: *ai_keywords
+    applied_facets:
+      locations:
+        - "7598ac8cc81c01f6b4553c329601f3a1"  # Atlanta, 2971 Olympic Industrial Dr
+        - "72e10241c57c10012565deeb670a0000"  # Atlanta, 3525 Piedmont Rd
+        - "7b2467ccd129013f361a866c9601eebc"  # Atlanta, 3565 Piedmont Rd
+        - "940562459a6f018bdb633741c3007d2d"  # Atlanta, 75 Fifth St
+        - "3666ef49a96a01c1588cd378cf00f45c"  # GA - Atlanta
+
+  - name: "Finastra"   # banking software, Atlanta office (Associate AI Engineer)
+    ats: workday
+    board_token: "https://finastra.wd3.myworkdayjobs.com/FINC"
+    apply_mode: manual
+    manual_apply_reason: "Workday requires an account"
+    ai_keywords: *ai_keywords
+
+  - name: "Deepgram"   # speech AI, remote US (People AI Operations Specialist)
+    ats: ashby
+    board_token: "deepgram"
+    apply_mode: manual
+    ai_keywords: *ai_keywords
 
   # SmartRecruiters boards (ats: smartrecruiters) use SmartRecruiters'
   # public Posting API -- board_token is the company identifier in

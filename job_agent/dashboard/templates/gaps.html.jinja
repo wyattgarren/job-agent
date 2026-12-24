@@ -3,10 +3,10 @@
 {% block content %}
 <h1>Skill gaps</h1>
 {% if track and track.value == "SALES" %}
-<p class="empty-state">Skill gaps cover IT support jobs only.
+<p class="empty-state">Skill gaps cover IT support and AI jobs only.
   <a href="/track/it?next=/gaps">Switch to IT support</a></p>
 {% else %}
-<p>What IT support jobs rejected as out of reach (a hard blocker, or a score below the stretch
+<p>What {{ {"IT": "IT support", "AI": "AI and automation"}[track.value] if track else "IT support and AI" }} jobs rejected as out of reach (a hard blocker, or a score below the stretch
 threshold) asked for that your master resume doesn't show, most common first. Only technology
 skills, certifications and experience are ranked, and sales jobs are never counted. Built from
 data already saved at scoring time, so this page never calls the LLM.</p>

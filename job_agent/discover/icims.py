@@ -35,6 +35,7 @@ from xml.etree import ElementTree
 import httpx
 
 from job_agent.discover.base import RawJob, SourceFetcher
+from job_agent.discover.filters import matches_ai_title
 from job_agent.discover.ghost import parse_posted_at
 from job_agent.discover.greenhouse import USER_AGENT, strip_html
 from job_agent.models import ATSType
@@ -187,6 +188,7 @@ class IcimsFetcher(SourceFetcher):
         base_url = source_cfg["board_token"].rstrip("/")
         company = source_cfg.get("name", base_url)
         keywords = source_cfg.get("keywords", []) + source_cfg.get("sales_keywords", [])
+        ai_keywords = source_cfg.get("ai_keywords", [])
 
         sitemap_url = f"{base_url}/sitemap.xml"
         if not robots_allows(self._client, sitemap_url):
@@ -203,7 +205,12 @@ class IcimsFetcher(SourceFetcher):
             raise ValueError(f"{company}: iCIMS sitemap listed no jobs")
         self.listed_ids.update(p["id"] for p in postings)
 
-        candidates = [p for p in postings if _title_matches_keywords(title_from_slug(p["slug"]), keywords)]
+        candidates = [
+            p
+            for p in postings
+            if _title_matches_keywords(title_from_slug(p["slug"]), keywords)
+            or matches_ai_title(title_from_slug(p["slug"]), ai_keywords)
+        ]
         if len(candidates) > MAX_DETAIL_FETCHES:
             logger.warning(
                 "%s: %d iCIMS title matches, only fetching the first %d", company, len(candidates), MAX_DETAIL_FETCHES

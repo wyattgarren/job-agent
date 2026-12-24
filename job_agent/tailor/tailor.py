@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 
 from job_agent.llm.base import LLMClient, LLMError
+from job_agent.models import JobTrack
 from job_agent.resume import summary_opening
 from job_agent.tailor.validator import (
     ValidationReport,
@@ -66,6 +67,22 @@ SALES_EMPHASIS = (
     "says so. The cover letter should be honest about being new to sales "
     "and point to the transferable strengths that are actually there.\n\n"
 )
+
+
+# Same idea for AI-track jobs. Projects are printed from the master resume
+# as they are, so this steers the summary, skills, bullets and cover letter.
+AI_EMPHASIS = (
+    "This is an AI/AUTOMATION role. Put the master resume's programming, "
+    "automation, AI-tool and cloud skills first, and lead the summary and "
+    "cover letter with its real projects that used AI tools or automated "
+    "something, including how the candidate checked the results. When the "
+    "master resume says something was built with AI assistance, say so too. "
+    "Do NOT imply paid software engineering, data science or machine "
+    "learning experience, and do NOT claim any model, framework or tool "
+    "that only the job description names.\n\n"
+)
+
+TRACK_EMPHASIS = {JobTrack.SALES: SALES_EMPHASIS, JobTrack.AI: AI_EMPHASIS}
 
 
 # The resume must fit on one page (Wyatt is a new graduate). render_pdf.py

@@ -50,7 +50,7 @@ def _approved_jobs(session: Session, track=None) -> list[Job]:
 
 @router.get("/track/{key}")
 def set_track(key: str, next: str = "/queue"):
-    """The nav's All / IT support / Sales toggle. Remembers the choice in
+    """The nav's All / IT support / AI / Sales toggle. Remembers the choice in
     a cookie and goes back to the page it was clicked on."""
     if key not in dict(TRACK_CHOICES):
         raise HTTPException(status_code=404, detail="Unknown track")

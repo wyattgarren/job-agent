@@ -78,15 +78,51 @@ def matches_sales_title(job: RawJob, sales_keywords: list[str]) -> bool:
     -- almost every job description mentions "sales" or "customers"
     somewhere, and each match costs an LLM scoring call. Whole words so
     a short keyword like "SDR" or "AE" never matches inside another word."""
-    title_lower = job.title.lower()
+    return _has_whole_word(job.title, sales_keywords)
+
+
+def _has_whole_word(title: str, terms: list[str]) -> bool:
+    title_lower = title.lower()
     return any(
-        re.search(rf"(?<![a-z0-9]){re.escape(kw.lower())}(?![a-z0-9])", title_lower)
-        for kw in sales_keywords
+        re.search(rf"(?<![a-z0-9]){re.escape(term.lower())}(?![a-z0-9])", title_lower)
+        for term in terms
+    )
+
+
+# A title with one word from each list is an entry-level AI job, e.g.
+# "Full-Time AI Native Analyst" or "Associate AI Engineer". "AI Engineer"
+# or "AI Consultant" alone is not enough: those are mostly mid-level (one
+# Accenture search listed about 130 AI titles, and 1 was entry-level), and each
+# match costs an LLM scoring call.
+_AI_TOPIC_TERMS = [
+    "AI", "GenAI", "Artificial Intelligence", "Machine Learning", "LLM", "Agentic",
+    "Automation", "Forward Deployed",
+]
+_AI_ENTRY_TERMS = [
+    "Entry Level", "Entry-Level", "Early Career", "Early Talent", "New Grad", "New Graduate",
+    "Graduate", "Campus", "Junior", "Jr", "Associate", "Analyst", "Apprentice", "Trainee",
+    "Engineer I", "Engineer 1",
+]
+
+
+def matches_ai_title(title: str, ai_keywords: list[str]) -> bool:
+    """AI track gate: TITLE ONLY, whole words. Passes on one of the
+    source's ai_keywords phrases, or on an AI word plus an entry-level
+    word. A source with no ai_keywords never matches. Fetchers that
+    pre-filter by title call this too, so both steps agree."""
+    if not ai_keywords:
+        return False
+    return _has_whole_word(title, ai_keywords) or (
+        _has_whole_word(title, _AI_TOPIC_TERMS) and _has_whole_word(title, _AI_ENTRY_TERMS)
     )
 
 
 def classify_track(
-    job: RawJob, keywords: list[str], ambiguous_titles: list[str], sales_keywords: list[str] = ()
+    job: RawJob,
+    keywords: list[str],
+    ambiguous_titles: list[str],
+    sales_keywords: list[str] = (),
+    ai_keywords: list[str] = (),
 ) -> JobTrack | None:
     """Which track a posting belongs to, or None to drop it.
 
@@ -95,7 +131,8 @@ def classify_track(
     otherwise "Sales Representative" (an ambiguous "Representative"
     title) would count as IT just because the description says
     "technical support" once. A source with no sales_keywords never
-    yields a sales job, so IT-only boards behave exactly as before."""
+    yields a sales job, so IT-only boards behave exactly as before. The
+    AI title gate comes after both, and also before the IT fallback."""
     if job.ats_type == ATSType.USAJOBS:
         return JobTrack.IT if matches_series_or_it_keywords(job, keywords) else None
     title_lower = job.title.lower()
@@ -103,9 +140,11 @@ def classify_track(
         return JobTrack.IT
     if sales_keywords and matches_sales_title(job, list(sales_keywords)):
         return JobTrack.SALES
-    # A sales-only board (no IT keywords) must not fall through to
+    if matches_ai_title(job.title, list(ai_keywords)):
+        return JobTrack.AI
+    # A board with only sales or AI keywords must not fall through to
     # matches_keywords, which treats an empty keyword list as "keep all".
-    if (keywords or not sales_keywords) and matches_keywords(job, keywords, ambiguous_titles):
+    if (keywords or not (sales_keywords or ai_keywords)) and matches_keywords(job, keywords, ambiguous_titles):
         return JobTrack.IT
     return None
 
@@ -190,8 +229,13 @@ def matches_location(job: RawJob, location_filter: LocationFilterSettings) -> bo
     # wrongly rejected those. Only the bare-Georgia-with-no-city
     # acceptance path below still needs the explicit state marker, since
     # there's no city there to anchor on.
+    # A posting open in several places ("Atlanta, GA; Denver, CO") is
+    # checked one place at a time, so Denver doesn't rule out Atlanta.
     cities = _flatten_cities(location_filter.georgia_cities)
-    if _mentions_city(location_lower, cities) and not _mentions_other_state(location_lower):
+    if any(
+        _mentions_city(place, cities) and not _mentions_other_state(place)
+        for place in location_lower.split(";")
+    ):
         return True
 
     has_ga = bool(_GA_STATE_RE.search(location_lower))
@@ -256,18 +300,28 @@ def filter_jobs(
     title_exclude_override: list[str] = (),
     sales_keywords: list[str] = (),
     sales_title_exclude: list[str] = (),
+    ai_keywords: list[str] = (),
+    ai_title_exclude: list[str] = (),
 ) -> list[RawJob]:
     """Keep the postings that pass the keyword, location and title-exclude
     checks, and tag each with its track. Sales postings also have to pass
-    sales_title_exclude (retail floor and other non-career sales jobs)."""
+    sales_title_exclude (retail floor and other non-career sales jobs),
+    and AI postings ai_title_exclude."""
     kept = []
     for job in jobs:
-        track = classify_track(job, keywords, ambiguous_titles, sales_keywords)
+        track = classify_track(job, keywords, ambiguous_titles, sales_keywords, ai_keywords)
         if track is None:
             continue
         if not (job.location_prefiltered or matches_location(job, location_filter)):
             continue
-        if not matches_title_exclude(job, title_exclude, title_exclude_override):
+        excludes = title_exclude
+        if track == JobTrack.AI and _has_whole_word(job.title, _AI_ENTRY_TERMS):
+            # "Developer" is excluded because it's rarely entry-level IT,
+            # but "Junior AI Developer" says that it is.
+            excludes = [term for term in title_exclude if term.lower() != "developer"]
+        if not matches_title_exclude(job, excludes, title_exclude_override):
+            continue
+        if track == JobTrack.AI and _has_whole_word(job.title, ai_title_exclude):
             continue
         if track == JobTrack.SALES and (
             not matches_title_exclude(job, sales_title_exclude)

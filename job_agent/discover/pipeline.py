@@ -479,6 +479,8 @@ def run_discovery(session: Session, settings: Settings) -> list[Job]:
             title_exclude_override=settings.filters.title_exclude_override,
             sales_keywords=source_cfg.get("sales_keywords", []),
             sales_title_exclude=settings.filters.sales_title_exclude,
+            ai_keywords=source_cfg.get("ai_keywords", []),
+            ai_title_exclude=settings.filters.ai_title_exclude,
         )
 
         new_jobs = [j for j in filtered if j.url not in _existing_urls(session)]
@@ -493,12 +495,13 @@ def run_discovery(session: Session, settings: Settings) -> list[Job]:
         )
 
         logger.info(
-            "%s: %d fetched, %d matched filters, %d new (%d sales)",
+            "%s: %d fetched, %d matched filters, %d new (%d sales, %d AI)",
             source_name,
             len(raw_jobs),
             len(filtered),
             len(new_jobs),
             sum(1 for j in new_jobs if j.track == JobTrack.SALES),
+            sum(1 for j in new_jobs if j.track == JobTrack.AI),
         )
 
         time.sleep(settings.rate_limit_seconds)

@@ -9,7 +9,7 @@ import httpx
 
 from job_agent.config import LocationFilterSettings, get_settings
 from job_agent.discover.base import RawJob, SourceFetcher
-from job_agent.discover.filters import _mentions_other_state, matches_location
+from job_agent.discover.filters import _mentions_other_state, matches_ai_title, matches_location
 from job_agent.discover.ghost import parse_posted_at
 from job_agent.discover.greenhouse import USER_AGENT, strip_html
 from job_agent.models import ATSType
@@ -153,6 +153,32 @@ def _resolve_location(
     return True, False
 
 
+def _resolve_any_location(
+    primary: str,
+    additional: list[str],
+    location_filter: LocationFilterSettings,
+    aliases: dict[str, str],
+    rejects: list[str],
+) -> tuple[bool, bool, str]:
+    """_resolve_location for a posting open in several places: returns
+    (keep, location_verified, location text to show).
+
+    A posting often lists Atlanta only as an additional location (verified
+    live: Accenture's "AI Native Analyst" is "IL - Chicago" plus 14 more,
+    Atlanta among them), so any verified match keeps it, and that place is
+    the one shown. With no match, the primary location decides."""
+    for place in [primary, *additional]:
+        if not place:
+            continue
+        keep, verified = _resolve_location(place, location_filter, aliases, rejects)
+        if keep and verified:
+            others = len(additional)
+            suffix = f" (+{others} more location{'s' if others != 1 else ''})" if others else ""
+            return True, True, f"{place}{suffix}"
+    keep, verified = _resolve_location(primary, location_filter, aliases, rejects)
+    return keep, verified, primary
+
+
 class WorkdayFetcher(SourceFetcher):
     def __init__(
         self,
@@ -182,23 +208,26 @@ class WorkdayFetcher(SourceFetcher):
     def fetch_jobs(self, source_cfg: dict) -> list[RawJob]:
         base_url = source_cfg["board_token"]
         company = source_cfg.get("name", base_url)
-        # Sales titles too, so a sales posting reaches the track gate
-        # in discover/filters.py (which decides IT vs sales).
+        # Sales and AI titles too, so those postings reach the track gate
+        # in discover/filters.py (which decides IT, sales or AI).
         keywords = source_cfg.get("keywords", []) + source_cfg.get("sales_keywords", [])
+        ai_keywords = source_cfg.get("ai_keywords", [])
         aliases = source_cfg.get("location_aliases", {})
         rejects = source_cfg.get("location_rejects", [])
         host, site, cxs_base = _parse_workday_base_url(base_url)
         applied_facets = source_cfg.get("applied_facets") or {}
         max_postings = source_cfg.get("max_postings", DEFAULT_MAX_POSTINGS)
 
-        # bool | None: None means "multi-location placeholder, can't
-        # decide until the detail call resolves a real location text".
+        # bool | None: None means "multi-location placeholder or no
+        # location at all (Accenture's list has none), can't decide until
+        # the detail call resolves a real location text".
         candidates: list[tuple[dict, bool | None]] = []
         for posting in _usable_postings(self._list_postings(cxs_base, applied_facets, max_postings), cxs_base):
-            if not _title_matches_keywords(posting["title"], keywords):
+            title = posting["title"]
+            if not (_title_matches_keywords(title, keywords) or matches_ai_title(title, ai_keywords)):
                 continue
             locations_text = posting.get("locationsText", "")
-            if _is_location_placeholder(locations_text):
+            if not locations_text or _is_location_placeholder(locations_text):
                 candidates.append((posting, None))
                 continue
             keep, verified = _resolve_location(locations_text, self._location_filter, aliases, rejects)
@@ -213,7 +242,9 @@ class WorkdayFetcher(SourceFetcher):
             info = detail.get("jobPostingInfo", {})
             location_text = info.get("location") or posting.get("locationsText")
             if verified is None:
-                keep, verified = _resolve_location(location_text, self._location_filter, aliases, rejects)
+                keep, verified, location_text = _resolve_any_location(
+                    location_text or "", info.get("additionalLocations") or [], self._location_filter, aliases, rejects
+                )
                 if not keep:
                     continue
             raw_jobs.append(
@@ -248,9 +279,10 @@ class WorkdayFetcher(SourceFetcher):
         isn't worth paying."""
         base_url = source_cfg["board_token"]
         company = source_cfg.get("name", base_url)
-        # Sales titles too, so a sales posting reaches the track gate
-        # in discover/filters.py (which decides IT vs sales).
+        # Sales and AI titles too, so those postings reach the track gate
+        # in discover/filters.py (which decides IT, sales or AI).
         keywords = source_cfg.get("keywords", []) + source_cfg.get("sales_keywords", [])
+        ai_keywords = source_cfg.get("ai_keywords", [])
         aliases = source_cfg.get("location_aliases", {})
         host, _site, cxs_base = _parse_workday_base_url(base_url)
         applied_facets = source_cfg.get("applied_facets") or {}
@@ -258,7 +290,8 @@ class WorkdayFetcher(SourceFetcher):
 
         candidates: list[dict] = []
         for posting in _usable_postings(self._list_postings(cxs_base, applied_facets, max_postings), cxs_base):
-            if not _title_matches_keywords(posting["title"], keywords):
+            title = posting["title"]
+            if not (_title_matches_keywords(title, keywords) or matches_ai_title(title, ai_keywords)):
                 continue
             locations_text = posting.get("locationsText", "")
             if _is_location_placeholder(locations_text):
