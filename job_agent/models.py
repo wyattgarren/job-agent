@@ -40,10 +40,12 @@ class ATSType(str, Enum):
 class JobTrack(str, Enum):
     """Which search a job came from. IT support is the original track;
     sales (preferably IT/tech sales) was added Dec 2026 with its own
-    keywords, scoring rubric and dashboard view."""
+    keywords, scoring rubric and dashboard view. AI (entry-level AI,
+    automation and AI-assisted engineering roles) followed the same way."""
 
     IT = "IT"
     SALES = "SALES"
+    AI = "AI"
 
 
 class FitTier(str, Enum):
@@ -82,7 +84,7 @@ class Job(SQLModel, table=True):
     # as a badge on the dashboard (e.g. "obfuscated recruiter email").
     ghost_flags: str = "[]"
     keywords_matched: str = "[]"
-    # IT support or sales -- decided at discovery by which keyword list
+    # IT support, sales or AI -- decided at discovery by which keyword list
     # the title matched (discover/filters.py).
     track: JobTrack = Field(default=JobTrack.IT, index=True)
     # Sales track only: how the role pays, from the scoring call

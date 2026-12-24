@@ -58,6 +58,11 @@ REVIEW_JOBS = [
         {"track": JobTrack.SALES, "pay_structure": "base_plus_commission"},
     ),
     (
+        "Larkspur Consulting", "AI Automation Analyst", "Atlanta, GA", 70,
+        "Python and scripting fit an entry-level automation role; no AI project on the resume yet.",
+        {"track": JobTrack.AI},
+    ),
+    (
         "Tallpine Credit Union", "Junior Systems Administrator", "Macon, GA", 58,
         "Windows Server and Active Directory match; the role also wants PowerShell and Azure.",
         {"fit_tier": FitTier.STRETCH},

@@ -14,7 +14,8 @@
         <label>Date applied <input type="date" name="applied_on" required max="{{ today }}" value="{{ form.applied_on or today }}"></label>
         <label>Track
           <select name="track">
-            <option value="IT" {% if form.track != "SALES" %}selected{% endif %}>IT support</option>
+            <option value="IT" {% if form.track not in ("AI", "SALES") %}selected{% endif %}>IT support</option>
+            <option value="AI" {% if form.track == "AI" %}selected{% endif %}>AI &amp; automation</option>
             <option value="SALES" {% if form.track == "SALES" %}selected{% endif %}>Sales</option>
           </select>
         </label>

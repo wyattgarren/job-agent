@@ -1,6 +1,6 @@
 # job-agent
 
-A local app that discovers entry-level IT jobs (and, on a second track, entry-level tech sales jobs) from public Greenhouse, Lever, Ashby, Workday, iCIMS, SAP SuccessFactors and USAJobs job boards, plus University System of Georgia schools on OneUSG Careers (SmartRecruiters and RSS news feeds are supported too, but no such sources are configured right now),
+A local app that discovers entry-level IT jobs (plus separate tracks for entry-level AI and automation jobs and tech sales jobs) from public Greenhouse, Lever, Ashby, Workday, iCIMS, SAP SuccessFactors and USAJobs job boards, plus University System of Georgia schools on OneUSG Careers (SmartRecruiters and RSS news feeds are supported too, but no such sources are configured right now),
 scores them against your resume, shows which skills and certifications employers keep asking for that
 you don't have yet, and tailors a one-page resume and cover letter per job. You review each job in the
 dashboard, approve the ones worth it, and apply on the real posting yourself.
@@ -131,15 +131,30 @@ alias jobupdate='~/Cursor/Projects/Ongoing/job-agent/.venv/bin/python -m job_age
 `-m job_agent` finds the package from any folder because it's installed into the venv with
 `pip install -e`, and `update` always pulls the repo the package lives in.
 
-## Two tracks: IT support and sales
+## Three tracks: IT support, AI & automation, and sales
 
 Every job belongs to one track, decided at discovery by which keyword list its title matched:
 
-- **IT support** (the original track): `keywords` in `config/sources.yaml`. Unchanged by the sales track.
+- **IT support** (the original track): `keywords` in `config/sources.yaml`. Unchanged by the other tracks.
+- **AI & automation**: entry-level AI, automation and AI-assisted engineering roles, like Accenture's
+  "AI Native Analyst". A title matches on one of the `ai_keywords` phrases ("AI Automation", "AI
+  Operations", ...), or on an AI word plus an entry-level word ("Associate AI Engineer", "Forward
+  Deployed Engineer, New Grad"). A bare "AI Engineer" or "AI Consultant" doesn't match, because those
+  are mostly mid-level and every match costs a scoring call. Every board except USAJobs lists
+  `ai_keywords`; Accenture, Finastra and Deepgram are searched for this track only.
 - **Sales**: `sales_keywords` (SDR, BDR, Account Executive, Inside Sales, ...), matched against the
   title only, as whole words, so it adds few scoring calls. Only sources that list `sales_keywords`
   can produce sales jobs: tech companies yes; hospitals, schools, government and staffing boards no.
   The goal is IT/tech sales, with high-upside commission roles elsewhere as a fallback.
+
+What's different for AI jobs:
+
+| Stage | AI-track behavior |
+|---|---|
+| Discover | Title only, as whole words. `filters.ai_title_exclude` drops marketing, factory, lab, building and test automation, research, faculty and student posts, and AI sales. Seniority words still apply. |
+| Score | Still **one** LLM call per job, with an AI rubric: hands-on AI tools, scripting, APIs, Git and cloud count, including from projects; an information systems degree meets "computer science or a related field"; roles that require paid engineering or data science experience score low. |
+| Tailor | An emphasis note puts programming, automation and AI-tool skills and real projects first, and says not to imply paid engineering experience or name tools that only the posting mentions. The same validator checks the result. |
+| Skill gaps | Included, and the toggle narrows the report to AI jobs. |
 
 What's different for sales jobs:
 
@@ -149,17 +164,17 @@ What's different for sales jobs:
 | Ghost filter | Pay-to-join, starter kits, MLM / "network marketing", and commission-only pay pitched with "be your own boss"-style lines are dropped. Commission-only, 1099 and similar get a CHECK POSTING badge. Real base + commission or uncapped OTE roles pass with no flag. |
 | Score | Still **one** LLM call per job, with a sales rubric: customer-facing work, communication and your IT background count, tech sales scores highest, and non-tech sales loses about 15 points. The same call reports the pay structure (shown as a badge) and whether it's tech sales. |
 | Tailor | A short emphasis note puts real customer-facing and communication content first. The validator also flags sales-experience words (quota, pipeline, closed deals, revenue, book of business, cold calling) in any tailored resume or cover letter unless your master resume already uses them, so a sales claim can't be invented. |
-| Skill gaps | Not tracked: the report covers IT support jobs only. |
+| Skill gaps | Not tracked: the report covers IT support and AI jobs only. |
 
-The dashboard has an **All / IT support / Sales** toggle under the nav (remembered in a cookie). It
+The dashboard has an **All / IT support / AI & automation / Sales** toggle under the nav (remembered in a cookie). It
 filters the queue, Needs-you list and applications. The queue page also shows a small per-track
-table: to score, to review, to apply, needs you, and applied. Skill gaps are IT-only, so the
-Skill gaps link is hidden under Sales. The per-company cap
-(`application_cap`) is shared across both tracks.
+table: to score, to review, to apply, needs you, and applied. Skill gaps never cover
+sales jobs, so the Skill gaps link is hidden under Sales. The per-company cap
+(`application_cap`) is shared across all tracks.
 
 ## Skill gaps: what to learn or earn next
 
-Every IT support job rejected as out of reach (a hard blocker, or a score below `stretch_threshold`) says
+Every IT support or AI job rejected as out of reach (a hard blocker, or a score below `stretch_threshold`) says
 something about what employers want. The dashboard's **Skill gaps** page (`/gaps`) and
 `python -m job_agent gaps [--days 30] [--limit 15]` rank the certifications, skills, and years of
 experience those jobs asked for that your master resume doesn't show, with how many jobs named
@@ -292,7 +307,7 @@ matches, and the RSS feed counts every item, news included. Rows older than 60 d
 pytest
 ```
 
-833 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
+893 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
 Lever, Workday, and USAJobs APIs, the iCIMS and SuccessFactors sitemaps and posting pages, the OneUSG job search, the GCSU RSS feed, the `claude` CLI) were
 verified by hand during development and are then exercised in tests against saved fixtures or
 mocks. The Ashby and SmartRecruiters fixtures are built from each vendor's published API docs and

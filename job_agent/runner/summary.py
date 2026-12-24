@@ -14,6 +14,11 @@ def compute_counts(session: Session) -> dict:
     def count(state: JobState) -> int:
         return len(session.exec(select(Job).where(Job.state == state)).all())
 
+    def tailored_in(track: JobTrack) -> int:
+        return len(
+            session.exec(select(Job).where(Job.state == JobState.TAILORED, Job.track == track)).all()
+        )
+
     return {
         "total": len(session.exec(select(Job)).all()),
         "pending_approval": count(JobState.PENDING_APPROVAL),
@@ -25,11 +30,8 @@ def compute_counts(session: Session) -> dict:
         "applied": count(JobState.APPLIED),
         "expired": count(JobState.EXPIRED),
         "tailored": count(JobState.TAILORED),
-        "tailored_sales": len(
-            session.exec(
-                select(Job).where(Job.state == JobState.TAILORED, Job.track == JobTrack.SALES)
-            ).all()
-        ),
+        "tailored_sales": tailored_in(JobTrack.SALES),
+        "tailored_ai": tailored_in(JobTrack.AI),
     }
 
 
@@ -57,9 +59,11 @@ def build_scheduled_run_summary(session: Session) -> str:
     # snapshot totals rather than deltas.
     counts = compute_counts(session)
     failed = get_failed_sources()
-    sales_note = f" ({counts['tailored_sales']} sales)" if counts["tailored_sales"] else ""
+    by_track = [(counts["tailored_ai"], "AI"), (counts["tailored_sales"], "sales")]
+    notes = ", ".join(f"{n} {label}" for n, label in by_track if n)
+    track_note = f" ({notes})" if notes else ""
     text = (
-        f"{counts['tailored']} new jobs ready{sales_note}, "
+        f"{counts['tailored']} new jobs ready{track_note}, "
         f"{counts['needs_human']} need you, "
         f"{counts['expired']} expired, "
         f"{len(failed)} sources failed."

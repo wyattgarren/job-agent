@@ -143,7 +143,7 @@ def _applications_page(
 
     # Funnels cover every application in the current track, even when the
     # table below is narrowed to follow-ups.
-    track_names = {JobTrack.IT: "IT support", JobTrack.SALES: "Sales"}
+    track_names = {JobTrack.IT: "IT support", JobTrack.AI: "AI & automation", JobTrack.SALES: "Sales"}
     funnel_by_track = build_funnel(entries, lambda e: track_names[e["job"].track])
     # Each board in sources.yaml is named after its company, so this is
     # also "which boards lead to interviews". Outside applications are

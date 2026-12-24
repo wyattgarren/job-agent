@@ -9,10 +9,12 @@ from job_agent.config import Settings
 from job_agent.llm import get_llm_client
 from job_agent.llm.base import LLMError
 from job_agent.llm.prompts import (
+    AI_SCORE_SYSTEM_PROMPT,
     SALES_SCORE_RESPONSE_SCHEMA,
     SALES_SCORE_SYSTEM_PROMPT,
     SCORE_RESPONSE_SCHEMA,
     SCORE_SYSTEM_PROMPT,
+    build_ai_score_prompt,
     build_sales_score_prompt,
     build_score_prompt,
 )
@@ -72,13 +74,16 @@ def score_job(
     session: Session, settings: Settings, job: Job, resume_summary: str, master_resume: dict
 ) -> Job:
     llm = get_llm_client(settings)
-    # One scoring call either way -- the sales track only swaps in its
-    # own rubric and two extra output fields.
+    # One scoring call either way -- the sales and AI tracks only swap in
+    # their own rubric (and, for sales, two extra output fields).
     if job.track == JobTrack.SALES:
         system, schema = SALES_SCORE_SYSTEM_PROMPT, SALES_SCORE_RESPONSE_SCHEMA
         prompt = build_sales_score_prompt(
             resume_summary, job.title, job.company, job.description_raw
         )
+    elif job.track == JobTrack.AI:
+        system, schema = AI_SCORE_SYSTEM_PROMPT, SCORE_RESPONSE_SCHEMA
+        prompt = build_ai_score_prompt(resume_summary, job.title, job.company, job.description_raw)
     else:
         system, schema = SCORE_SYSTEM_PROMPT, SCORE_RESPONSE_SCHEMA
         prompt = build_score_prompt(

@@ -138,3 +138,11 @@ def test_unlisted_city_without_state_marker_still_does_not_match():
 def test_case_insensitive_matching():
     assert matches_location(_job("ATLANTA, ga"), _filter())
     assert matches_location(_job("milledgeville, georgia"), _filter())
+
+
+def test_several_places_are_checked_one_at_a_time():
+    # Real Gusto location (Dec 2026): Denver used to rule out Atlanta.
+    assert matches_location(_job("Atlanta, GA - Hybrid; Denver, CO - Hybrid"), _filter())
+    assert not matches_location(_job("Gainesville, FL; Denver, CO"), _filter())
+    # A remote job whose places are all abroad is still not remote US.
+    assert not matches_location(_job("Remote; London", remote=True), _filter())

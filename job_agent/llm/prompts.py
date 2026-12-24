@@ -283,3 +283,41 @@ def build_sales_score_prompt(
         f"JOB: {job_title} at {job_company}\n\n"
         f"JOB DESCRIPTION:\n{job_description}\n"
     )
+
+
+# --- AI track --------------------------------------------------------------
+# Entry-level AI, automation and AI-assisted engineering roles. Same single
+# call, prompt and schema as the IT track, with this rubric in front.
+
+AI_SCORE_SYSTEM_PROMPT = (
+    "You are a precise, conservative resume-fit evaluator for entry-level "
+    "AI, automation and AI-assisted software roles. The candidate is a new "
+    "MIS graduate. You never invent candidate qualifications, and you never "
+    "treat personal or class projects as if they were paid work. When "
+    "extracting requirements, only language that marks something as "
+    "REQUIRED/MUST-HAVE counts; preferred/nice-to-have items are omitted "
+    "from the required fields. You respond only with the requested JSON."
+)
+
+_AI_RUBRIC = (
+    "This is an AI/AUTOMATION role. Use this rubric:\n"
+    "- Strong positives, when the resume shows them: hands-on use of AI "
+    "tools, checking AI output for errors, automating real tasks, "
+    "programming or scripting, working with APIs, databases, Git or cloud "
+    "services. Projects and coursework count wherever the posting accepts "
+    "them or asks for no paid experience.\n"
+    "- Programs that hire and train new graduates, and analyst, associate "
+    "or junior titles, fit well.\n"
+    "- When the posting asks for a computer science degree 'or a related "
+    "field', an information systems degree meets it. An already completed "
+    "degree meets a 'graduating by' date that is later.\n"
+    "- Poor fit: roles that REQUIRE paid software engineering, data science "
+    "or machine learning experience, training or researching models, or a "
+    "graduate degree.\n\n"
+)
+
+
+def build_ai_score_prompt(
+    resume_summary: str, job_title: str, job_company: str, job_description: str
+) -> str:
+    return _AI_RUBRIC + build_score_prompt(resume_summary, job_title, job_company, job_description)
