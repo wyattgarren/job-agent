@@ -24,6 +24,7 @@ from job_agent.models import Application, Job, JobState, StateTransition
 from job_agent.network import connections_for_job, network_hits
 from job_agent.outcomes import OUTCOME_LABELS, application_status, events_by_job
 from job_agent.resume import load_master_resume
+from job_agent.tailor.render_pdf import projects_from_content, skill_groups_from_content
 
 router = APIRouter()
 
@@ -162,6 +163,12 @@ def job_detail(
         master_resume = load_master_resume()
         tailored_content = json.loads(application.tailored_content_json)
         diff = build_resume_diff(tailored_content, master_resume)
+        # Normalize an old-shape job (flat "skills", no "projects" key) so
+        # the template and edit form only ever see the new shape; saving
+        # an edit then persists the upgraded shape (see render_pdf.py's
+        # skill_groups_from_content / projects_from_content).
+        tailored_content["skill_groups"] = skill_groups_from_content(tailored_content)
+        tailored_content["projects"] = projects_from_content(tailored_content, master_resume)
 
     validator_report = (
         json.loads(application.validator_report) if application and application.validator_report else None
@@ -189,8 +196,12 @@ def job_detail(
             "tailored_content": tailored_content,
             "validator_report": validator_report,
             "needs_human_count": _needs_human_count(session),
+            # cover_letter_pdf_path (not resume_pdf_path) marks a fully
+            # completed application -- a resume can be saved without one
+            # when a job is flagged NEEDS_HUMAN for not fitting one page
+            # even after full trimming, and that case should stay retryable.
             "can_retailor": job.state == JobState.NEEDS_HUMAN
-            and not (application and application.resume_pdf_path),
+            and not (application and application.cover_letter_pdf_path),
             "last_transition_reason": last_transition.reason if last_transition else None,
             "last_transition_at": last_transition.timestamp if last_transition else None,
             "connections": connections_for_job(session, job),

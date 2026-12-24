@@ -149,8 +149,13 @@
 {% if diff %}
 <section>
   <h2>Skills (tailored vs. master)</h2>
-  <p>
-    {% for skill in diff.skills_included %}{{ skill }}{{ ", " if not loop.last or diff.skills_excluded }}{% endfor %}
+  {% for group in diff.skill_groups %}
+  <p>{% if group.label %}<strong>{{ group.label }}:</strong>{% endif %}
+    {% for skill in group.skills %}{{ skill }}{{ ", " if not loop.last }}{% endfor %}
+  </p>
+  {% endfor %}
+  <p class="footnote">
+    Not included:
     {% for skill in diff.skills_excluded %}<span class="skill-excluded">{{ skill }}</span>{{ ", " if not loop.last }}{% endfor %}
   </p>
 
@@ -169,6 +174,21 @@
   </div>
   {% endfor %}
 
+  <h2>Projects (master vs. tailored)</h2>
+  {% for proj in diff.projects %}
+  <h3>{{ proj.name }}</h3>
+  <div class="bullet-pair">
+    <div>
+      <div class="label">Master</div>
+      <ul>{% for b in proj.master_bullets %}<li>{{ b }}</li>{% endfor %}</ul>
+    </div>
+    <div>
+      <div class="label">Tailored</div>
+      <ul>{% for b in proj.tailored_bullets %}<li>{{ b }}</li>{% endfor %}</ul>
+    </div>
+  </div>
+  {% endfor %}
+
   <h2>Cover letter</h2>
   <p style="white-space: pre-wrap;">{{ diff.cover_letter }}</p>
 </section>
@@ -176,22 +196,32 @@
 <section>
   <details>
     <summary>Edit</summary>
-    <form id="edit-form" method="post" action="/jobs/{{ job.id }}/edit" onsubmit="return buildBulletsJson()">
+    <form id="edit-form" method="post" action="/jobs/{{ job.id }}/edit"
+          onsubmit="return buildBulletsJson() &amp;&amp; buildSkillGroupsJson() &amp;&amp; buildProjectsJson()">
       <label>Summary</label>
       <textarea name="summary" rows="3">{{ tailored_content.summary }}</textarea>
 
-      <label>Skills (comma-separated)</label>
-      <input type="text" name="skills" value="{{ tailored_content.skills | join(', ') }}" style="width: 100%;">
+      {% for group in tailored_content.skill_groups %}
+      <label>Skills - {{ group.label or "(no label)" }} (one per line)</label>
+      <textarea class="skillgroup-editor" data-label="{{ group.label or "" }}" rows="4">{{ group.skills | join('\n') }}</textarea>
+      {% endfor %}
 
       {% for exp in diff.experience %}
       <label>Bullets - {{ exp.title }}, {{ exp.company }}</label>
       <textarea class="bullet-editor" data-exp-key="{{ exp.company }}|{{ exp.title }}" rows="4">{{ exp.tailored_bullets | join('\n') }}</textarea>
       {% endfor %}
 
+      {% for proj in tailored_content.projects %}
+      <label>Project bullets - {{ proj.name }}</label>
+      <textarea class="project-editor" data-project-name="{{ proj.name }}" rows="3">{{ proj.bullets | join('\n') }}</textarea>
+      {% endfor %}
+
       <label>Cover letter</label>
       <textarea name="cover_letter" rows="6">{{ tailored_content.cover_letter }}</textarea>
 
       <input type="hidden" name="bullets_json" id="bullets_json">
+      <input type="hidden" name="skill_groups_json" id="skill_groups_json">
+      <input type="hidden" name="projects_json" id="projects_json">
       <button class="btn-primary" type="submit">Save edits</button>
     </form>
   </details>
@@ -204,6 +234,27 @@
       data[el.dataset.expKey] = el.value.split("\n").map((s) => s.trim()).filter(Boolean);
     });
     document.getElementById("bullets_json").value = JSON.stringify(data);
+    return true;
+  }
+
+  function buildSkillGroupsJson() {
+    const groups = [];
+    document.querySelectorAll(".skillgroup-editor").forEach((el) => {
+      groups.push({
+        label: el.dataset.label || null,
+        skills: el.value.split("\n").map((s) => s.trim()).filter(Boolean),
+      });
+    });
+    document.getElementById("skill_groups_json").value = JSON.stringify(groups);
+    return true;
+  }
+
+  function buildProjectsJson() {
+    const data = {};
+    document.querySelectorAll(".project-editor").forEach((el) => {
+      data[el.dataset.projectName] = el.value.split("\n").map((s) => s.trim()).filter(Boolean);
+    });
+    document.getElementById("projects_json").value = JSON.stringify(data);
     return true;
   }
 </script>

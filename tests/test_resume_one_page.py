@@ -23,8 +23,10 @@ from job_agent.tailor.render_pdf import (
     ResumeRender,
     _resume_context,
     _trim_once,
+    projects_from_content,
     render_resume_pdf,
     render_resume_pdf_one_page,
+    skill_groups_from_content,
 )
 from job_agent.tailor.tailor import ONE_PAGE_GUIDANCE, build_tailor_prompt
 
@@ -54,9 +56,11 @@ MASTER = {
 
 
 def _tailored(bullets_per_job: int, jobs: int = 5, skills: int = 20) -> dict:
+    # A single skill group preserves the exact same end-of-list trim order
+    # as the old flat "skills" list -- see test_trim_order_and_it_only_ever_removes.
     return {
         "summary": "MIS graduate with help desk experience. " * 4,
-        "skills": [f"Skill {i}" for i in range(skills)],
+        "skill_groups": [{"label": "Skills", "skills": [f"Skill {i}" for i in range(skills)]}],
         "experience": [
             {
                 "company": f"Company {i}",
@@ -72,6 +76,10 @@ def _tailored(bullets_per_job: int, jobs: int = 5, skills: int = 20) -> dict:
 def _pdf(path: Path) -> tuple[int, str]:
     reader = PdfReader(str(path))
     return len(reader.pages), "\n".join(p.extract_text() or "" for p in reader.pages)
+
+
+def _all_skills(content: dict) -> list[str]:
+    return [s for g in content["skill_groups"] for s in g["skills"]]
 
 
 def test_short_resume_is_untouched(tmp_path: Path):
@@ -140,7 +148,7 @@ def test_trim_order_and_it_only_ever_removes():
     # 2. project bullets down to 1, 3. skills down to the cap
     assert steps[4:6] == ["a bullet from project Home Lab"] * 2
     assert steps[6:8] == [f"skill 'Skill {MAX_SKILLS + 1}'", f"skill 'Skill {MAX_SKILLS}'"]
-    # 4. bullets down to 1, 5. projects, 6. later jobs, 7. summary
+    # 4. bullets down to 1, 5. projects/jobs (not projects_first: project first), 7. summary
     assert steps[8:10] == ["a bullet from Role 1, Company 1", "a bullet from Role 0, Company 0"]
     assert steps[10:] == ["project Home Lab", "job Role 1, Company 1", "the summary"]
 
@@ -150,6 +158,61 @@ def test_trim_order_and_it_only_ever_removes():
     assert ctx["education"] == education
     assert ctx["certifications"] == certs
     assert ctx["contact"] == contact
+
+
+def test_trim_drops_whole_project_before_whole_job_when_not_projects_first():
+    ctx = {
+        "summary": "",
+        "summary_opening": "",
+        "skill_groups": [],
+        "experience": [
+            {"company": "C1", "title": "T1", "bullets": []},
+            {"company": "C2", "title": "T2", "bullets": []},
+        ],
+        "projects": [{"name": "P1", "bullets": []}],
+    }
+    step = _trim_once(ctx, projects_first=False)
+    assert step == "project P1"
+    assert ctx["projects"] == []
+    assert len(ctx["experience"]) == 2
+
+
+def test_trim_drops_whole_job_before_whole_project_when_projects_first():
+    ctx = {
+        "summary": "",
+        "summary_opening": "",
+        "skill_groups": [],
+        "experience": [
+            {"company": "C1", "title": "T1", "bullets": []},
+            {"company": "C2", "title": "T2", "bullets": []},
+        ],
+        "projects": [{"name": "P1", "bullets": []}],
+    }
+    step = _trim_once(ctx, projects_first=True)
+    assert step == "job T2, C2"
+    assert len(ctx["experience"]) == 1
+    assert len(ctx["projects"]) == 1
+
+
+def test_trim_pops_skills_across_groups_and_drops_emptied_group():
+    ctx = {
+        "summary": "x",
+        "summary_opening": "",
+        "skill_groups": [
+            {"label": "A", "skills": [f"a{i}" for i in range(12)]},
+            {"label": "B", "skills": ["b0", "b1"]},
+        ],
+        "experience": [{"company": "C", "title": "T", "bullets": ["one bullet"]}],
+        "projects": [],
+    }
+    step1 = _trim_once(ctx)
+    assert step1 == "skill 'b1'"
+    assert ctx["skill_groups"][-1] == {"label": "B", "skills": ["b0"]}
+
+    step2 = _trim_once(ctx)
+    assert step2 == "skill 'b0'"
+    assert len(ctx["skill_groups"]) == 1
+    assert ctx["skill_groups"][0]["label"] == "A"
 
 
 def test_trimming_projects_does_not_touch_master_resume():
@@ -164,8 +227,6 @@ def test_fit_note_for_job_history():
     assert _fit_note(ResumeRender(path=Path("r.pdf"), pages=1, layout="normal")) == ""
     trimmed = ResumeRender(path=Path("r.pdf"), pages=1, layout="tight", trimmed=["a", "b"])
     assert _fit_note(trimmed) == "; trimmed 2 item(s) to fit one page"
-    over = ResumeRender(path=Path("r.pdf"), pages=2, layout="tight", trimmed=["a"])
-    assert "2 pages" in _fit_note(over)
 
 
 def test_tailor_prompt_asks_for_one_page():
@@ -191,7 +252,7 @@ def test_returned_content_matches_what_is_on_the_pdf(tmp_path: Path):
         assert bullet.split("(")[-1] in flat_text  # its "(job.bullet)" marker
     for bullet in cut:
         assert bullet.split("(")[-1] not in flat_text
-    for skill in result.content["skills"]:
+    for skill in _all_skills(result.content):
         assert skill in flat_text
     assert result.content[TRIMMED_KEY] == result.trimmed
     assert result.content["cover_letter"] == tailored["cover_letter"]
@@ -200,7 +261,11 @@ def test_returned_content_matches_what_is_on_the_pdf(tmp_path: Path):
 def test_untrimmed_content_is_returned_unchanged_apart_from_empty_trim_list(tmp_path: Path):
     tailored = _tailored(1, jobs=2, skills=5)
     result = render_resume_pdf_one_page(tailored, MASTER, tmp_path / "r.pdf")
-    assert result.content == {**tailored, TRIMMED_KEY: []}
+    expected = {k: v for k, v in tailored.items() if k != "skill_groups"}
+    expected["skill_groups"] = skill_groups_from_content(tailored)
+    expected["projects"] = projects_from_content(tailored, MASTER)
+    expected[TRIMMED_KEY] = []
+    assert result.content == expected
 
 
 def test_re_render_keeps_earlier_trim_notes(tmp_path: Path):
@@ -246,3 +311,52 @@ def test_pipeline_saves_the_trimmed_content(session, monkeypatch, tmp_path: Path
     flat_text = " ".join(text.split())
     for bullet in _all_bullets(saved):
         assert bullet.split("(")[-1] in flat_text
+
+
+# --- Section order (fixed: Summary -> Education -> Skills -> then
+# Projects/Experience per projects_first -> Certifications) ----------------
+
+
+def test_section_order_projects_first_true_puts_projects_before_experience(tmp_path: Path):
+    tailored = _tailored(1, jobs=1, skills=1)
+    result = render_resume_pdf_one_page(tailored, MASTER, tmp_path / "r.pdf", projects_first=True)
+    _, text = _pdf(result.path)
+    summary_i = text.index("MIS graduate")
+    education_i = text.index("Georgia College")
+    skills_i = text.index("Skill 0")
+    projects_i = text.index("Home Lab")
+    experience_i = text.index("Company 0")
+    certs_i = text.index("CompTIA A+")
+    assert summary_i < education_i < skills_i < projects_i < experience_i < certs_i
+
+
+def test_section_order_projects_first_false_puts_experience_before_projects(tmp_path: Path):
+    tailored = _tailored(1, jobs=1, skills=1)
+    result = render_resume_pdf_one_page(tailored, MASTER, tmp_path / "r.pdf", projects_first=False)
+    _, text = _pdf(result.path)
+    summary_i = text.index("MIS graduate")
+    education_i = text.index("Georgia College")
+    skills_i = text.index("Skill 0")
+    experience_i = text.index("Company 0")
+    projects_i = text.index("Home Lab")
+    certs_i = text.index("CompTIA A+")
+    assert summary_i < education_i < skills_i < experience_i < projects_i < certs_i
+
+
+# --- Backward compatibility: a job tailored before skill_groups/projects
+# existed (flat "skills", no "projects" key) still renders and the saved
+# content upgrades to the new shape. ----------------------------------------
+
+
+def test_old_shape_content_renders_without_error(tmp_path: Path):
+    old_shape = {
+        "summary": "Old shape summary.",
+        "skills": ["Python", "SQL"],
+        "experience": [{"company": "Company 0", "title": "Role 0", "bullets": ["A bullet."]}],
+        "cover_letter": "Hello.",
+    }
+    result = render_resume_pdf_one_page(old_shape, MASTER, tmp_path / "r.pdf")
+    assert result.pages >= 1
+    assert result.content["skill_groups"] == [{"label": None, "skills": ["Python", "SQL"]}]
+    assert result.content["projects"] == MASTER["projects"]
+    assert "skills" not in result.content

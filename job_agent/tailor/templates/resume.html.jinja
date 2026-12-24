@@ -52,11 +52,14 @@
   {% endfor %}
   {% endif %}
 
-  {% if skills %}
+  {% if skill_groups %}
   <h2>Skills</h2>
-  <p class="skills">{{ skills | join(" · ") }}</p>
+  {% for group in skill_groups %}
+  <p class="skills">{% if group.label %}<strong>{{ group.label }}:</strong> {% endif %}{{ group.skills | join(" · ") }}</p>
+  {% endfor %}
   {% endif %}
 
+  {% macro experience_section() %}
   {% if experience %}
   <h2>Experience</h2>
   {% for job in experience %}
@@ -74,12 +77,9 @@
   </div>
   {% endfor %}
   {% endif %}
+  {% endmacro %}
 
-  {% if certifications %}
-  <h2>Certifications</h2>
-  <p>{{ certifications | join(", ") }}</p>
-  {% endif %}
-
+  {% macro projects_section() %}
   {% if projects %}
   <h2>Projects</h2>
   {% for project in projects %}
@@ -92,6 +92,23 @@
     </ul>
   </div>
   {% endfor %}
+  {% endif %}
+  {% endmacro %}
+
+  {# Projects lead the page for IT and AI jobs (projects_first); sales
+     jobs keep Experience first, since customer-facing experience is the
+     stronger asset there. Certifications always come after both. #}
+  {% if projects_first %}
+  {{ projects_section() }}
+  {{ experience_section() }}
+  {% else %}
+  {{ experience_section() }}
+  {{ projects_section() }}
+  {% endif %}
+
+  {% if certifications %}
+  <h2>Certifications</h2>
+  <p>{{ certifications | join(", ") }}</p>
   {% endif %}
 </body>
 </html>

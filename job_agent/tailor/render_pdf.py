@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import logging
 import os
+import re
 import sys
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -93,7 +94,7 @@ def _format_education(education: list[dict]) -> list[dict]:
 
 
 def _format_certifications(certifications: list[dict]) -> list[str]:
-    labels = {"coursework": "Coursework", "in_progress": "In Progress"}
+    labels = {"coursework": "in progress", "in_progress": "In Progress"}
     formatted = []
     for cert in certifications:
         status = cert.get("status", "earned")
@@ -142,23 +143,52 @@ class ResumeRender:
         return self.pages <= 1
 
 
+def skill_groups_from_content(tailored_content: dict) -> list[dict]:
+    """The tailored skill groups, or a backward-compat fallback for a job
+    tailored before skill_groups existed (a flat "skills" list, rendered
+    as a single unlabeled group so old jobs keep displaying correctly)."""
+    if "skill_groups" in tailored_content:
+        return [
+            {"label": g.get("label"), "skills": list(g.get("skills", []) or [])}
+            for g in tailored_content["skill_groups"] or []
+        ]
+    flat = tailored_content.get("skills") or []
+    return [{"label": None, "skills": list(flat)}] if flat else []
+
+
+def projects_from_content(tailored_content: dict, master_resume: dict) -> list[dict]:
+    """The tailored projects, or a backward-compat fallback for a job
+    tailored before projects were LLM-controlled (falls back to the full
+    master project list, which is what used to always render)."""
+    if "projects" in tailored_content:
+        return [
+            {"name": p.get("name"), "bullets": list(p.get("bullets", []) or [])}
+            for p in tailored_content["projects"] or []
+        ]
+    return copy.deepcopy(master_resume.get("projects", []) or [])
+
+
 def _resume_context(tailored_content: dict, master_resume: dict) -> dict:
     return {
         "contact": master_resume.get("contact", {}),
         "summary": tailored_content.get("summary", ""),
         # Fixed opening the summary is cut back to (never below) when trimming.
         "summary_opening": summary_opening(master_resume),
-        "skills": list(tailored_content.get("skills", [])),
+        "skill_groups": skill_groups_from_content(tailored_content),
         "experience": _merge_experience(
             tailored_content.get("experience", []), master_resume.get("experience", [])
         ),
         "education": _format_education(master_resume.get("education", []) or []),
         "certifications": _format_certifications(master_resume.get("certifications", []) or []),
-        "projects": copy.deepcopy(master_resume.get("projects", []) or []),
+        "projects": projects_from_content(tailored_content, master_resume),
     }
 
 
-def _trim_once(ctx: dict) -> str | None:
+def _total_skills(ctx: dict) -> int:
+    return sum(len(g["skills"]) for g in ctx["skill_groups"])
+
+
+def _trim_once(ctx: dict, projects_first: bool = False) -> str | None:
     """Remove the single lowest-priority item from ctx, in place, and say
     what was removed. Returns None when nothing more can be cut.
 
@@ -168,11 +198,12 @@ def _trim_once(ctx: dict) -> str | None:
     and so on. Order of steps:
       1. bullets down to SOFT_MIN_BULLETS per job
       2. project bullets down to 1 per project
-      3. skills down to MAX_SKILLS
+      3. skills down to MAX_SKILLS, popped from the last non-empty group
       4. bullets down to 1 per job
-      5. whole projects, last first
-      6. whole jobs, last first (always keep at least one)
-      7. the summary, cut back to its fixed opening (resume.summary_opening),
+      5. whole projects / whole jobs, last first -- whichever section is
+         NOT leading the page (projects_first) is cut first, protecting
+         whatever section the reader sees first
+      6. the summary, cut back to its fixed opening (resume.summary_opening),
          or removed if the master resume has no fixed opening
     """
     experience = ctx["experience"]
@@ -197,21 +228,39 @@ def _trim_once(ctx: dict) -> str | None:
             project["bullets"] = project["bullets"][:-1]
             return f"a bullet from project {project.get('name')}"
 
-    if len(ctx["skills"]) > MAX_SKILLS:
-        removed = ctx["skills"].pop()
-        return f"skill {removed!r}"
+    if _total_skills(ctx) > MAX_SKILLS:
+        for group in reversed(ctx["skill_groups"]):
+            if group["skills"]:
+                removed = group["skills"].pop()
+                if not group["skills"]:
+                    ctx["skill_groups"].remove(group)
+                return f"skill {removed!r}"
 
     step = drop_bullet(1)
     if step:
         return step
 
-    if projects:
-        removed = projects.pop()
-        return f"project {removed.get('name')}"
+    def drop_whole_project() -> str | None:
+        if projects:
+            removed = projects.pop()
+            return f"project {removed.get('name')}"
+        return None
 
-    if len(experience) > 1:
-        removed = experience.pop()
-        return f"job {removed['title']}, {removed['company']}"
+    def drop_whole_job() -> str | None:
+        if len(experience) > 1:
+            removed = experience.pop()
+            return f"job {removed['title']}, {removed['company']}"
+        return None
+
+    first_drop, second_drop = (
+        (drop_whole_job, drop_whole_project) if projects_first else (drop_whole_project, drop_whole_job)
+    )
+    step = first_drop()
+    if step:
+        return step
+    step = second_drop()
+    if step:
+        return step
 
     opening = ctx.get("summary_opening") or ""
     if ctx["summary"] and " ".join(ctx["summary"].split()) != opening:
@@ -226,28 +275,31 @@ TRIMMED_KEY = "trimmed_to_fit"
 
 
 def _content_after_trim(tailored_content: dict, ctx: dict, trimmed: list[str]) -> dict:
-    """Copy of tailored_content with summary, skills and experience bullets
-    matching what was rendered. Each new trim step is appended to
-    TRIMMED_KEY, which the job page shows as "Cut to fit one page"."""
+    """Copy of tailored_content with summary, skill_groups, experience
+    bullets and projects matching what was rendered. Each new trim step is
+    appended to TRIMMED_KEY, which the job page shows as "Cut to fit one
+    page"."""
     content = copy.deepcopy(tailored_content)
     content["summary"] = ctx["summary"]
-    content["skills"] = list(ctx["skills"])
+    content["skill_groups"] = [dict(g) for g in ctx["skill_groups"]]
     content["experience"] = [
         {"company": e["company"], "title": e["title"], "bullets": list(e["bullets"])}
         for e in ctx["experience"]
     ]
+    content["projects"] = [dict(p) for p in ctx["projects"]]
+    content.pop("skills", None)
     content[TRIMMED_KEY] = list(tailored_content.get(TRIMMED_KEY, [])) + trimmed
     return content
 
 
-def _render_resume_document(ctx: dict, layout: dict):
+def _render_resume_document(ctx: dict, layout: dict, projects_first: bool = False):
     template = _env.get_template("resume.html.jinja")
-    html = template.render(layout=layout, **ctx)
+    html = template.render(layout=layout, projects_first=projects_first, **ctx)
     return HTML(string=html).render()
 
 
 def render_resume_pdf_one_page(
-    tailored_content: dict, master_resume: dict, output_path: Path
+    tailored_content: dict, master_resume: dict, output_path: Path, projects_first: bool = False
 ) -> ResumeRender:
     """Render the resume, shrinking it until it fits on one page.
 
@@ -261,13 +313,13 @@ def render_resume_pdf_one_page(
 
     doc = None
     for layout in LAYOUTS:
-        doc = _render_resume_document(ctx, layout)
+        doc = _render_resume_document(ctx, layout, projects_first)
         if len(doc.pages) <= 1:
             break
     else:
         # Still too long at the tightest layout: cut content.
         while len(doc.pages) > 1:
-            step = _trim_once(ctx)
+            step = _trim_once(ctx, projects_first)
             if step is None:
                 logger.warning(
                     "Resume still %d pages after trimming everything allowed: %s",
@@ -276,7 +328,7 @@ def render_resume_pdf_one_page(
                 )
                 break
             trimmed.append(step)
-            doc = _render_resume_document(ctx, layout)
+            doc = _render_resume_document(ctx, layout, projects_first)
 
     if trimmed:
         logger.info("Trimmed resume to fit one page (%s): removed %s", output_path, "; ".join(trimmed))
@@ -292,19 +344,60 @@ def render_resume_pdf_one_page(
     )
 
 
-def render_resume_pdf(tailored_content: dict, master_resume: dict, output_path: Path) -> Path:
+def render_resume_pdf(
+    tailored_content: dict, master_resume: dict, output_path: Path, projects_first: bool = False
+) -> Path:
     """Render the one-page resume and return its path (see
     render_resume_pdf_one_page for what gets trimmed)."""
-    return render_resume_pdf_one_page(tailored_content, master_resume, output_path).path
+    return render_resume_pdf_one_page(tailored_content, master_resume, output_path, projects_first).path
+
+
+# Sign-off words that start a closing line. Longer phrases that share a
+# prefix with a shorter one ("best regards" vs "best") must be listed
+# first so the alternation doesn't match the short form and strand the
+# rest of the phrase unmatched.
+_SIGNOFF_WORDS = (
+    "sincerely", "best regards", "regards", "respectfully", "thank you", "best"
+)
+
+
+def strip_signoff(text: str, name: str) -> str:
+    """Remove a trailing closing block from a cover-letter body: a line
+    that's just a sign-off word ("Sincerely,", "Best regards,", ...),
+    optionally followed by the candidate's name on its own line, or a bare
+    trailing line that's just the candidate's name. Matches only at the
+    very end of the text (anchored with \\Z), so it can never remove a
+    sign-off word or the candidate's name used mid-paragraph -- e.g.
+    "thank you for your time" only matches if "thank you" is the entire
+    trailing line with nothing else after it.
+
+    The template already appends its own "Sincerely,\\n{{ contact.name }}"
+    sign-off, so an LLM-written one left in the body would otherwise
+    double up."""
+    if not text:
+        return text
+    name_pattern = re.escape(name.strip()) if name and name.strip() else r"(?!)"
+    signoff_words_pattern = "|".join(re.escape(w) for w in _SIGNOFF_WORDS)
+    pattern = re.compile(
+        r"(?:^|\n)\s*(?:"
+        rf"(?:{signoff_words_pattern}),?\s*(?:\n+{name_pattern})?"
+        rf"|{name_pattern}"
+        r")\s*\Z",
+        re.IGNORECASE,
+    )
+    stripped = pattern.sub("", text)
+    return stripped if stripped == text else stripped.rstrip()
 
 
 def render_cover_letter_pdf(
     tailored_content: dict, master_resume: dict, job_title: str, job_company: str, output_path: Path
 ) -> Path:
+    contact = master_resume.get("contact", {})
+    body = strip_signoff(tailored_content.get("cover_letter", "") or "", contact.get("name") or "")
     template = _env.get_template("cover_letter.html.jinja")
     html = template.render(
-        contact=master_resume.get("contact", {}),
-        body=tailored_content.get("cover_letter", ""),
+        contact=contact,
+        body=body,
         job_title=job_title,
         job_company=job_company,
     )

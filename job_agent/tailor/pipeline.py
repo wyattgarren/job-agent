@@ -9,13 +9,13 @@ from job_agent.config import Settings
 from job_agent.discover.liveness import expire_if_dead
 from job_agent.llm import get_llm_client
 from job_agent.models import ApplyMode, ATSType, Application, Job, JobState
-from job_agent.resume import load_master_resume
+from job_agent.resume import UNCATEGORIZED_SKILLS, has_uncategorized_skills, load_master_resume
 from job_agent.tailor.render_pdf import (
     ResumeRender,
     render_cover_letter_pdf,
     render_resume_pdf_one_page,
 )
-from job_agent.tailor.tailor import TRACK_EMPHASIS, tailor_with_retry
+from job_agent.tailor.tailor import TRACK_EMPHASIS, leads_with_projects, tailor_with_retry
 from job_agent.transitions import transition as _transition
 
 logger = logging.getLogger(__name__)
@@ -39,10 +39,8 @@ def _apply_note(job: Job) -> str:
 
 
 def _fit_note(resume: ResumeRender) -> str:
-    """Short note for the job's history when the one-page fit cut content
-    (or couldn't fit), so it's visible on the job page."""
-    if not resume.fits_one_page:
-        return f"; resume is {resume.pages} pages even after trimming"
+    """Short note for the job's history when the one-page fit trimmed
+    content, so it's visible on the job page."""
     if resume.trimmed:
         return f"; trimmed {len(resume.trimmed)} item(s) to fit one page"
     return ""
@@ -53,6 +51,11 @@ def tailor_job(session: Session, settings: Settings, job: Job, master_resume: di
         return job
 
     master_resume = master_resume if master_resume is not None else load_master_resume()
+    if has_uncategorized_skills(master_resume):
+        # The validator would flag this every time, so don't spend LLM calls on it.
+        _transition(session, job, JobState.NEEDS_HUMAN, UNCATEGORIZED_SKILLS, settings)
+        return job
+
     llm = get_llm_client(settings)
 
     emphasis = TRACK_EMPHASIS.get(job.track, "")
@@ -86,14 +89,31 @@ def tailor_job(session: Session, settings: Settings, job: Job, master_resume: di
         return job
 
     output_dir = settings.output_dir / str(job.id)
-    resume = render_resume_pdf_one_page(result.content, master_resume, output_dir / "resume.pdf")
-    resume_path = resume.path
+    resume = render_resume_pdf_one_page(
+        result.content, master_resume, output_dir / "resume.pdf",
+        projects_first=leads_with_projects(job.track),
+    )
     # Save what's actually on the PDF (after any one-page trimming).
     application.tailored_content_json = json.dumps(resume.content)
+    application.resume_pdf_path = str(resume.path)
+
+    if not resume.fits_one_page:
+        # The deterministic trim above has already cut everything it can
+        # (education/certs/contact are never trimmed) -- a second LLM
+        # attempt has no lever left to pull, so this goes straight to a
+        # human instead of spending another retry on an unfixable case.
+        session.add(application)
+        session.commit()
+        _transition(
+            session, job, JobState.NEEDS_HUMAN,
+            f"resume is {resume.pages} pages even after trimming everything allowed; needs a manual trim",
+            settings,
+        )
+        return job
+
     cover_letter_path = render_cover_letter_pdf(
         result.content, master_resume, job.title, job.company, output_dir / "cover_letter.pdf"
     )
-    application.resume_pdf_path = str(resume_path)
     application.cover_letter_pdf_path = str(cover_letter_path)
 
     session.add(application)

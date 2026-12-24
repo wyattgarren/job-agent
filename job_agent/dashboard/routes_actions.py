@@ -15,6 +15,7 @@ from job_agent.resume import load_master_resume
 from job_agent.runner.lock import RUN_LOCK_PATH, run_lock
 from job_agent.tailor.pipeline import tailor_job
 from job_agent.tailor.render_pdf import render_cover_letter_pdf, render_resume_pdf_one_page
+from job_agent.tailor.tailor import leads_with_projects
 from job_agent.transitions import transition as _transition
 
 logger = logging.getLogger(__name__)
@@ -105,7 +106,11 @@ def retailor(
     if job.state != JobState.NEEDS_HUMAN:
         raise HTTPException(status_code=409, detail=f"cannot retry tailoring from state {job.state.value}")
     application = _latest_application(session, job_id)
-    if application is not None and application.resume_pdf_path:
+    # cover_letter_pdf_path (not resume_pdf_path) is what marks a fully
+    # completed application -- a resume can be saved without one when a
+    # job is flagged NEEDS_HUMAN for not fitting one page even after full
+    # trimming, and that case should still be retryable.
+    if application is not None and application.cover_letter_pdf_path:
         raise HTTPException(status_code=409, detail="This job already has a tailored resume")
 
     with run_lock(RUN_LOCK_PATH) as acquired:
@@ -161,9 +166,10 @@ def mark_expired(
 def edit_job(
     job_id: int,
     summary: str = Form(...),
-    skills: str = Form(...),
+    skill_groups_json: str = Form(...),
     cover_letter: str = Form(...),
     bullets_json: str = Form(...),
+    projects_json: str = Form(...),
     session: Session = Depends(session_dependency),
     settings: Settings = Depends(settings_dependency),
 ):
@@ -175,7 +181,10 @@ def edit_job(
     content = json.loads(application.tailored_content_json)
     content["summary"] = summary
     content["cover_letter"] = cover_letter
-    content["skills"] = [s.strip() for s in skills.split(",") if s.strip()]
+    content["skill_groups"] = [
+        {"label": g.get("label") or None, "skills": [s.strip() for s in g.get("skills", []) if s.strip()]}
+        for g in json.loads(skill_groups_json)
+    ]
 
     bullets_by_key: dict[str, list[str]] = json.loads(bullets_json)
     for exp in content.get("experience", []):
@@ -183,16 +192,24 @@ def edit_job(
         if key in bullets_by_key:
             exp["bullets"] = [b for b in bullets_by_key[key] if b.strip()]
 
+    project_bullets_by_name: dict[str, list[str]] = json.loads(projects_json)
+    for proj in content.get("projects", []):
+        name = proj.get("name")
+        if name in project_bullets_by_name:
+            proj["bullets"] = [b for b in project_bullets_by_name[name] if b.strip()]
+
     master_resume = load_master_resume()
     output_dir = settings.output_dir / str(job.id)
-    resume = render_resume_pdf_one_page(content, master_resume, output_dir / "resume.pdf")
-    resume_path = resume.path
+    resume = render_resume_pdf_one_page(
+        content, master_resume, output_dir / "resume.pdf",
+        projects_first=leads_with_projects(job.track),
+    )
     content = resume.content  # what's on the PDF, after any one-page trimming
     application.tailored_content_json = json.dumps(content)
     cover_letter_path = render_cover_letter_pdf(
         content, master_resume, job.title, job.company, output_dir / "cover_letter.pdf"
     )
-    application.resume_pdf_path = str(resume_path)
+    application.resume_pdf_path = str(resume.path)
     application.cover_letter_pdf_path = str(cover_letter_path)
 
     session.add(application)

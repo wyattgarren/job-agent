@@ -158,12 +158,11 @@ def tailored_content(company: str, title: str) -> dict:
             f"May 2026) seeking the {title} role at {company}, with hands-on help desk and "
             "network administration experience."
         ),
-        "skills": [
-            "Active Directory",
-            "Ticketing systems (Zendesk, Jira)",
-            "Windows Server",
-            "Networking (TCP/IP, DNS, DHCP)",
-            "Python",
+        "skill_groups": [
+            {"label": "Systems", "skills": ["Active Directory", "Windows Server"]},
+            {"label": "Support", "skills": ["Ticketing systems (Zendesk, Jira)"]},
+            {"label": "Networking", "skills": ["Networking (TCP/IP, DNS, DHCP)"]},
+            {"label": "Scripting and tools", "skills": ["Python"]},
         ],
         "experience": [
             {

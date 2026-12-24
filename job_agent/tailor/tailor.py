@@ -29,7 +29,17 @@ TAILOR_RESPONSE_SCHEMA = {
     "type": "object",
     "properties": {
         "summary": {"type": "string"},
-        "skills": {"type": "array", "items": {"type": "string"}},
+        "skill_groups": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "label": {"type": "string"},
+                    "skills": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["label", "skills"],
+            },
+        },
         "experience": {
             "type": "array",
             "items": {
@@ -42,9 +52,26 @@ TAILOR_RESPONSE_SCHEMA = {
                 "required": ["company", "title", "bullets"],
             },
         },
-        "cover_letter": {"type": "string"},
+        "projects": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "bullets": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["name", "bullets"],
+            },
+        },
+        "cover_letter": {
+            "type": "string",
+            "description": (
+                "Body paragraphs only -- no greeting line, no sign-off, "
+                "no name at the end. The template adds those."
+            ),
+        },
     },
-    "required": ["summary", "skills", "experience", "cover_letter"],
+    "required": ["summary", "skill_groups", "experience", "projects", "cover_letter"],
     "additionalProperties": False,
 }
 
@@ -69,8 +96,9 @@ SALES_EMPHASIS = (
 )
 
 
-# Same idea for AI-track jobs. Projects are printed from the master resume
-# as they are, so this steers the summary, skills, bullets and cover letter.
+# Same idea for AI-track jobs. Project bullets are always copied word for
+# word, so this steers which projects lead, plus the summary, skills,
+# experience bullets and cover letter.
 AI_EMPHASIS = (
     "This is an AI/AUTOMATION role. Put the master resume's programming, "
     "automation, AI-tool and cloud skills first, and lead the summary and "
@@ -85,16 +113,68 @@ AI_EMPHASIS = (
 TRACK_EMPHASIS = {JobTrack.SALES: SALES_EMPHASIS, JobTrack.AI: AI_EMPHASIS}
 
 
+def leads_with_projects(track: JobTrack) -> bool:
+    """Whether Projects go above Experience on the resume. True for IT and
+    AI jobs, where the hands-on work is in the projects. Sales jobs keep
+    Experience first, since customer-facing work is the stronger asset."""
+    return track != JobTrack.SALES
+
+
 # The resume must fit on one page (Wyatt is a new graduate). render_pdf.py
 # checks the real page count and trims from the END of each list if it runs
 # over, so asking for most-relevant-first keeps the right content.
 ONE_PAGE_GUIDANCE = (
     "The resume must fit on ONE page. Keep the summary to 2-3 sentences, "
-    "use at most 4 bullets per experience entry and at most 12 skills, and "
-    "leave out experience entries that don't help for this job. Put the "
-    "most relevant experience entries first and, within each entry, the "
-    "most relevant bullets first: if the page still runs over, items at "
-    "the end are cut automatically.\n\n"
+    "use at most 4 bullets per experience entry, at most 2 projects with "
+    "up to 3 bullets each, and at most 12 skills total across all skill "
+    "groups, and leave out experience entries that don't help for this "
+    "job. Put the most relevant experience entries, projects, and bullets "
+    "first within each: if the page still runs over, items at the end are "
+    "cut automatically.\n\n"
+)
+
+# Bullet style and single-role targeting: applies to the summary, cover
+# letter, and experience bullets. Project bullets are the opposite --
+# copied verbatim, never reworded -- so the fixed AI-assistance labels in
+# master_resume.yaml survive unchanged (see check_project_bullets_verbatim).
+BULLET_STYLE_GUIDANCE = (
+    "Target only the ONE role described below -- the JOB TITLE and JOB "
+    "DESCRIPTION given -- in the summary and cover letter; don't hedge "
+    "across multiple possible roles or restate the posting's full "
+    "responsibilities list. Every experience bullet must be a short, "
+    "single sentence that starts with a strong action verb (e.g. "
+    "\"Resolved\", \"Configured\", \"Automated\") and cuts trivial or "
+    "redundant detail -- you may reword a master bullet down to its most "
+    "relevant clause. Project bullets are different: copy them EXACTLY, "
+    "word for word, from the master resume (including any AI-assistance "
+    "labels like \"built with AI assistance\") -- you may only choose "
+    "which ones to include and in what order, never reword them.\n\n"
+)
+
+SKILL_GROUPS_GUIDANCE = (
+    "Return `skill_groups` as 4 or 5 groups, each `{label, skills}`. Use "
+    "ONLY the category labels already present in the master resume's "
+    "skills list below, and keep every skill under its real category -- "
+    "never invent a new category name or move a skill to a different one. "
+    "Within and across groups, put skills that match this job's posting "
+    "first. You may drop a group entirely if nothing in it is relevant, "
+    "as long as at least 4 groups remain. Never add a skill just because "
+    "the posting asks for it, and never include filler phrases (e.g. "
+    "\"Networking fundamentals\").\n\n"
+)
+
+PROJECTS_GUIDANCE = (
+    "Return `projects`: choose which of the master resume's projects to "
+    "include and in what order, and for each, which of its bullets to "
+    "include and in what order. Put the single most relevant project to "
+    "this job first and give it the most bullets. Copy each project's "
+    "`name` and each bullet exactly, word for word, from the master "
+    "resume -- selection and reordering only, never rewording.\n\n"
+)
+
+COVER_LETTER_BODY_GUIDANCE = (
+    "The `cover_letter` field is body paragraphs only: no greeting line, "
+    "no sign-off, and no name at the end -- the template adds those.\n\n"
 )
 
 
@@ -126,6 +206,9 @@ def build_tailor_prompt(
         "the exact same company and title values as the master resume's "
         "experience entries (you may choose which of those entries to "
         "include and which of their bullets to use, reworded if you like). "
+        "Likewise your `projects` entries must use the exact same `name` "
+        "as a master resume project, and every bullet in them must be "
+        "copied exactly from that project's master bullets. "
         "When you refer to the role you're applying for by name (e.g. in the "
         "cover letter), use the exact JOB TITLE string given below -- not a "
         "paraphrase or a different title the job description's own body "
@@ -136,6 +219,10 @@ def build_tailor_prompt(
         "from the master resume, the JOB TITLE, or the COMPANY. Do not "
         "copy numbers from the job description either.\n\n"
         + ONE_PAGE_GUIDANCE
+        + BULLET_STYLE_GUIDANCE
+        + SKILL_GROUPS_GUIDANCE
+        + PROJECTS_GUIDANCE
+        + COVER_LETTER_BODY_GUIDANCE
         + summary_opening_guidance(master_resume) +
         f"MASTER RESUME (JSON):\n{json.dumps(master_resume)}\n\n"
         f"JOB TITLE: {job_title}\n"
@@ -153,6 +240,13 @@ _FLAG_HINTS = {
     "malformed_json": "an answer wrapped in JSON instead of plain text",
     "sales_claim": "a sales-experience word (quota, pipeline, deals, revenue...) the master resume never uses",
     "summary_opening": "the summary must start with exactly this text, word for word",
+    "skill_group_count": "skill_groups must have 4 or 5 groups",
+    "skill_group_label": "a skill-group label that isn't one of the master resume's real skill categories",
+    "skill_group_membership": "a skill placed under a category that isn't its real category in the master resume",
+    "skill_filler": "a filler skill phrase that must be left out (e.g. \"Networking fundamentals\")",
+    "project_identity": "a project name that doesn't exactly match a master resume project",
+    "project_bullet": "a project bullet that isn't copied word for word from that project's master resume bullets",
+    "master_data": "master_resume.yaml needs real skill categories before skill_groups can be validated",
 }
 
 
@@ -174,8 +268,10 @@ def _correction_prompt(original_prompt: str, report: ValidationReport, previous:
     prompt += (
         "\nReturn the same JSON with ONLY those items fixed: delete each one, or "
         "replace it with wording that is actually in the master resume (for a "
-        "skills entry, use the master resume's exact spelling). Keep everything "
-        "else unchanged and don't introduce any new names or numbers."
+        "skill, use the master resume's exact spelling and real category; for a "
+        "project bullet, copy it exactly, word for word, from that project in "
+        "the master resume -- selection/order only, no rewording). Keep "
+        "everything else unchanged and don't introduce any new names or numbers."
     )
     return prompt
 

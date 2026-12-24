@@ -21,14 +21,26 @@ summary: >
   Administrator role, with hands-on help desk and network administration
   experience.
 
+# Each skill carries a fixed category -- a tailored resume groups skills
+# into 4-5 labeled lines (e.g. "Systems: Windows Server, Active
+# Directory"), picking which skills/categories fit a given job and in
+# what order, but never inventing a new category or moving a skill to a
+# different one. See job_agent/resume.py:skill_categories.
 skills:
-  - "Windows Server"
-  - "Active Directory"
-  - "Networking (TCP/IP, DNS, DHCP)"
-  - "Ticketing systems (Zendesk, Jira)"
-  - "Python"
-  - "SQL"
-  - "Bash scripting"
+  - name: "Windows Server"
+    category: "Systems"
+  - name: "Active Directory"
+    category: "Systems"
+  - name: "Ticketing systems (Zendesk, Jira)"
+    category: "Support"
+  - name: "Networking (TCP/IP, DNS, DHCP)"
+    category: "Networking"
+  - name: "Python"
+    category: "Scripting and tools"
+  - name: "SQL"
+    category: "Scripting and tools"
+  - name: "Bash scripting"
+    category: "Scripting and tools"
 
 education:
   - institution: "Georgia College"
