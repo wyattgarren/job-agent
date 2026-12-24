@@ -1,21 +1,18 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
 from sqlmodel import Session
 
 from job_agent.config import Settings, load_sources
 from job_agent.dashboard.deps import session_dependency, settings_dependency
+from job_agent.dashboard.templating import templates
 from job_agent.dashboard.view_helpers import applied_count, ready_to_apply_count
 from job_agent.discover.source_health import build_source_health, configured_sources
 from job_agent.runner.run_history import build_run_status, format_local_time, recent_runs
 from job_agent.runner.run_now import run_in_progress, start_run_now
 
 router = APIRouter()
-templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 templates.env.filters["local_time"] = format_local_time
 
 

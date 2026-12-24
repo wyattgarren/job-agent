@@ -1,20 +1,17 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
-from fastapi.templating import Jinja2Templates
 from sqlmodel import Session
 
 from job_agent.config import load_sources
 from job_agent.dashboard.deps import session_dependency
+from job_agent.dashboard.templating import templates
 from job_agent.dashboard.view_helpers import applied_count, ready_to_apply_count
 from job_agent.discover.source_health import configured_sources
 from job_agent.network import network_companies, owner_counts
 
 router = APIRouter()
-templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
 
 @router.get("/network", response_class=HTMLResponse)

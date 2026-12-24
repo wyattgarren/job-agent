@@ -239,8 +239,8 @@ def test_recording_an_outcome_updates_badge_and_funnel(client):
     text = test_client.get("/applications").text
     assert 'class="badge outcome-interview">Interview</span>' in text
     assert "to follow up" not in text
-    # Emory leads the by-board funnel with 1 of 1 applications reaching an interview.
-    funnel = text[text.index("By board"):text.index("<th>Date applied</th>")]
+    # Emory leads the by-company funnel with 1 of 1 applications reaching an interview.
+    funnel = text[text.index("By company"):text.index("<th>Date applied</th>")]
     assert funnel.index("Emory") < funnel.index("Acme")
     assert "100%" in funnel
 
