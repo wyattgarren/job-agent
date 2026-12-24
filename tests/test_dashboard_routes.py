@@ -782,6 +782,23 @@ def test_edit_updates_tailored_content_and_regenerates_pdfs(client):
         assert Path(app.cover_letter_pdf_path).exists()
 
 
+def test_edit_form_lists_one_skill_per_line(client):
+    # Skill names can contain commas, so a comma-separated box would split
+    # them into pieces on save.
+    test_client, db_path = client
+    job_id = _seed_job(db_path)
+    groups = [{"label": "Systems", "skills": ["Microsoft Azure (VMs, virtual networks)", "Windows"]}]
+    with get_session(db_path) as session:
+        app = session.exec(select(Application).where(Application.job_id == job_id)).first()
+        app.tailored_content_json = json.dumps({**GOOD_CONTENT, "skill_groups": groups})
+        session.add(app)
+        session.commit()
+
+    page = test_client.get(f"/jobs/{job_id}").text
+
+    assert ">Microsoft Azure (VMs, virtual networks)\nWindows</textarea>" in page
+
+
 def test_edit_saves_only_what_fits_on_one_page(client):
     test_client, db_path = client
     job_id = _seed_job(db_path)

@@ -202,8 +202,8 @@
       <textarea name="summary" rows="3">{{ tailored_content.summary }}</textarea>
 
       {% for group in tailored_content.skill_groups %}
-      <label>Skills - {{ group.label or "(no label)" }} (comma-separated)</label>
-      <textarea class="skillgroup-editor" data-label="{{ group.label or "" }}" rows="2">{{ group.skills | join(', ') }}</textarea>
+      <label>Skills - {{ group.label or "(no label)" }} (one per line)</label>
+      <textarea class="skillgroup-editor" data-label="{{ group.label or "" }}" rows="4">{{ group.skills | join('\n') }}</textarea>
       {% endfor %}
 
       {% for exp in diff.experience %}
@@ -242,7 +242,7 @@
     document.querySelectorAll(".skillgroup-editor").forEach((el) => {
       groups.push({
         label: el.dataset.label || null,
-        skills: el.value.split(",").map((s) => s.trim()).filter(Boolean),
+        skills: el.value.split("\n").map((s) => s.trim()).filter(Boolean),
       });
     });
     document.getElementById("skill_groups_json").value = JSON.stringify(groups);
