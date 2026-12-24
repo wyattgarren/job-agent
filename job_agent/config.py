@@ -234,17 +234,31 @@ DEFAULT_SALES_TITLE_EXCLUDE = [
 
 
 # AI-track-only title excludes (on top of title_exclude), matched as whole
-# words: automation that isn't AI or office automation, academic and
-# research posts, and selling AI rather than building or running it.
+# words: automation that isn't AI or office automation (factory, lab,
+# building), academic, student and research posts, and selling AI rather
+# than building or running it.
 DEFAULT_AI_TITLE_EXCLUDE = [
     "Marketing",
     "Building Automation",
+    "Controls",
+    "PLC",
+    "Industrial",
+    "Manufacturing",
+    "Instrumentation",
+    "Electrical",
+    "Mechanical",
+    "Laboratory",
+    "Lab",
+    "Clinical",
     "Test",
     "QA",
     "Professor",
     "Instructor",
     "Lecturer",
     "Faculty",
+    "Teaching Assistant",
+    "Graduate Assistant",
+    "Student",
     "Research",
     "Scientist",
     "Postdoctoral",

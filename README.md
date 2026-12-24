@@ -151,7 +151,7 @@ What's different for AI jobs:
 
 | Stage | AI-track behavior |
 |---|---|
-| Discover | Title only, as whole words. `filters.ai_title_exclude` drops marketing, building and test automation, research and faculty posts, and AI sales. Seniority words still apply. |
+| Discover | Title only, as whole words. `filters.ai_title_exclude` drops marketing, factory, lab, building and test automation, research, faculty and student posts, and AI sales. Seniority words still apply. |
 | Score | Still **one** LLM call per job, with an AI rubric: hands-on AI tools, scripting, APIs, Git and cloud count, including from projects; an information systems degree meets "computer science or a related field"; roles that require paid engineering or data science experience score low. |
 | Tailor | An emphasis note puts programming, automation and AI-tool skills and real projects first, and says not to imply paid engineering experience or name tools that only the posting mentions. The same validator checks the result. |
 | Skill gaps | Included, and the toggle narrows the report to AI jobs. |
@@ -294,7 +294,7 @@ matches, and the RSS feed counts every item, news included. Rows older than 60 d
 pytest
 ```
 
-863 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
+877 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
 Lever, Workday, and USAJobs APIs, the iCIMS and SuccessFactors sitemaps and posting pages, the OneUSG job search, the GCSU RSS feed, the `claude` CLI) were
 verified by hand during development and are then exercised in tests against saved fixtures or
 mocks. The Ashby and SmartRecruiters fixtures are built from each vendor's published API docs and

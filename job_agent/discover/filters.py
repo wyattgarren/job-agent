@@ -93,10 +93,12 @@ def _has_whole_word(title: str, terms: list[str]) -> bool:
 # "Full-Time AI Native Analyst" or "Associate AI Engineer". "AI Engineer"
 # or "AI Consultant" alone is not enough: those are mostly mid-level (one
 # Accenture search listed about 130 AI titles, and 1 was entry-level), and each
-# match costs an LLM scoring call.
+# match costs an LLM scoring call. "Automation" alone isn't an AI word:
+# "Automation Engineer I" is usually a factory controls job, so office
+# automation titles are spelled out in ai_keywords instead.
 _AI_TOPIC_TERMS = [
     "AI", "GenAI", "Artificial Intelligence", "Machine Learning", "LLM", "Agentic",
-    "Automation", "Forward Deployed",
+    "Forward Deployed",
 ]
 _AI_ENTRY_TERMS = [
     "Entry Level", "Entry-Level", "Early Career", "Early Talent", "New Grad", "New Graduate",

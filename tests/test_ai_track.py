@@ -79,6 +79,10 @@ def _kept_track(title, ai_keywords=AI_KW):
         "AI Automation Associate",
         "RPA Specialist I",
         "Automation Analyst",
+        "AI Native Analyst",
+        "RPA Analyst I",
+        "Business Process Automation Associate",
+        "Intelligent Automation Analyst",
     ],
 )
 def test_entry_level_ai_titles_are_kept_on_the_ai_track(title):
@@ -113,6 +117,26 @@ def test_entry_level_ai_titles_are_kept_on_the_ai_track(title):
     ],
 )
 def test_other_ai_titles_are_dropped(title):
+    assert _kept_track(title) is None
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Automation Engineer I",
+        "Controls Automation Engineer I",
+        "Process Automation Engineer I",
+        "PLC Automation Associate",
+        "Industrial Automation Technician Apprentice",
+        "Manufacturing Automation Analyst",
+        "Laboratory Automation Associate",
+        "Clinical Automation Analyst",
+        "Graduate Teaching Assistant - Artificial Intelligence",
+        "Student Assistant, AI Analyst",
+    ],
+)
+def test_industrial_and_academic_titles_are_dropped(title):
+    # Hospital, school and government boards list ai_keywords too.
     assert _kept_track(title) is None
 
 
