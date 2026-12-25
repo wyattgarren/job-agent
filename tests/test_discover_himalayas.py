@@ -130,6 +130,7 @@ def test_job_id_from_guid():
         ("You must live in one of these states: Arizona, California, Florida, Idaho.", True),
         ("We are currently hiring for this position in the following states: DC, FL, GA, IL, LA", False),
         ("We are currently hiring for this position in the following states: DC, FL, IL, LA", True),
+        ("You must live in one of these states: ARIZONA, CALIFORNIA, FLORIDA, GEORGIA, IDAHO.", False),
         ("Must be located in the United States. Offices: Austin, Texas and Denver, Colorado.", False),
         ("Help Desk Technician for a team in Ohio.", False),
     ],
@@ -198,7 +199,7 @@ def test_closed_jobs_are_expired_and_listed_or_applied_ones_left_alone(session, 
     applied = _stored(session, url="https://example.com/2", external_id="a/2", state=JobState.APPLIED)
     listed = _stored(session, url="https://example.com/3", external_id="acme-it/listed", state=JobState.TAILORED)
     checked = []
-    monkeypatch.setattr(pipeline_module, "check_job_alive", lambda job: checked.append(job.external_id) or False)
+    monkeypatch.setattr(pipeline_module, "check_job_alive", lambda job, client: checked.append(job.external_id) or False)
 
     _discover(session, monkeypatch, [_posting("listed")])
 
@@ -207,6 +208,30 @@ def test_closed_jobs_are_expired_and_listed_or_applied_ones_left_alone(session, 
     assert states[closed.external_id] == JobState.EXPIRED
     assert states[applied.external_id] == JobState.APPLIED
     assert states[listed.external_id] == JobState.TAILORED
+
+
+def test_closed_job_checks_are_capped_and_start_with_the_longest_unchecked(session, monkeypatch):
+    monkeypatch.setattr(pipeline_module, "_MAX_LIVENESS_CHECKS", 2)
+    now = datetime.now(UTC)
+    for n, days_ago in enumerate([1, 4, 2, 3]):
+        _stored(session, url=f"https://example.com/{n}", external_id=f"a/{days_ago}", title=f"Tech {n}",
+                discovered_at=now - timedelta(days=days_ago))
+    checked, clients = [], set()
+
+    def fake_check(job, client):
+        checked.append(job.external_id)
+        clients.add(id(client))
+        return None  # an unclear answer still counts as a check
+
+    monkeypatch.setattr(pipeline_module, "check_job_alive", fake_check)
+
+    _discover(session, monkeypatch, [_posting("new")])
+    assert checked == ["a/4", "a/3"]
+    assert len(clients) == 1
+
+    # The next run moves on to the ones it hasn't asked about yet.
+    _discover(session, monkeypatch, [_posting("new")])
+    assert checked == ["a/4", "a/3", "a/2", "a/1"]
 
 
 def test_sources_yaml_entry_is_last_and_capped():

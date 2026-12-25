@@ -46,7 +46,8 @@ _STATE_LIST_INTRO_RE = re.compile(
 )
 _STATE_NAME_RE = re.compile(r"\b(?:" + "|".join(_OTHER_STATE_NAMES) + r")\b")
 _STATE_CODE_RE = re.compile(r"\b(?:A[KLRZ]|C[AOT]|D[CE]|FL|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\b")
-_GEORGIA_RE = re.compile(r"\bGA\b|\bGeorgia\b")
+# The name in any case, but the code only in capitals.
+_GEORGIA_RE = re.compile(r"\bGA\b|\b(?i:Georgia)\b")
 
 
 def excludes_georgia(description: str) -> bool:

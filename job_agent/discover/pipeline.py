@@ -21,7 +21,7 @@ from job_agent.discover.ghost import (
     repost_key,
     stale_board_reason,
 )
-from job_agent.discover.greenhouse import GreenhouseFetcher
+from job_agent.discover.greenhouse import USER_AGENT, GreenhouseFetcher
 from job_agent.discover.himalayas import HimalayasFetcher
 from job_agent.discover.icims import IcimsFetcher
 from job_agent.discover.lever import LeverFetcher
@@ -41,6 +41,7 @@ from job_agent.models import (
     JobTrack,
     SourceRunStatus,
     StateTransition,
+    utcnow,
 )
 from job_agent.outside import recent_outside_keys, same_job_key
 from job_agent.transitions import transition
@@ -60,6 +61,9 @@ FETCHERS = {
     ATSType.ONEUSG: OneUsgFetcher,
     ATSType.HIMALAYAS: HimalayasFetcher,
 }
+
+# Himalayas jobs asked about per run (see _expire_closed_himalayas_jobs).
+_MAX_LIVENESS_CHECKS = 30
 
 # Every state except APPLIED (never touch -- postings close after people
 # apply, that's normal), REJECTED (keep the rejection reason visible for
@@ -435,14 +439,26 @@ def _limit_new_jobs(source_cfg: dict, jobs: list[RawJob]) -> list[RawJob]:
 
 def _expire_closed_himalayas_jobs(session: Session, settings: Settings, fetcher) -> None:
     """Himalayas' terms ask apps to remove closed jobs. Its fetch is only
-    a sample, so ask about each stored job that wasn't in it."""
+    a sample, so ask about stored jobs that weren't in it: the ones that
+    have gone longest without a check, up to a fixed number per run."""
     listed_ids = getattr(fetcher, "listed_ids", set())
+    unlisted = []
     for job in _expirable_candidates_by_type(session, ATSType.HIMALAYAS):
         if job.external_id in listed_ids:
-            continue
-        if check_job_alive(job) is False:
-            transition(session, job, JobState.EXPIRED, "no longer listed on Himalayas", settings)
-        time.sleep(settings.rate_limit_seconds)
+            job.liveness_checked_at = utcnow()
+        else:
+            unlisted.append(job)
+    # Dates read back from SQLite are UTC but don't say so.
+    unlisted.sort(key=lambda j: (j.liveness_checked_at or j.discovered_at).replace(tzinfo=UTC))
+
+    with httpx.Client(headers={"User-Agent": USER_AGENT}) as client:
+        for job in unlisted[:_MAX_LIVENESS_CHECKS]:
+            alive = check_job_alive(job, client)
+            # Set even when the check failed, so it can't block the queue.
+            job.liveness_checked_at = utcnow()
+            if alive is False:
+                transition(session, job, JobState.EXPIRED, "no longer listed on Himalayas", settings)
+            time.sleep(settings.rate_limit_seconds)
 
 
 def run_discovery(session: Session, settings: Settings) -> list[Job]:
