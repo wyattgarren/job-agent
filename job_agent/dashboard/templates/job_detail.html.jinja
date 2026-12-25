@@ -8,6 +8,7 @@
 <h1>{{ job.title }}</h1>
 <p>{{ job.company }} &middot; {{ job.location or ("Remote" if job.remote else "") }}
   {% if job.has_posting_link %}&middot; <a href="{{ job.url }}" target="_blank" rel="noopener">original posting</a>{% endif %}
+  {% if job.ats_type.value == "himalayas" %}&middot; found on <a href="https://himalayas.app" target="_blank" rel="noopener">Himalayas</a>{% endif %}
 </p>
 <p class="score">{% if job.ats_type.value == "outside" %}Added by hand{% else %}Fit score: {{ job.score }}/100{% endif %}
   <span class="badge {{ {'SALES': 'badge-sales', 'AI': 'badge-ai'}.get(job.track.value, 'badge-pay') }}">{{ {"SALES": "SALES", "AI": "AI & AUTOMATION"}.get(job.track.value, "IT SUPPORT") }}</span>

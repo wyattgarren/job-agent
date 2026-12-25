@@ -11,6 +11,7 @@ from job_agent.config import Settings, load_sources
 from job_agent.discover.ashby import BOARD_URL_TEMPLATE as ASHBY_BOARD_URL_TEMPLATE
 from job_agent.discover.ashby import ashby_job_id
 from job_agent.discover.greenhouse import USER_AGENT
+from job_agent.discover.himalayas import JOB_URL as HIMALAYAS_JOB_URL
 from job_agent.discover.icims import extract_job_posting, iframe_url, robots_allows
 from job_agent.discover.smartrecruiters import API_BASE as SMARTRECRUITERS_API_BASE
 from job_agent.discover.successfactors import extract_posting as extract_csb_posting
@@ -174,7 +175,30 @@ def check_successfactors_alive(client: httpx.Client, job_url: str) -> bool | Non
     return None
 
 
+def check_himalayas_alive(client: httpx.Client, external_id: str) -> bool | None:
+    """Himalayas answers 200 for an open job, 410 for a closed one and 404
+    for one it no longer has (himalayas.app/api)."""
+    company, _, slug = external_id.partition("/")
+    url = HIMALAYAS_JOB_URL.format(company=company, slug=slug)
+    try:
+        response = client.get(url, timeout=_TIMEOUT_SECONDS)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Liveness check failed for %s: %s", url, exc)
+        return None
+    if response.status_code in (404, 410):
+        return False
+    if response.is_success:
+        return True
+    logger.warning("Liveness check for %s returned unexpected status %d", url, response.status_code)
+    return None
+
+
 def check_job_alive(job: Job, client: httpx.Client | None = None) -> bool | None:
+    if job.ats_type == ATSType.HIMALAYAS:
+        # job.company is the real employer, not a sources.yaml name.
+        with httpx.Client(headers={"User-Agent": USER_AGENT}) as own_client:
+            return check_himalayas_alive(client or own_client, job.external_id)
+
     sources_by_name = {s["name"]: s for s in load_sources().get("sources", [])}
     source_cfg = sources_by_name.get(job.company)
     if source_cfg is None:

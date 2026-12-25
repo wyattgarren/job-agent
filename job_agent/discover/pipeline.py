@@ -21,9 +21,11 @@ from job_agent.discover.ghost import (
     repost_key,
     stale_board_reason,
 )
-from job_agent.discover.greenhouse import GreenhouseFetcher
+from job_agent.discover.greenhouse import USER_AGENT, GreenhouseFetcher
+from job_agent.discover.himalayas import HimalayasFetcher
 from job_agent.discover.icims import IcimsFetcher
 from job_agent.discover.lever import LeverFetcher
+from job_agent.discover.liveness import check_job_alive
 from job_agent.discover.near_miss import requested_keys, sync_near_misses
 from job_agent.discover.oneusg import OneUsgFetcher
 from job_agent.discover.rss import RssFetcher
@@ -41,6 +43,7 @@ from job_agent.models import (
     NearMiss,
     SourceRunStatus,
     StateTransition,
+    utcnow,
 )
 from job_agent.outside import recent_outside_keys, same_job_key
 from job_agent.transitions import brought_back_reason, transition, was_brought_back
@@ -58,7 +61,11 @@ FETCHERS = {
     ATSType.RSS: RssFetcher,
     ATSType.SUCCESSFACTORS: SuccessFactorsFetcher,
     ATSType.ONEUSG: OneUsgFetcher,
+    ATSType.HIMALAYAS: HimalayasFetcher,
 }
+
+# Himalayas jobs asked about per run (see _expire_closed_himalayas_jobs).
+_MAX_LIVENESS_CHECKS = 30
 
 # Every state except APPLIED (never touch -- postings close after people
 # apply, that's normal), REJECTED (keep the rejection reason visible for
@@ -201,6 +208,10 @@ def _upsert_job(session: Session, raw: RawJob, reason: str = "discovered") -> Jo
     return job
 
 
+def _expirable_candidates_by_type(session: Session, ats: ATSType) -> list[Job]:
+    return list(session.exec(select(Job).where(Job.ats_type == ats, Job.state.in_(_EXPIRABLE_STATES))).all())
+
+
 def _expirable_candidates(session: Session, company: str, ats: ATSType) -> list[Job]:
     if ats == ATSType.USAJOBS:
         # USAJOBS postings carry the hiring *agency* as company (OrganizationName
@@ -208,12 +219,7 @@ def _expirable_candidates(session: Session, company: str, ats: ATSType) -> list[
         # no single `company` value to filter on, so match on ats_type alone.
         # This assumes exactly one USAJOBS entry in sources.yaml; a second one
         # would have its candidates mixed in with this one's.
-        return session.exec(
-            select(Job).where(
-                Job.ats_type == ats,
-                Job.state.in_(_EXPIRABLE_STATES),
-            )
-        ).all()
+        return _expirable_candidates_by_type(session, ats)
     return session.exec(
         select(Job).where(
             Job.company == company,
@@ -422,6 +428,65 @@ def _drop_already_applied(session: Session, source_name: str, jobs: list[RawJob]
     return kept
 
 
+def _drop_known_jobs(session: Session, source_name: str, jobs: list[RawJob]) -> list[RawJob]:
+    """For a job site that reposts other employers' jobs: drop a posting
+    whose company and title are already stored from any source, or that
+    appears twice in this batch, so one job isn't scored under two links."""
+    seen = {same_job_key(c, t) for c, t in session.exec(select(Job.company, Job.title)).all()}
+    kept = []
+    for job in jobs:
+        key = same_job_key(job.company, job.title)
+        if key not in seen:
+            seen.add(key)
+            kept.append(job)
+    if len(kept) < len(jobs):
+        logger.info("%s: skipped %d jobs already known by company and title", source_name, len(jobs) - len(kept))
+    return kept
+
+
+def _limit_new_jobs(source_cfg: dict, jobs: list[RawJob]) -> list[RawJob]:
+    """Cap a big source's new jobs per run, newest first, since each one
+    costs a scoring call. ``max_new_per_run`` maps a track to its limit;
+    a track that isn't listed has none. The rest aren't stored, so later
+    runs pick them up."""
+    limits = source_cfg.get("max_new_per_run") or {}
+    if not limits:
+        return jobs
+    oldest = datetime.min.replace(tzinfo=UTC)
+    taken: dict[str, int] = {}
+    kept = []
+    for job in sorted(jobs, key=lambda j: j.posted_at or oldest, reverse=True):
+        track = job.track.value
+        if taken.get(track, 0) < limits.get(track, len(jobs)):
+            taken[track] = taken.get(track, 0) + 1
+            kept.append(job)
+    return kept
+
+
+def _expire_closed_himalayas_jobs(session: Session, settings: Settings, fetcher) -> None:
+    """Himalayas' terms ask apps to remove closed jobs. Its fetch is only
+    a sample, so ask about stored jobs that weren't in it: the ones that
+    have gone longest without a check, up to a fixed number per run."""
+    listed_ids = getattr(fetcher, "listed_ids", set())
+    unlisted = []
+    for job in _expirable_candidates_by_type(session, ATSType.HIMALAYAS):
+        if job.external_id in listed_ids:
+            job.liveness_checked_at = utcnow()
+        else:
+            unlisted.append(job)
+    # Dates read back from SQLite are UTC but don't say so.
+    unlisted.sort(key=lambda j: (j.liveness_checked_at or j.discovered_at).replace(tzinfo=UTC))
+
+    with httpx.Client(headers={"User-Agent": USER_AGENT}) as client:
+        for job in unlisted[:_MAX_LIVENESS_CHECKS]:
+            alive = check_job_alive(job, client)
+            # Set even when the check failed, so it can't block the queue.
+            job.liveness_checked_at = utcnow()
+            if alive is False:
+                transition(session, job, JobState.EXPIRED, "no longer listed on Himalayas", settings)
+            time.sleep(settings.rate_limit_seconds)
+
+
 def run_discovery(session: Session, settings: Settings) -> list[Job]:
     sources_cfg = load_sources()
     discovered: list[Job] = []
@@ -493,6 +558,9 @@ def run_discovery(session: Session, settings: Settings) -> list[Job]:
         if not getattr(fetcher, "truncated", False):
             _expire_missing_jobs(session, settings, source_name, ats, source_cfg, fetcher, raw_jobs)
             session.commit()
+        if ats == ATSType.HIMALAYAS:
+            _expire_closed_himalayas_jobs(session, settings, fetcher)
+            session.commit()
 
         now = datetime.now(UTC)
         if ghost_cfg.enabled:
@@ -536,6 +604,9 @@ def run_discovery(session: Session, settings: Settings) -> list[Job]:
         new_jobs = _drop_already_applied(session, source_name, new_jobs, now)
         if ghost_cfg.enabled:
             new_jobs = _apply_ghost_checks(session, settings, source_name, new_jobs, now)
+        if ats == ATSType.HIMALAYAS:
+            new_jobs = _drop_known_jobs(session, source_name, new_jobs)
+        new_jobs = _limit_new_jobs(source_cfg, new_jobs)
         for raw in new_jobs:
             discovered.append(_upsert_job(session, raw))
         for raw in _check_brought_back(settings, source_name, wanted_jobs, requested):
@@ -556,17 +627,20 @@ def run_discovery(session: Session, settings: Settings) -> list[Job]:
             source_name, ats, SourceRunStatus.OK,
             fetched=fetched_count, matched=len(filtered) + len(wanted_jobs), new=len(new_jobs),
         )
-        # Detailed postings win over their bare listing entries.
-        listing = {j.key: j for j in getattr(fetcher, "listing", ())}
-        listing.update({j.key: j for j in raw_jobs})
-        sync_near_misses(
-            session, settings, source_cfg, source_name, list(listing.values()),
-            matched_keys={j.key for j in filtered},
-            existing_urls=existing_urls,
-            listed_keys=set(getattr(fetcher, "listed_paths", ())) | set(getattr(fetcher, "listed_ids", ())),
-            complete=not getattr(fetcher, "truncated", False),
-            now=now,
-        )
+        # Not for Himalayas: its fetch is a small sample, so closed near
+        # misses would never drop off and Bring back might never see the job.
+        if ats != ATSType.HIMALAYAS:
+            # Detailed postings win over their bare listing entries.
+            listing = {j.key: j for j in getattr(fetcher, "listing", ())}
+            listing.update({j.key: j for j in raw_jobs})
+            sync_near_misses(
+                session, settings, source_cfg, source_name, list(listing.values()),
+                matched_keys={j.key for j in filtered},
+                existing_urls=existing_urls,
+                listed_keys=set(getattr(fetcher, "listed_paths", ())) | set(getattr(fetcher, "listed_ids", ())),
+                complete=not getattr(fetcher, "truncated", False),
+                now=now,
+            )
 
         logger.info(
             "%s: %d fetched, %d matched filters, %d new (%d sales, %d AI)",

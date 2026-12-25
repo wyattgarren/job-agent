@@ -33,6 +33,7 @@ class ATSType(str, Enum):
     RSS = "rss"
     SUCCESSFACTORS = "successfactors"
     ONEUSG = "oneusg"
+    HIMALAYAS = "himalayas"
     # Not a job board: Wyatt applied without job-agent and typed it in (outside.py).
     OUTSIDE = "outside"
 
@@ -80,6 +81,9 @@ class Job(SQLModel, table=True):
     description_raw: str = ""
     # When the source says the posting was first published (UTC), or None.
     posted_at: datetime | None = None
+    # When discovery last confirmed or asked if the posting is still open
+    # (Himalayas only), so the longest-unchecked jobs are asked about first.
+    liveness_checked_at: datetime | None = None
     # JSON list of soft ghost/scam warnings from discover/ghost.py, shown
     # as a badge on the dashboard (e.g. "obfuscated recruiter email").
     ghost_flags: str = "[]"

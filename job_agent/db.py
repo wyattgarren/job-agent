@@ -60,6 +60,8 @@ def _ensure_job_grade_columns(engine) -> None:
                 conn.exec_driver_sql(f"ALTER TABLE job ADD COLUMN {column} TEXT")
         if "posted_at" not in existing:
             conn.exec_driver_sql("ALTER TABLE job ADD COLUMN posted_at DATETIME")
+        if "liveness_checked_at" not in existing:
+            conn.exec_driver_sql("ALTER TABLE job ADD COLUMN liveness_checked_at DATETIME")
         if "ghost_flags" not in existing:
             conn.exec_driver_sql("ALTER TABLE job ADD COLUMN ghost_flags TEXT DEFAULT '[]'")
         if "degenerate_score_count" not in existing:
