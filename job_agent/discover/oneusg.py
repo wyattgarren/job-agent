@@ -182,6 +182,7 @@ class OneUsgFetcher(SourceFetcher):
         # hit, or "more" added nothing). listed_ids is then incomplete, so
         # the pipeline must not expire stored jobs that just didn't load.
         self.truncated = False
+        self.listing: list[RawJob] = []
 
     def _post(self, page: str, action: str) -> str:
         fields = parse_form_state(page)
@@ -228,12 +229,29 @@ class OneUsgFetcher(SourceFetcher):
             raise ValueError(f"{company}: OneUSG listed no jobs")
         self.listed_ids.update(r["id"] for r in rows)
 
+        def row_job(row: dict) -> RawJob:
+            return RawJob(
+                external_id=row["id"],
+                ats_type=ATSType.ONEUSG,
+                company=company,
+                title=row["title"],
+                url=posting_url(site_id, row["id"]),
+                location=fixed_location or aliases.get(row["location"], row["location"]) or None,
+                remote=False,
+                description_raw="",
+                posted_at=parse_posted_date(row["posted"]),
+            )
+
+        self.listing = [row_job(r) for r in rows]
+        wanted = set(source_cfg.get("wanted_keys", ()))
         candidates = [
             r
             for r in rows
-            if _title_matches_keywords(r["title"], keywords)
+            if r["id"] in wanted
+            or _title_matches_keywords(r["title"], keywords)
             or matches_ai_title(r["title"], ai_keywords)
         ]
+        candidates.sort(key=lambda r: r["id"] not in wanted)  # never cut by the cap below
         if len(candidates) > MAX_DETAIL_FETCHES:
             logger.warning(
                 "%s: %d OneUSG title matches, only fetching the first %d", company, len(candidates), MAX_DETAIL_FETCHES
@@ -244,21 +262,9 @@ class OneUsgFetcher(SourceFetcher):
         for index, row in enumerate(candidates):
             if index:
                 time.sleep(_DETAIL_PAUSE_SECONDS)
-            url = posting_url(site_id, row["id"])
-            location = fixed_location or aliases.get(row["location"], row["location"]) or None
-            raw_jobs.append(
-                RawJob(
-                    external_id=row["id"],
-                    ats_type=ATSType.ONEUSG,
-                    company=company,
-                    title=row["title"],
-                    url=url,
-                    location=location,
-                    remote=False,
-                    description_raw=self._fetch_description(url, row),
-                    posted_at=parse_posted_date(row["posted"]),
-                )
-            )
+            job = row_job(row)
+            job.description_raw = self._fetch_description(job.url, row)
+            raw_jobs.append(job)
         return raw_jobs
 
     def _fetch_description(self, url: str, row: dict) -> str:

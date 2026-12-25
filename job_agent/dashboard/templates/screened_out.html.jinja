@@ -1,0 +1,68 @@
+{% extends "base.html.jinja" %}
+{% block title %}Screened out -- job-agent{% endblock %}
+{% block content %}
+<h1>Screened out</h1>
+<p class="footnote">Jobs you never saw in the queue, and the rule that stopped each one. If a good one is here,
+  press <strong>Bring back</strong>. The rules you override most are the ones to loosen.</p>
+
+{% if brought_back %}
+<section>
+  <p class="run-now run-running"><strong>What you've brought back:</strong>
+    {% for rule, count in brought_back %}{{ count }} for {{ rule }}{{ ", " if not loop.last else "." }}{% endfor %}</p>
+</section>
+{% endif %}
+
+<section id="scored-out">
+  <h2>Rejected by scoring ({{ scored_out_total }})</h2>
+  <p>{% for value, label in window_choices %}{% if value == days %}<strong>{{ label }}</strong>{% else %}<a href="/screened-out?days={{ value }}">{{ label }}</a>{% endif %}{{ " | " if not loop.last }}{% endfor %}</p>
+  <p class="footnote">Bringing one back keeps its score and tailors a resume for it in the next run, with no new scoring call.</p>
+  {% if scored_out %}
+  <table>
+    <thead><tr><th>Score</th><th>Job</th><th>Why it was rejected</th><th></th></tr></thead>
+    <tbody>
+      {% for row in scored_out %}
+      <tr>
+        <td class="score">{{ row.job.score if row.job.score is not none else "-" }}</td>
+        <td><a href="/jobs/{{ row.job.id }}">{{ row.job.title }}</a><br>
+          {{ row.job.company }}{% if row.job.location %}, {{ row.job.location }}{% endif %}
+          <br><span class="footnote">{{ row.rejected_at | local_time }}</span></td>
+        <td><strong>{{ row.rule | capitalize }}:</strong> {{ row.rule_text }}
+          {% if row.reason %}<br><span class="footnote">{{ row.reason }}</span>{% endif %}</td>
+        <td><form method="post" action="/screened-out/jobs/{{ row.job.id }}/bring-back">
+          <button class="btn-primary nowrap" type="submit">Bring back</button></form></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if scored_out_total > scored_out | length %}<p class="footnote">Showing the newest {{ scored_out | length }}.</p>{% endif %}
+  {% else %}
+  <p class="empty-state">Scoring hasn't rejected anything in this window.</p>
+  {% endif %}
+</section>
+
+<section id="near-misses">
+  <h2>Near misses, never scored ({{ near_total }})</h2>
+  <p class="footnote">Open postings that one filter rule dropped before scoring. Listing them costs nothing.
+    Bringing one back uses one scoring call in the next run. Updated on every run.</p>
+  {% if near_misses %}
+  <table>
+    <thead><tr><th>Job</th><th>What stopped it</th><th></th></tr></thead>
+    <tbody>
+      {% for row in near_misses %}
+      <tr>
+        <td><a href="{{ row.url }}" target="_blank" rel="noopener">{{ row.title }}</a><br>
+          {{ row.company }}{% if row.location %}, {{ row.location }}{% endif %}</td>
+        <td><strong>{{ row.rule | capitalize }}:</strong> {{ row.detail }}</td>
+        <td>{% if row.requested_at %}<span class="badge badge-ready">Scored next run</span>{% else %}
+          <form method="post" action="/screened-out/near-misses/{{ row.id }}/bring-back">
+          <button class="btn-primary nowrap" type="submit">Bring back</button></form>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if near_total > near_misses | length %}<p class="footnote">Showing the newest {{ near_misses | length }}.</p>{% endif %}
+  {% else %}
+  <p class="empty-state">No near misses yet. They appear after the next run.</p>
+  {% endif %}
+</section>
+{% endblock %}

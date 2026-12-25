@@ -19,6 +19,10 @@ _US_STATE_ABBREVIATIONS = {
 _OTHER_STATE_RE = re.compile(r",\s*([a-z]{2})\b")
 
 
+def names_georgia(location_lower: str) -> bool:
+    return bool(_GA_STATE_RE.search(location_lower))
+
+
 def _mentions_other_state(location_lower: str) -> bool:
     """True if a non-Georgia US state abbreviation appears in the
     common "City, ST" comma format -- e.g. "Gainesville, FL" or
@@ -78,10 +82,10 @@ def matches_sales_title(job: RawJob, sales_keywords: list[str]) -> bool:
     -- almost every job description mentions "sales" or "customers"
     somewhere, and each match costs an LLM scoring call. Whole words so
     a short keyword like "SDR" or "AE" never matches inside another word."""
-    return _has_whole_word(job.title, sales_keywords)
+    return has_whole_word(job.title, sales_keywords)
 
 
-def _has_whole_word(title: str, terms: list[str]) -> bool:
+def has_whole_word(title: str, terms: list[str]) -> bool:
     title_lower = title.lower()
     return any(
         re.search(rf"(?<![a-z0-9]){re.escape(term.lower())}(?![a-z0-9])", title_lower)
@@ -114,8 +118,8 @@ def matches_ai_title(title: str, ai_keywords: list[str]) -> bool:
     pre-filter by title call this too, so both steps agree."""
     if not ai_keywords:
         return False
-    return _has_whole_word(title, ai_keywords) or (
-        _has_whole_word(title, _AI_TOPIC_TERMS) and _has_whole_word(title, _AI_ENTRY_TERMS)
+    return has_whole_word(title, ai_keywords) or (
+        has_whole_word(title, _AI_TOPIC_TERMS) and has_whole_word(title, _AI_ENTRY_TERMS)
     )
 
 
@@ -317,9 +321,10 @@ def _letter_boundary_match(term: str, title_lower: str) -> bool:
     return bool(re.search(pattern, title_lower))
 
 
-def matches_title_exclude(
+def title_exclude_hit(
     job: RawJob, title_exclude: list[str], title_exclude_override: list[str] = ()
-) -> bool:
+) -> str | None:
+    """The first exclude term that rules this title out, or None."""
     title_lower = job.title.lower()
     override_hit = any(ov.lower() in title_lower for ov in title_exclude_override)
     for term in title_exclude:
@@ -329,10 +334,17 @@ def matches_title_exclude(
             continue
         if term_lower in _WORD_BOUNDARY_EXCLUDE_TERMS:
             if _letter_boundary_match(term_lower, title_lower):
-                return False
+                return term
         elif term_lower in title_lower:
-            return False
-    return True
+            return term
+    return None
+
+
+def matches_title_exclude(
+    job: RawJob, title_exclude: list[str], title_exclude_override: list[str] = ()
+) -> bool:
+    """True when no exclude term rules the title out."""
+    return title_exclude_hit(job, title_exclude, title_exclude_override) is None
 
 
 def filter_jobs(
@@ -360,13 +372,13 @@ def filter_jobs(
         if not (job.location_prefiltered or matches_location(job, location_filter)):
             continue
         excludes = title_exclude
-        if track == JobTrack.AI and _has_whole_word(job.title, _AI_ENTRY_TERMS):
+        if track == JobTrack.AI and has_whole_word(job.title, _AI_ENTRY_TERMS):
             # "Developer" is excluded because it's rarely entry-level IT,
             # but "Junior AI Developer" says that it is.
             excludes = [term for term in title_exclude if term.lower() != "developer"]
         if not matches_title_exclude(job, excludes, title_exclude_override):
             continue
-        if track == JobTrack.AI and _has_whole_word(job.title, ai_title_exclude):
+        if track == JobTrack.AI and has_whole_word(job.title, ai_title_exclude):
             continue
         if track == JobTrack.SALES and (
             not matches_title_exclude(job, sales_title_exclude)
