@@ -10,6 +10,7 @@ from sqlmodel import Session, select
 from job_agent.config import Settings
 from job_agent.models import FitTier, Job, JobState, StateTransition
 from job_agent.tailor.validator import normalize
+from job_agent.transitions import was_brought_back
 
 logger = logging.getLogger(__name__)
 
@@ -132,8 +133,10 @@ def enforce_company_caps(session: Session, settings: Settings) -> list[Job]:
         # happened) but still occupy a cap slot -- they're not up for
         # ranking against the still-SCORED candidates, they just reduce
         # how many slots are left for those candidates.
-        protected = [j for j in jobs if j.state != JobState.SCORED]
-        demotable = [j for j in jobs if j.state == JobState.SCORED]
+        # A job Wyatt brought back is protected too.
+        brought_back = {j.id for j in jobs if was_brought_back(session, j.id)}
+        protected = [j for j in jobs if j.state != JobState.SCORED or j.id in brought_back]
+        demotable = [j for j in jobs if j.state == JobState.SCORED and j.id not in brought_back]
         remaining_slots = max(0, cap - len(protected))
 
         demotable.sort(key=lambda j: j.score or 0, reverse=True)

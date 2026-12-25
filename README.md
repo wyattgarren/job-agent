@@ -39,7 +39,7 @@ These are enforced in code, not just in a prompt, and they don't have an overrid
 DISCOVER  →  SCORE  →  TAILOR  →  (you: APPROVE / EDIT / REJECT)  →  (you apply on the posting)  →  MARK APPLIED
    │           │          ╲
    │           │           ╲→  NEEDS_HUMAN  (tailoring failed validation or returned nothing: retry or apply anyway)
-   │           ╰→  rejected as out of reach  →  SKILL GAPS report
+   │           ╰→  rejected as out of reach  →  SKILL GAPS report, SCREENED OUT page
    ╰→  ghost / scam / stale postings dropped
 ```
 
@@ -195,6 +195,25 @@ through [`config/skill_aliases.yaml`](config/skill_aliases.yaml), and anything y
 (earned certs, resume skills and bullets) is left out, as is anything on that file's `ignore` list
 (GPA and academic honors by default).
 
+## Screened out: good jobs the rules missed
+
+The **Screened out** page (`/screened-out`) shows what never reached your queue, and why:
+
+- **Rejected by scoring**: each job with its score, the rule that stopped it (low score, a
+  requirement such as years of experience, or the company limit) and the scorer's own sentence. Jobs
+  you rejected by hand aren't listed. **Bring back** keeps the score and tailors a resume in the next
+  run, with no new scoring call. The company limit then leaves that job alone.
+- **Near misses, never scored**: open postings that exactly one filter rule dropped (title keywords,
+  location, or a title word like "Developer"), when the title or place looks relevant
+  (`discover/near_miss.py`). They come from listings each run already downloads, so they cost no LLM
+  calls or extra requests. **Bring back** gives the posting one scoring call in the next run and skips
+  the title, location, age and repost rules for it, but never the scam check. A posting leaves the
+  list when it closes, and each board keeps at most 60. Himalayas has none, since each run only sees a
+  sample of its jobs.
+
+The top of the page counts what you've brought back by rule, which shows what to loosen in
+`config/sources.yaml` or `config/settings.yaml`.
+
 ## Applications you made elsewhere
 
 Applied on LinkedIn, a company's own site or through a referral? On the **Applications** page, open
@@ -310,7 +329,7 @@ matches, and the RSS feed counts every item, news included. Rows older than 60 d
 pytest
 ```
 
-995 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
+1028 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
 Lever, Workday, and USAJobs APIs, the iCIMS and SuccessFactors sitemaps and posting pages, the OneUSG job search, the GCSU RSS feed, the `claude` CLI) were
 verified by hand during development and are then exercised in tests against saved fixtures or
 mocks. The Ashby and SmartRecruiters fixtures are built from each vendor's published API docs and

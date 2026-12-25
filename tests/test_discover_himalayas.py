@@ -11,7 +11,7 @@ from job_agent.discover import himalayas as himalayas_module
 from job_agent.discover import pipeline as pipeline_module
 from job_agent.discover.himalayas import HimalayasFetcher, excludes_georgia, himalayas_job_id
 from job_agent.discover.liveness import check_himalayas_alive
-from job_agent.models import ATSType, Job, JobState, JobTrack
+from job_agent.models import ATSType, Job, JobState, JobTrack, NearMiss
 
 SOURCE = {
     "name": "Himalayas",
@@ -232,6 +232,12 @@ def test_closed_job_checks_are_capped_and_start_with_the_longest_unchecked(sessi
     # The next run moves on to the ones it hasn't asked about yet.
     _discover(session, monkeypatch, [_posting("new")])
     assert checked == ["a/4", "a/3", "a/2", "a/1"]
+
+
+def test_near_misses_are_not_kept(session, monkeypatch):
+    postings = [_posting("dev", title="Help Desk Developer")]
+    assert _discover(session, monkeypatch, postings) == []
+    assert session.exec(select(NearMiss)).all() == []
 
 
 def test_sources_yaml_entry_is_last_and_capped():

@@ -230,6 +230,32 @@ class SourceRun(SQLModel, table=True):
     error: str = ""
 
 
+class NearMiss(SQLModel, table=True):
+    """A posting one filter rule kept from being scored, shown on the
+    Screened out page (see discover/near_miss.py). Rows go away when the
+    posting closes. After "Bring back", `requested_at` marks it for the
+    next run and `job_id` records the Job it became, so the same posting
+    isn't listed as a near miss again."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    source: str = Field(index=True)
+    # RawJob.key: the posting's id in this source's listing.
+    key: str = Field(index=True)
+    ats: str = ""
+    company: str = ""
+    title: str = ""
+    url: str = ""
+    location: str | None = None
+    track: JobTrack = JobTrack.IT
+    # Which rule dropped it ("title keywords", "location", "title word").
+    rule: str = ""
+    detail: str = ""
+    posted_at: datetime | None = None
+    first_seen: datetime = Field(default_factory=utcnow)
+    requested_at: datetime | None = None
+    job_id: int | None = None
+
+
 class Connection(SQLModel, table=True):
     """One LinkedIn connection, imported from the Connections.csv that
     LinkedIn's own "Get a copy of your data" export produces (see

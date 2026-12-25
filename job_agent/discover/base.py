@@ -50,9 +50,22 @@ class RawJob:
     ghost_flags: list[str] = field(default_factory=list)
     # IT support, sales or AI, set by discover/filters.py's keyword gate.
     track: JobTrack = JobTrack.IT
+    # The posting's id on the listing page, when that differs from
+    # external_id (Workday lists a path, its detail page a requisition id).
+    listing_key: str | None = None
+
+    @property
+    def key(self) -> str:
+        return self.listing_key or self.external_id
 
 
 class SourceFetcher(ABC):
     @abstractmethod
     def fetch_jobs(self, source_cfg: dict) -> list[RawJob]:
-        """Fetch all open jobs for one source config entry from config/sources.yaml."""
+        """Fetch all open jobs for one source config entry from config/sources.yaml.
+
+        A fetcher that returns only title matches also sets `self.listing`
+        to every posting it saw (no description, location None if the
+        listing doesn't say), and always fetches the postings whose keys
+        are in source_cfg["wanted_keys"] (brought back on the Screened out
+        page), whatever their title or location."""

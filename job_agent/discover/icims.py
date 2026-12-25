@@ -113,6 +113,15 @@ def title_from_slug(slug: str) -> str:
     return re.sub(r"\s+", " ", unquote(slug).replace("-", " ")).strip().lower()
 
 
+def display_title(slug: str) -> str:
+    """The same slug as a readable title, for postings that are only listed
+    (the real title needs the posting page): "It Technician Ii" with the
+    short words put back in capitals."""
+    return re.sub(
+        r"\b(It|Is|Ii|Iii|Iv|Hr|Ai)\b", lambda m: m.group().upper(), title_from_slug(slug).title()
+    )
+
+
 def _title_matches_keywords(title: str, keywords: list[str]) -> bool:
     title_lower = title.lower()
     return any(re.search(rf"\b{re.escape(kw.lower())}\b", title_lower) for kw in keywords)
@@ -183,6 +192,7 @@ class IcimsFetcher(SourceFetcher):
         # so this is the "everything currently listed" signal used for
         # expiry and for the fetched count on the /sources page.
         self.listed_ids: set[str] = set()
+        self.listing: list[RawJob] = []
 
     def fetch_jobs(self, source_cfg: dict) -> list[RawJob]:
         base_url = source_cfg["board_token"].rstrip("/")
@@ -205,12 +215,29 @@ class IcimsFetcher(SourceFetcher):
             raise ValueError(f"{company}: iCIMS sitemap listed no jobs")
         self.listed_ids.update(p["id"] for p in postings)
 
+        # Titles only: the sitemap has no reliable location or posted date.
+        self.listing = [
+            RawJob(
+                external_id=p["id"],
+                ats_type=ATSType.ICIMS,
+                company=company,
+                title=display_title(p["slug"]),
+                url=p["url"],
+                location=None,
+                remote=False,
+                description_raw="",
+            )
+            for p in postings
+        ]
+        wanted = set(source_cfg.get("wanted_keys", ()))
         candidates = [
             p
             for p in postings
-            if _title_matches_keywords(title_from_slug(p["slug"]), keywords)
+            if p["id"] in wanted
+            or _title_matches_keywords(title_from_slug(p["slug"]), keywords)
             or matches_ai_title(title_from_slug(p["slug"]), ai_keywords)
         ]
+        candidates.sort(key=lambda p: p["id"] not in wanted)  # never cut by the cap below
         if len(candidates) > MAX_DETAIL_FETCHES:
             logger.warning(
                 "%s: %d iCIMS title matches, only fetching the first %d", company, len(candidates), MAX_DETAIL_FETCHES
