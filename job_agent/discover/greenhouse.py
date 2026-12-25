@@ -9,7 +9,8 @@ from job_agent.discover.base import RawJob, SourceFetcher
 from job_agent.discover.ghost import parse_posted_at
 from job_agent.models import ATSType
 
-USER_AGENT = "job-agent/0.1 (personal job search tool; contact: wyattgarren@proton.me)"
+# Sent to every job site, so it holds no name or email address.
+USER_AGENT = "job-agent/0.1 (personal job search tool)"
 BOARD_URL_TEMPLATE = "https://boards-api.greenhouse.io/v1/boards/{board_token}/jobs"
 
 _TAG_RE = re.compile(r"<[^>]+>")

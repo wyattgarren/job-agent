@@ -82,3 +82,9 @@ def test_filter_excludes_senior_titles(fixture_payload):
 
     assert all("senior" not in job.title.lower() for job in filtered)
     assert all("manager" not in job.title.lower() for job in filtered)
+
+
+def test_user_agent_has_no_contact_details():
+    from job_agent.discover.greenhouse import USER_AGENT
+
+    assert "@" not in USER_AGENT
