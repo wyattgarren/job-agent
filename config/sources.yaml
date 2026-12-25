@@ -795,3 +795,40 @@ sources:
     pay_grade_low: "05"
     pay_grade_high: "09"
     radius_miles: 25
+
+  # Himalayas (ats: himalayas): remote jobs from thousands of employers
+  # through its free public API; see discover/himalayas.py for its terms.
+  # Checked live 2026-12-25: 36 entry-level IT, 103 entry-level sales and 3
+  # AI postings from the last 30 days matched these keywords. Titles only.
+  # Keep it last, so a job already found on an employer's own board is
+  # skipped here. max_new_per_run caps the scoring calls per run by track;
+  # what's left over is picked up by later runs.
+  - name: "Himalayas"
+    ats: himalayas
+    apply_mode: manual
+    manual_apply_reason: "Apply through the Himalayas link"
+    search_queries:
+      - "help desk"
+      - "IT support"
+      - "technical support"
+      - "desktop support"
+      - "service desk"
+      - "sales development representative"
+      - "business development representative"
+      - "AI automation"
+      - "AI operations"
+    # Some true Tier 1 jobs are labelled mid-level there, so ask for both.
+    seniority: ["Entry-level", "Mid-level"]
+    max_pages: 2
+    max_new_per_run:
+      IT: 15
+      SALES: 5
+      AI: 5
+    # Commission-only insurance recruiting, posted many times over.
+    exclude_companies:
+      - "American Income Life"
+      - "American Income Life Insurance Company"
+      - "Fisher Agencies American Income"
+    keywords: *it_keywords
+    sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
