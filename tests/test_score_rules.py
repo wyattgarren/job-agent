@@ -268,3 +268,13 @@ def test_cap_never_counts_expired_jobs(session):
     assert scored_2.id not in demoted_ids
     session.refresh(expired)
     assert expired.state == JobState.EXPIRED  # untouched
+
+
+def test_ordinary_drivers_license_is_not_a_missing_certification():
+    for name in ("Valid driver's license", "Valid driver\u2019s license", "Full driving license"):
+        assert check_hard_blockers(_parsed(required_certifications=[name]), SETTINGS, MASTER) is None
+
+
+def test_commercial_drivers_license_still_blocks():
+    parsed = _parsed(required_certifications=["Commercial Driver's License (CDL)"])
+    assert check_hard_blockers(parsed, SETTINGS, MASTER) is not None

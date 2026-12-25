@@ -291,3 +291,36 @@ def test_score_job_placeholder_gap_note_alone_triggers_retry(session, monkeypatc
 
     assert result.state == JobState.SCORED
     assert result.score == 80
+
+
+# --- Jobs whose scoring call broke are retried on the next run ---------------
+
+
+def _score_run(session, monkeypatch, client):
+    monkeypatch.setattr(score_module, "get_llm_client", lambda settings: client)
+    monkeypatch.setattr(score_module, "load_master_resume", lambda: MASTER)
+    monkeypatch.setattr(score_module, "summarize_master_resume", lambda master: "skills")
+    return score_module.score_pending_jobs(session, Settings(score_threshold=65))
+
+
+def test_job_failed_by_a_broken_call_is_scored_on_the_next_run(session, monkeypatch):
+    job = _make_job(session)
+    _score_run(session, monkeypatch, FakeLLMClient(error=LLMError("boom")))
+    assert job.state == JobState.FAILED
+
+    _score_run(session, monkeypatch, FakeLLMClient(_score_response()))
+    assert job.state == JobState.SCORED
+
+
+def test_broken_call_retries_stop_at_the_limit(session, monkeypatch):
+    _make_job(session)
+    client = FakeLLMClient(error=LLMError("boom"))
+    for _ in range(score_module._BROKEN_CALL_LIMIT):
+        assert len(_score_run(session, monkeypatch, client)) == 1
+    assert _score_run(session, monkeypatch, client) == []
+
+
+def test_job_failed_for_another_reason_is_not_retried(session, monkeypatch):
+    job = _make_job(session)
+    score_module._transition(session, job, JobState.FAILED, "degenerate LLM output")
+    assert _score_run(session, monkeypatch, FakeLLMClient(_score_response())) == []
