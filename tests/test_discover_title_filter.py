@@ -303,3 +303,16 @@ def test_smartrecruiters_title_match_uses_word_start():
 
     assert not title_matches_keywords("Credit Analyst", ["IT Analyst"])
     assert title_matches_keywords("IT Analyst II", ["IT Analyst"])
+
+
+def test_client_support_systems_analyst_and_apprenticeship_titles_match():
+    # Real USG and Kennesaw State titles, all missed before 2026-12-24.
+    keywords = _configured_it_keywords()
+    for title in [
+        "IT Client Support Specialist",
+        "Business Systems Analyst, Entry Level",
+        "Information Technology Apprenticeship, Cyber Security",
+    ]:
+        assert matches_keywords(_job(title), keywords, []), title
+    for title in ["Budget Analyst", "Payroll Analyst I", "Academic Program Support Specialist"]:
+        assert not matches_keywords(_job(title), keywords, []), title

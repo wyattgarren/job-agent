@@ -217,6 +217,11 @@ filters:
         - Demorest
         - Clarkesville
         - Lula
+      athens_area:
+        - Athens
+        - Watkinsville
+        - Bogart
+        - Winterville
       milledgeville_area:
         - Milledgeville
         - Eatonton

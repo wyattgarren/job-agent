@@ -60,6 +60,14 @@ keywords: &it_keywords
   - "Systems Support Associate"
   # Fulton County Schools' school-based IT role.
   - "School Technology Specialist"
+  # Real entry-level Atlanta titles the list above missed on 2026-12-24
+  # (USG's "IT Client Support Specialist" and "Business Systems Analyst,
+  # Entry Level", Kennesaw State's "Information Technology Apprenticeship,
+  # Cyber Security"). Not a bare "Analyst" or "IT": on the same 1,333
+  # postings those mostly added budget, payroll and student jobs.
+  - "Client Support"
+  - "Systems Analyst"
+  - "Information Technology Apprenticeship"
 
 # Sales track (added Dec 2026): entry-level, preferably IT/tech sales.
 # Matched against the job TITLE only, as whole words -- see
@@ -476,8 +484,8 @@ sources:
   # State 86, GCSU 47, Atlanta Metropolitan 18, USG System Office 34.
   # Locations are campus names; location_aliases maps the ones that name
   # no city, and a one-campus school gets a fixed `location`. Campuses
-  # outside the configured areas (MGA Cochran/Eastman/Dublin, UNG Oconee/
-  # Blue Ridge, GT Savannah) are left as-is, so the location filter drops
+  # outside the configured areas (MGA Cochran/Eastman/Dublin, UNG Blue
+  # Ridge, GT Savannah) are left as-is, so the location filter drops
   # them.
   #
   # GCSU used to be read from its IT news RSS feed, which only carried
@@ -523,6 +531,8 @@ sources:
     board_token: "53000"
     location_aliases:
       "UNG - Multi Campus": "Gainesville, GA"
+      # The Oconee campus is in Watkinsville, next to Athens.
+      "UNG - Oconee": "Watkinsville, GA"
       "University of North Georgia": "Dahlonega, GA"
     apply_mode: manual
     manual_apply_reason: "OneUSG requires an applicant account"
@@ -581,12 +591,17 @@ sources:
   # isn't in the configured areas, so only Aflac's remote US roles (IT
   # apprentice, support analyst...) get through. Add Columbus to
   # settings.yaml's georgia_cities to see the on-site ones too.
+  #
+  # Those remote roles are posted as "Remote, OR", which reads as Oregon,
+  # but the postings say remote "within the continental US" (all 6 checked
+  # live 2026-12-24), so the alias calls them plain "Remote".
   - name: "Aflac"
     ats: successfactors
     board_token: "https://careers.aflac.com"
     location_aliases:
       "GA, US, 31999": "Columbus, GA"
       "GA, US": "Columbus, GA"
+      "Remote, OR": "Remote"
     apply_mode: manual
     manual_apply_reason: "SuccessFactors requires a candidate account"
     keywords: *it_keywords
