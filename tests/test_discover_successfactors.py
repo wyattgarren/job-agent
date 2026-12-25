@@ -281,3 +281,14 @@ def test_successfactors_source_config(name, board):
     assert ApplyMode(source["apply_mode"]) == ApplyMode.MANUAL
     assert "School Technology Specialist" in source["keywords"]
     assert "sales_keywords" not in source
+
+
+def test_aflac_remote_or_label_counts_as_remote_us():
+    # Aflac posts US-wide remote jobs as "Remote, OR" (live 2026-12-24).
+    page = AFLAC_JOB.replace('content="GA, US, 31999"', 'content="Remote, OR"')
+    transport = Transport({AV_URL: httpx.Response(200, text=page)})
+    aliases = _sources()["Aflac"]["location_aliases"]
+    [job] = _fetcher(transport).fetch_jobs(dict(SOURCE, name="Aflac", location_aliases=aliases))
+    assert job.location == "Remote"
+    assert job.remote is True
+    assert matches_location(job, load_settings().filters.location)

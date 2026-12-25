@@ -8,7 +8,7 @@ from job_agent.models import ATSType, JobTrack
 
 # Word-boundary so "Gary, IN" or "Georgian cuisine" never match.
 _GA_STATE_RE = re.compile(r"\bga\.?\b|\bgeorgia\b")
-_GENERIC_LOCATION_WORDS = {"remote", "virtual", "hybrid", "onsite", "on-site", "office", "us"}
+_GENERIC_LOCATION_WORDS = {"remote", "virtual", "hybrid", "onsite", "on-site", "office", "us", "usa", "united states"}
 
 _US_STATE_ABBREVIATIONS = {
     "al", "ak", "az", "ar", "ca", "co", "ct", "de", "fl", "ga", "hi", "id", "il", "in", "ia",
@@ -240,11 +240,12 @@ def matches_location(job: RawJob, location_filter: LocationFilterSettings) -> bo
     ):
         return True
 
-    has_ga = bool(_GA_STATE_RE.search(location_lower))
-    if not has_ga:
-        return False
-
-    return location_filter.accept_bare_georgia and _is_bare_georgia(location_lower, has_ga)
+    # Also one place at a time: NinjaOne lists the states a remote job is
+    # open in ("Florida, USA; Georgia, USA; Maine, USA").
+    return location_filter.accept_bare_georgia and any(
+        _is_bare_georgia(place, bool(_GA_STATE_RE.search(place)))
+        for place in location_lower.split(";")
+    )
 
 
 # Seniority/level terms must always apply, even when a

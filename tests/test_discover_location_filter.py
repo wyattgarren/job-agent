@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from job_agent.config import LocationFilterSettings
+from job_agent.config import LocationFilterSettings, load_settings
 from job_agent.discover.base import RawJob
 from job_agent.discover.filters import matches_location
 from job_agent.models import ATSType
@@ -146,3 +146,26 @@ def test_several_places_are_checked_one_at_a_time():
     assert not matches_location(_job("Gainesville, FL; Denver, CO"), _filter())
     # A remote job whose places are all abroad is still not remote US.
     assert not matches_location(_job("Remote; London", remote=True), _filter())
+
+
+def test_state_list_that_includes_georgia_matches():
+    # Real NinjaOne location format (Dec 2026).
+    states = "Florida, USA; Georgia, USA; Maine, USA; New Jersey, USA"
+    assert matches_location(_job(states), _filter())
+    assert matches_location(_job("Georgia, USA"), _filter())
+    assert matches_location(_job("Georgia, United States"), _filter())
+    assert not matches_location(_job(states), _filter(accept_bare_georgia=False))
+
+
+def test_state_list_without_georgia_or_with_unlisted_ga_city_does_not_match():
+    assert not matches_location(_job("Florida, USA; Maine, USA"), _filter())
+    assert not matches_location(_job("Savannah, GA; Denver, CO"), _filter())
+    assert not matches_location(_job("Tbilisi, Georgia; Berlin, Germany"), _filter())
+
+
+def test_configured_athens_area():
+    location_filter = load_settings().filters.location
+    for place in ["Athens, GA", "Watkinsville, GA"]:
+        assert matches_location(_job(place), location_filter), place
+    for place in ["Athens, OH", "Athens, TN"]:
+        assert not matches_location(_job(place), location_filter), place
