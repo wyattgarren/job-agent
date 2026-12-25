@@ -169,3 +169,18 @@ def test_configured_athens_area():
         assert matches_location(_job(place), location_filter), place
     for place in ["Athens, OH", "Athens, TN"]:
         assert not matches_location(_job(place), location_filter), place
+
+
+def test_georgia_city_name_in_another_state_or_country_does_not_match():
+    location_filter = load_settings().filters.location
+    for place in [
+        "Dallas, Texas", "Dallas, Texas, United States", "Dallas, Texas (Hybrid)", "Dallas, Texas - Hybrid",
+        "Gainesville, Florida", "Athens, Ohio", "Athens, Greece", "Dallas, Texas; Austin, Texas",
+    ]:
+        assert not matches_location(_job(place), location_filter), place
+    for place in [
+        "Dallas, GA", "Dallas, Georgia", "Dallas", "Dallas, Texas; Atlanta, Georgia",
+        "Atlanta, Georgia, United States", "Washington Road, East Point", "Virginia Avenue, Atlanta",
+        "Texas, USA; Georgia, USA; Florida, USA",
+    ]:
+        assert matches_location(_job(place), location_filter), place

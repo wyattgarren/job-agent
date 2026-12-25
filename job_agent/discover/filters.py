@@ -192,7 +192,7 @@ _COUNTRY_CODE_RE = re.compile(rf"^(?:{_COUNTRY_CODES})\s*-|,\s*(?:{_COUNTRY_CODE
 # "USA-KY-Louisville". A state name anywhere else is left alone, since
 # Georgia has places like Washington County and Virginia Avenue.
 _STATE_NAMES = "|".join(re.escape(n) for n in _OTHER_STATE_NAMES)
-_WRITTEN_OUT_STATE_RE = re.compile(rf",\s*(?:{_STATE_NAMES})(?:,\s*(?:usa?|united states))?$|^(?:{_STATE_NAMES}) virtual\b")
+_WRITTEN_OUT_STATE_RE = re.compile(rf",\s*(?:{_STATE_NAMES})(?:,\s*(?:usa?|united states))?\s*(?:[-(].*)?$|^(?:{_STATE_NAMES}) virtual\b")
 _USA_DASH_STATE_RE = re.compile(rf"^usa?\s*-\s*(?:([a-z]{{2}})|(?:{_STATE_NAMES}))\s*(?:-|$)")
 
 
@@ -279,9 +279,11 @@ def matches_location(job: RawJob, location_filter: LocationFilterSettings) -> bo
     # there's no city there to anchor on.
     # A posting open in several places ("Atlanta, GA; Denver, CO") is
     # checked one place at a time, so Denver doesn't rule out Atlanta.
+    # Dallas, Gainesville and Athens are Georgia cities too, so "Dallas,
+    # Texas" and "Athens, Greece" have to be ruled out by name.
     cities = _flatten_cities(location_filter.georgia_cities)
     if any(
-        _mentions_city(place, cities) and not _mentions_other_state(place)
+        _mentions_city(place, cities) and not names_place_outside_georgia(place)
         for place in location_lower.split(";")
     ):
         return True
