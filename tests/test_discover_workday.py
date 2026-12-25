@@ -570,3 +570,90 @@ def test_list_candidates_skips_postings_missing_title():
     candidates = fetcher.list_candidates({"board_token": BASE_URL, "name": "Wellstar", "keywords": KEYWORDS})
 
     assert [c["title"] for c in candidates] == ["IT Support Technician"]
+
+
+# --- A failed list page is retried, not fatal --------------------------------
+
+
+class FlakyTransport(RecordingTransport):
+    """Answers the list calls with `failures` first (a status code, a
+    (status, headers) pair or an exception), then normally."""
+
+    def __init__(self, list_pages, failures):
+        super().__init__(list_pages, {})
+        self.failures = list(failures)
+
+    def handle_request(self, request):
+        if self.failures:
+            failure = self.failures.pop(0)
+            if isinstance(failure, Exception):
+                raise failure
+            status, headers = failure if isinstance(failure, tuple) else (failure, {})
+            return httpx.Response(status, headers=headers)
+        return super().handle_request(request)
+
+
+ONE_PAGE = {"total": 1, "jobPostings": [_listing("Cook", "/job/a_JR-1", "Atlanta, GA")]}
+
+
+def _flaky_fetcher(failures):
+    client = _client(FlakyTransport([ONE_PAGE], failures))
+    return WorkdayFetcher(client=client, location_filter=DEFAULT_LOCATION_FILTER)
+
+
+@pytest.mark.parametrize("failure", [httpx.ReadTimeout("slow"), httpx.ReadError("reset"), 429, 503])
+def test_failed_list_page_is_retried(failure):
+    assert len(_flaky_fetcher([failure, failure])._list_postings(CXS_BASE)) == 1
+
+
+def test_list_page_still_raises_after_two_retries():
+    with pytest.raises(httpx.HTTPStatusError):
+        _flaky_fetcher([429, 429, 429])._list_postings(CXS_BASE)
+
+
+def test_permanent_error_is_not_retried():
+    fetcher = _flaky_fetcher([404])
+    with pytest.raises(httpx.HTTPStatusError):
+        fetcher._list_postings(CXS_BASE)
+
+
+def test_retry_waits_as_long_as_the_site_asks(monkeypatch):
+    waits = []
+    monkeypatch.setattr(workday_module.time, "sleep", waits.append)
+    _flaky_fetcher([(429, {"Retry-After": "45"})])._list_postings(CXS_BASE)
+    assert waits == [45.0]
+
+
+def test_retry_gives_up_when_the_site_asks_for_a_long_wait():
+    with pytest.raises(httpx.HTTPStatusError):
+        _flaky_fetcher([(429, {"Retry-After": "3600"})])._list_postings(CXS_BASE)
+
+
+# --- Places that are clearly somewhere else ----------------------------------
+
+
+@pytest.mark.parametrize(
+    "location",
+    [
+        "QUEZON CITY, , PHILIPPINES", "REMOTE , , UNITED KINGDOM", "TORONTO, ONTARIO, CANADA",
+        "IND-Pune-Equifax Analytics-PEC", "ARG - Buenos Aires - Alem", "MEXICO CITY, MEX",
+        "DALLAS, TEXAS", "CINCINNATI, OHIO", "OHIO VIRTUAL, USA", "USA-KY-Louisville",
+        "NEW MEXICO VIRTUAL, USA",
+    ],
+)
+def test_other_countries_and_states_are_dropped(location):
+    keep, _ = workday_module._resolve_location(location, DEFAULT_LOCATION_FILTER, {}, [])
+    assert not keep
+
+
+@pytest.mark.parametrize(
+    "location",
+    [
+        "ATLANTA, GEORGIA", "ATLANTA, GA, USA", "GEORGIA VIRTUAL, USA", "US Anywhere",
+        "VIRTUAL, USA", "405 Lowndes County Health Department", "Washington County Campus",
+        "Virginia Avenue Clinic", "82200-PO_000004-822 S Walton County Campus",
+    ],
+)
+def test_georgia_and_unplaceable_locations_are_kept(location):
+    keep, _ = workday_module._resolve_location(location, DEFAULT_LOCATION_FILTER, {}, [])
+    assert keep

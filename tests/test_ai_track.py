@@ -168,7 +168,10 @@ def test_sources_yaml_ai_boards():
     by_name = {s["name"]: s for s in CONFIG["sources"]}
     for name in ("Accenture", "Finastra", "Deepgram"):
         assert by_name[name]["ai_keywords"]
-        assert not by_name[name].get("keywords") and not by_name[name].get("sales_keywords")
+        assert not by_name[name].get("keywords")
+    # Finastra also lists sales_keywords, for its Atlanta SDR roles.
+    assert not by_name["Accenture"].get("sales_keywords")
+    assert not by_name["Deepgram"].get("sales_keywords")
     assert len(by_name["Accenture"]["applied_facets"]["locations"]) == 5
     missing = [s["name"] for s in CONFIG["sources"] if not s.get("ai_keywords")]
     assert missing == ["USAJobs"]

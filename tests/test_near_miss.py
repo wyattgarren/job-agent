@@ -185,3 +185,37 @@ def test_workday_lists_non_matches_and_fetches_wanted_ones():
 
     [job] = fetcher.fetch_jobs({**cfg, "wanted_keys": [path]})
     assert (job.external_id, job.key, job.description_raw) == ("JR-7", path, "Track laptops.")
+
+
+def test_bring_back_reopens_an_expired_copy_of_the_posting(session, monkeypatch):
+    listing = [_raw("Software Asset Administrator")]
+    _run(session, monkeypatch, listing)
+    _request(session)
+    session.add(
+        Job(ats_type=ATSType.ICIMS, company="Acme", title="Old copy", url=listing[0].url, state=JobState.EXPIRED)
+    )
+    session.commit()
+    [job] = _run(session, monkeypatch, listing)
+    assert (job.title, job.state) == ("Old copy", JobState.DISCOVERED)
+
+
+def test_workday_near_misses_skip_places_abroad_and_survive_a_page_retry(monkeypatch):
+    monkeypatch.setattr("job_agent.discover.workday.time.sleep", lambda seconds: None)
+    places = ["IND-Pune-Office", "Austin, Texas", "Main Campus", "Atlanta, GA"]
+    postings = [
+        {"title": f"Systems Clerk {n}", "externalPath": f"/job/x/Clerk_JR-{n}", "locationsText": place}
+        for n, place in enumerate(places)
+    ]
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        if len(calls) == 1:
+            return httpx.Response(503)
+        return httpx.Response(200, json={"total": 4, "jobPostings": postings})
+
+    fetcher = WorkdayFetcher(client=httpx.Client(transport=httpx.MockTransport(handler)))
+    cfg = {"name": "W", "board_token": "https://w.wd1.myworkdayjobs.com/careers", "keywords": ["IT support"]}
+    assert fetcher.fetch_jobs(cfg) == []
+    # Outside Georgia is dropped; a facility name nobody can place is kept.
+    assert [j.location for j in fetcher.listing] == ["Main Campus", "Atlanta, GA"]

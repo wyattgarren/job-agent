@@ -646,6 +646,38 @@ sources:
     sales_keywords: *sales_keywords
     ai_keywords: *ai_keywords
 
+  # More Atlanta employers on Workday, each read live 2026-12-25.
+  - name: "NCR Voyix"   # retail/restaurant tech, Atlanta HQ (168 postings, early-career SDR program)
+    ats: workday
+    board_token: "https://ncr.wd1.myworkdayjobs.com/ext_us"
+    apply_mode: manual
+    manual_apply_reason: "Workday requires an account"
+    keywords: *it_keywords
+    sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
+
+  - name: "Fullsteam"   # small-business software, Buckhead SDR team (20 postings)
+    ats: workday
+    board_token: "https://fullsteam.wd1.myworkdayjobs.com/External"
+    apply_mode: manual
+    manual_apply_reason: "Workday requires an account"
+    keywords: *it_keywords
+    sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
+    location_aliases:
+      "Fullsteam - Buckhead": "Atlanta, GA"
+
+  # RaceTrac's head office. No matching job on 2026-12-25, but it has
+  # posted "Store Systems Help Desk Technician". IT and AI only: its sales
+  # titles are fuel and store roles.
+  - name: "RaceTrac"
+    ats: workday
+    board_token: "https://racetrac.wd5.myworkdayjobs.com/SSC"
+    apply_mode: manual
+    manual_apply_reason: "Workday requires an account"
+    keywords: *it_keywords
+    ai_keywords: *ai_keywords
+
   # Ashby boards (ats: ashby) use Ashby's public Job Postings API --
   # board_token is the name in https://jobs.ashbyhq.com/<board_token>.
   # Each was seen posting an entry-level IT support role (Georgia or
@@ -718,11 +750,13 @@ sources:
         - "940562459a6f018bdb633741c3007d2d"  # Atlanta, 75 Fifth St
         - "3666ef49a96a01c1588cd378cf00f45c"  # GA - Atlanta
 
+  # Finastra also hires entry-level SDRs in Atlanta (checked 2026-12-25).
   - name: "Finastra"   # banking software, Atlanta office (Associate AI Engineer)
     ats: workday
     board_token: "https://finastra.wd3.myworkdayjobs.com/FINC"
     apply_mode: manual
     manual_apply_reason: "Workday requires an account"
+    sales_keywords: *sales_keywords
     ai_keywords: *ai_keywords
 
   - name: "Deepgram"   # speech AI, remote US (People AI Operations Specialist)

@@ -167,8 +167,8 @@ def test_sources_yaml_sales_boards_have_no_it_keywords():
     sources = load_sources()["sources"]
     sales_only = [s for s in sources if s.get("sales_keywords") and not s.get("keywords")]
     assert sales_only, "expected some sales-only boards"
-    # Sales-only boards are tech companies on the public job-board APIs.
-    assert all(s["ats"] in ("greenhouse", "lever", "ashby") for s in sales_only)
+    # Sales-only boards are tech companies on public job-board APIs.
+    assert all(s["ats"] in ("greenhouse", "lever", "ashby", "workday") for s in sales_only)
     by_name = {s["name"]: s for s in sources}
     for name in _IT_ONLY_BOARDS:
         assert name in by_name, name

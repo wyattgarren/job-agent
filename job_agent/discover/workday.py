@@ -9,7 +9,11 @@ import httpx
 
 from job_agent.config import LocationFilterSettings, get_settings
 from job_agent.discover.base import RawJob, SourceFetcher
-from job_agent.discover.filters import _mentions_other_state, matches_ai_title, matches_location
+from job_agent.discover.filters import (
+    matches_ai_title,
+    matches_location,
+    names_place_outside_georgia,
+)
 from job_agent.discover.ghost import parse_posted_at
 from job_agent.discover.greenhouse import USER_AGENT, strip_html
 from job_agent.models import ATSType
@@ -30,6 +34,12 @@ LIST_PAGE_SIZE = 20
 DEFAULT_MAX_POSTINGS = 3000
 _PAGE_PAUSE_SECONDS = 0.3
 _DETAIL_PAUSE_SECONDS = 0.3
+# A big board takes dozens of list calls, and one timeout or 429 used to
+# throw all of them away (Wellstar failed 10 of 21 runs in Dec 2026). So a
+# failed page waits and tries again, waiting longer the second time.
+_PAGE_RETRY_WAITS_SECONDS = (5.0, 20.0)
+_MAX_RETRY_AFTER_SECONDS = 60.0
+_RETRYABLE_STATUSES = {429, 500, 502, 503, 504}
 
 _MULTI_LOCATION_RE = re.compile(r"^\d+\s+Locations?$", re.IGNORECASE)
 
@@ -137,8 +147,9 @@ def _resolve_location(
       is dropped outright -- never tagged unverified.
     - Otherwise resolve through location_aliases, then the normal
       matches_location check -- pass means keep, verified.
-    - Otherwise, if the (alias-resolved) text names an explicit *other*
-      state, drop (confidently a different place, not ambiguous).
+    - Otherwise, if the (alias-resolved) text names another
+      state or country, drop (confidently a different place, not
+      ambiguous).
     - Otherwise keep anyway, unverified -- a genuinely unresolvable
       facility name/blank should be visible, not silently dropped or
       silently trusted."""
@@ -148,7 +159,7 @@ def _resolve_location(
     resolved = _apply_location_alias(location_text, aliases)
     if matches_location(_location_job_stub(resolved), location_filter):
         return True, True
-    if _mentions_other_state(resolved.lower()):
+    if names_place_outside_georgia(resolved):
         return False, False
     return True, False
 
@@ -358,9 +369,7 @@ class WorkdayFetcher(SourceFetcher):
         total: int | None = None
         while offset < max_postings:
             payload = {"appliedFacets": applied_facets or {}, "limit": LIST_PAGE_SIZE, "offset": offset, "searchText": ""}
-            response = self._client.post(f"{cxs_base}/jobs", json=payload)
-            response.raise_for_status()
-            data = response.json()
+            data = self._post_page(f"{cxs_base}/jobs", payload)
             page = data.get("jobPostings", [])
             if not page:
                 break
@@ -386,6 +395,30 @@ class WorkdayFetcher(SourceFetcher):
                 max_postings,
             )
         return postings
+
+    def _post_page(self, url: str, payload: dict) -> dict:
+        """One list page, retried on a timeout, dropped connection, 429 or
+        server error. When the retries run out the error is raised, never
+        skipped: a missing page would make its postings look delisted."""
+        for wait in (*_PAGE_RETRY_WAITS_SECONDS, None):
+            try:
+                response = self._client.post(url, json=payload)
+                response.raise_for_status()
+                return response.json()
+            except (httpx.TimeoutException, httpx.NetworkError, httpx.HTTPStatusError) as exc:
+                status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+                if wait is None or (status is not None and status not in _RETRYABLE_STATUSES):
+                    raise
+                if status is not None:
+                    # The site may say how long to wait. Never wait less.
+                    retry_after = exc.response.headers.get("Retry-After", "")
+                    if retry_after.isdigit():
+                        if int(retry_after) > _MAX_RETRY_AFTER_SECONDS:
+                            raise
+                        wait = max(wait, float(retry_after))
+                logger.warning("Workday page failed (%s) -- retrying in %.0fs", exc, wait)
+                time.sleep(wait)
+        raise AssertionError("unreachable")
 
     def _fetch_detail(self, cxs_base: str, external_path: str) -> dict | None:
         try:

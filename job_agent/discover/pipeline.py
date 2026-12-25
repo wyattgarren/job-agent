@@ -545,6 +545,10 @@ def run_discovery(session: Session, settings: Settings) -> list[Job]:
                 job = _upsert_job(session, raw, brought_back_reason(row.rule))
                 discovered.append(job)
                 new_jobs.append(raw)
+            elif job.state == JobState.EXPIRED:
+                # An old copy with the same link: reopen it to be scored.
+                transition(session, job, JobState.DISCOVERED, brought_back_reason(row.rule), settings)
+                discovered.append(job)
             row.job_id = job.id
             session.add(row)
         session.commit()

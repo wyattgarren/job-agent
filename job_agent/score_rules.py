@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 
@@ -12,6 +13,12 @@ from job_agent.tailor.validator import normalize
 from job_agent.transitions import was_brought_back
 
 logger = logging.getLogger(__name__)
+
+# The scoring call lists "Valid driver's license" under certifications,
+# but it isn't one, and field tech postings often ask for it. A commercial
+# license (CDL) is a real credential, so that still blocks.
+_DRIVERS_LICENSE_RE = re.compile(r"\bdriv(?:er|ing)\b.*\blicen[cs]e", re.IGNORECASE)
+_COMMERCIAL_LICENSE_RE = re.compile(r"\bcdl\b|commercial", re.IGNORECASE)
 
 _CAP_COUNTED_STATES = {
     JobState.SCORED,
@@ -40,6 +47,10 @@ def _held_certification_names(master_resume: dict) -> set[str]:
     }
 
 
+def _is_ordinary_drivers_license(cert: str) -> bool:
+    return bool(_DRIVERS_LICENSE_RE.search(cert)) and not _COMMERCIAL_LICENSE_RE.search(cert)
+
+
 def check_hard_blockers(parsed: dict, settings: Settings, master_resume: dict) -> str | None:
     """Returns a human-readable rejection reason if a configured hard
     blocker fires, else None. Blockers apply regardless of score."""
@@ -56,7 +67,9 @@ def check_hard_blockers(parsed: dict, settings: Settings, master_resume: dict) -
         )
 
     if blockers.require_held_certifications:
-        required_certs = parsed.get("required_certifications") or []
+        required_certs = [
+            c for c in parsed.get("required_certifications") or [] if not _is_ordinary_drivers_license(c)
+        ]
         if required_certs:
             held = _held_certification_names(master_resume)
             missing = [c for c in required_certs if normalize(c) not in held]
