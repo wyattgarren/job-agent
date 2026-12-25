@@ -165,6 +165,48 @@ _OTHER_STATE_NAME_RE = re.compile(
 )
 
 
+# Countries (and Workday's three-letter codes for them) that show up on
+# global boards. The country Georgia is left out on purpose, and "mexico"
+# must not match "New Mexico".
+_FOREIGN_COUNTRY_RE = re.compile(
+    r"(?<![a-z])(?:argentina|australia|austria|belgium|brazil|bulgaria|canada|chile|china|"
+    r"colombia|costa rica|croatia|czechia|czech republic|denmark|egypt|finland|france|germany|"
+    r"greece|hong kong|hungary|india|indonesia|ireland|israel|italy|japan|kenya|malaysia|malta|"
+    r"(?<!new )mexico|netherlands|new zealand|nigeria|norway|pakistan|philippines|poland|"
+    r"portugal|romania|saudi arabia|serbia|singapore|slovakia|south africa|south korea|spain|"
+    r"sweden|switzerland|taiwan|thailand|turkey|ukraine|united arab emirates|united kingdom|"
+    r"uruguay|vietnam)(?![a-z])"
+)
+_COUNTRY_CODES = (
+    "arg|aus|bra|can|che|chl|chn|col|cri|cze|deu|esp|fra|gbr|hkg|hun|ind|irl|isr|ita|jpn|mex|"
+    "mys|nld|nzl|phl|pol|prt|rou|sgp|swe|tur|twn|ukr|zaf"
+)
+# Only as the first or last part of the text ("IND-Pune-...", "MEXICO
+# CITY, MEX"): in the middle, "Can" or "Col" could be anything.
+_COUNTRY_CODE_RE = re.compile(rf"^(?:{_COUNTRY_CODES})\s*-|,\s*(?:{_COUNTRY_CODES})$")
+# A state written as a state: "Dallas, Texas", "OHIO VIRTUAL, USA" or
+# "USA-KY-Louisville". A state name anywhere else is left alone, since
+# Georgia has places like Washington County and Virginia Avenue.
+_STATE_NAMES = "|".join(re.escape(n) for n in _OTHER_STATE_NAMES)
+_WRITTEN_OUT_STATE_RE = re.compile(rf",\s*(?:{_STATE_NAMES})(?:,\s*(?:usa?|united states))?$|^(?:{_STATE_NAMES}) virtual\b")
+_USA_DASH_STATE_RE = re.compile(rf"^usa?\s*-\s*(?:([a-z]{{2}})|(?:{_STATE_NAMES}))\s*(?:-|$)")
+
+
+def names_place_outside_georgia(location: str) -> bool:
+    """True if the text clearly names another country or US state. Used on
+    boards that list facility names, where text we can't place is kept as
+    "unverified": Manila or Dallas isn't unknown, it's somewhere else."""
+    text = location.lower().strip()
+    if _GA_STATE_RE.search(text):
+        return False
+    if _FOREIGN_COUNTRY_RE.search(text) or _COUNTRY_CODE_RE.search(text):
+        return True
+    if _mentions_other_state(text) or _WRITTEN_OUT_STATE_RE.search(text):
+        return True
+    dash = _USA_DASH_STATE_RE.search(text)
+    return bool(dash) and (dash.group(1) is None or dash.group(1) in _US_STATE_ABBREVIATIONS)
+
+
 def is_other_state_territory(job: RawJob, location_filter: LocationFilterSettings) -> bool:
     """Sales track only. Sales roles are usually tied to a territory, and
     big boards post "Remote - Ohio, USA" or "Account Executive - Florida"
