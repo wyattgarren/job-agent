@@ -65,7 +65,10 @@ keywords: &it_keywords
   # Entry Level", Kennesaw State's "Information Technology Apprenticeship,
   # Cyber Security"). Not a bare "Analyst" or "IT": on the same 1,333
   # postings those mostly added budget, payroll and student jobs.
-  - "Client Support"
+  # "Client Support" alone is mostly customer service at insurers and banks.
+  - "IT Client Support"
+  - "Client Support Technician"
+  - "Client Technology Support"
   - "Systems Analyst"
   - "Information Technology Apprenticeship"
 

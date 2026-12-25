@@ -316,3 +316,11 @@ def test_client_support_systems_analyst_and_apprenticeship_titles_match():
         assert matches_keywords(_job(title), keywords, []), title
     for title in ["Budget Analyst", "Payroll Analyst I", "Academic Program Support Specialist"]:
         assert not matches_keywords(_job(title), keywords, []), title
+
+
+def test_customer_service_client_support_titles_do_not_match():
+    keywords = _configured_it_keywords()
+    for title in ["Client Support Specialist", "Client Support Representative", "Client Support Associate"]:
+        assert not matches_keywords(_job(title), keywords, []), title
+    for title in ["IT Client Support Specialist", "Client Support Technician"]:
+        assert matches_keywords(_job(title), keywords, []), title
