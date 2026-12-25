@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import UTC, datetime, timedelta
 
 from sqlmodel import Session, select
 
@@ -33,6 +34,15 @@ _PLACEHOLDER_VALUES = {"test", "n/a", "na", "todo", "tbd", "placeholder", "...",
 # before giving up and moving the job to FAILED instead of leaving it
 # DISCOVERED forever.
 _DEGENERATE_RUN_LIMIT = 3
+# A job whose scoring call broke stays FAILED but is tried again on later
+# runs. A claude CLI error or usage limit costs nothing, so it gets ten
+# tries (five days of the twice-daily schedule). An answer we couldn't
+# read did cost a call, so it gets three.
+_LLM_ERROR_REASON = "LLM scoring error"
+_NO_OUTPUT_REASON = "LLM did not return structured score output"
+_RETRY_LIMITS = {_LLM_ERROR_REASON: 10, _NO_OUTPUT_REASON: 3}
+# Older failures are left alone: the posting has probably closed.
+_RETRY_WINDOW = timedelta(days=7)
 
 
 def _is_placeholder(text: str | None) -> bool:
@@ -102,13 +112,13 @@ def score_job(
         )
     except LLMError as exc:
         logger.error("Scoring failed for job %s: %s", job.id, exc)
-        _transition(session, job, JobState.FAILED, f"LLM scoring error: {exc}")
+        _transition(session, job, JobState.FAILED, f"{_LLM_ERROR_REASON}: {exc}")
         return job
 
     parsed = response.parsed
     if not parsed or "score" not in parsed or "reason" not in parsed:
         logger.error("Scoring for job %s returned no structured output: %r", job.id, response.text)
-        _transition(session, job, JobState.FAILED, "LLM did not return structured score output")
+        _transition(session, job, JobState.FAILED, _NO_OUTPUT_REASON)
         return job
 
     if _looks_degenerate(parsed):
@@ -178,8 +188,37 @@ def score_job(
     return job
 
 
+def _jobs_to_retry(session: Session) -> list[Job]:
+    """FAILED jobs that never got a score because the call itself broke.
+    Before this, one bad call lost the job for good: its URL is already
+    stored, so discovery never brings it back."""
+    failed = session.exec(
+        select(Job).where(Job.state == JobState.FAILED, Job.score.is_(None))
+    ).all()
+    retry = []
+    for job in failed:
+        failures = session.exec(
+            select(StateTransition)
+            .where(StateTransition.job_id == job.id, StateTransition.to_state == JobState.FAILED)
+            .order_by(StateTransition.id)
+        ).all()
+        if not failures:
+            continue
+        failed_at = failures[-1].timestamp
+        if failed_at.tzinfo is None:  # SQLite hands back naive UTC
+            failed_at = failed_at.replace(tzinfo=UTC)
+        if datetime.now(UTC) - failed_at > _RETRY_WINDOW:
+            continue
+        for reason, limit in _RETRY_LIMITS.items():
+            tries = sum(1 for f in failures if (f.reason or "").startswith(reason))
+            if (failures[-1].reason or "").startswith(reason) and tries < limit:
+                retry.append(job)
+    return retry
+
+
 def score_pending_jobs(session: Session, settings: Settings) -> list[Job]:
-    jobs = session.exec(select(Job).where(Job.state == JobState.DISCOVERED)).all()
+    jobs = list(session.exec(select(Job).where(Job.state == JobState.DISCOVERED)).all())
+    jobs += _jobs_to_retry(session)
     master_resume = load_master_resume()
     resume_summary = summarize_master_resume(master_resume)
     scored = [score_job(session, settings, job, resume_summary, master_resume) for job in jobs]

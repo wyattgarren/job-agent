@@ -144,7 +144,7 @@ Every job belongs to one track, decided at discovery by which keyword list its t
   Operations", ...), or on an AI word plus an entry-level word ("Associate AI Engineer", "Forward
   Deployed Engineer, New Grad"). A bare "AI Engineer" or "AI Consultant" doesn't match, because those
   are mostly mid-level and every match costs a scoring call. Every board except USAJobs lists
-  `ai_keywords`; Accenture, Finastra and Deepgram are searched for this track only.
+  `ai_keywords`; Accenture and Deepgram are searched for this track only.
 - **Sales**: `sales_keywords` (SDR, BDR, Account Executive, Inside Sales, ...), matched against the
   title only, as whole words, so it adds few scoring calls. Only sources that list `sales_keywords`
   can produce sales jobs: tech companies yes; hospitals, schools, government and staffing boards no.
@@ -310,7 +310,7 @@ matches, and the RSS feed counts every item, news included. Rows older than 60 d
 pytest
 ```
 
-935 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
+971 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
 Lever, Workday, and USAJobs APIs, the iCIMS and SuccessFactors sitemaps and posting pages, the OneUSG job search, the GCSU RSS feed, the `claude` CLI) were
 verified by hand during development and are then exercised in tests against saved fixtures or
 mocks. The Ashby and SmartRecruiters fixtures are built from each vendor's published API docs and
