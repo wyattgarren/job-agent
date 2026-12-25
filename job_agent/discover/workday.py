@@ -204,6 +204,7 @@ class WorkdayFetcher(SourceFetcher):
         # listed" for expiration-diffing. This is the actual unfiltered
         # signal.
         self.listed_paths: set[str] = set()
+        self.listing: list[RawJob] = []
 
     def fetch_jobs(self, source_cfg: dict) -> list[RawJob]:
         base_url = source_cfg["board_token"]
@@ -222,9 +223,15 @@ class WorkdayFetcher(SourceFetcher):
         # location at all (Accenture's list has none), can't decide until
         # the detail call resolves a real location text".
         candidates: list[tuple[dict, bool | None]] = []
+        wanted = set(source_cfg.get("wanted_keys", ()))
+        self.listing = []
         for posting in _usable_postings(self._list_postings(cxs_base, applied_facets, max_postings), cxs_base):
             title = posting["title"]
+            if posting["externalPath"] in wanted:
+                candidates.append((posting, True))
+                continue
             if not (_title_matches_keywords(title, keywords) or matches_ai_title(title, ai_keywords)):
+                self._list_non_match(posting, company, f"https://{host}/{site}", aliases, rejects)
                 continue
             locations_text = posting.get("locationsText", "")
             if not locations_text or _is_location_placeholder(locations_text):
@@ -259,6 +266,7 @@ class WorkdayFetcher(SourceFetcher):
                     description_raw=strip_html(info.get("jobDescription", "")),
                     location_verified=verified,
                     location_prefiltered=True,
+                    listing_key=posting["externalPath"],
                     # startDate is the exact posting date; the list's
                     # postedOn ("Posted 5 Days Ago") is the fallback, and its
                     # "Posted 30+ Days Ago" reads as unknown.
@@ -269,6 +277,30 @@ class WorkdayFetcher(SourceFetcher):
             time.sleep(_DETAIL_PAUSE_SECONDS)
 
         return raw_jobs
+
+    def _list_non_match(
+        self, posting: dict, company: str, site_url: str, aliases: dict, rejects: list[str]
+    ) -> None:
+        """Add a posting whose title didn't match to self.listing, unless
+        its location already rules it out."""
+        location = posting.get("locationsText") or ""
+        unknown = not location or _is_location_placeholder(location)
+        if not unknown and not _resolve_location(location, self._location_filter, aliases, rejects)[0]:
+            return
+        self.listing.append(
+            RawJob(
+                external_id=posting["externalPath"],
+                ats_type=ATSType.WORKDAY,
+                company=company,
+                title=posting["title"],
+                url=f"{site_url}{posting['externalPath']}",
+                location=location or None,
+                remote=_is_remote_text(location),
+                description_raw="",
+                location_prefiltered=True,
+                posted_at=parse_posted_at(posting.get("postedOn")),
+            )
+        )
 
     def list_candidates(self, source_cfg: dict) -> list[dict]:
         """List-endpoint-only scan: title + locationsText pre-filter,

@@ -30,6 +30,7 @@ from job_agent.models import (
     Job,
     JobState,
     JobTrack,
+    NearMiss,
     OutcomeKind,
     ScheduledRun,
     ScheduledRunStatus,
@@ -112,6 +113,15 @@ REJECTED_JOBS = [
     ("Stonebridge Freight", "Cloud Support Associate", ["AZ-900"], ["Microsoft Azure", "PowerShell"], None),
     ("Marigold Health", "Systems Administrator", ["CompTIA Security+"], ["PowerShell", "VMware"], 5),
     ("Kestrel Analytics", "Endpoint Administrator", [], ["Microsoft Intune", "PowerShell"], 3),
+]
+
+# One filter rule away, for the Screened out page:
+# (company, title, location, rule, detail)
+NEAR_MISSES = [
+    ("Larkspur Consulting", "Software Asset Administrator", "Atlanta, GA",
+     "title keywords", "no title keyword matched"),
+    ("Pinecrest Parcel", "IT Support Technician", "Savannah, GA", "location", "location is Savannah, GA"),
+    ("Marigold Health", "Junior Systems Developer", "Macon, GA", "title word", 'title has "Developer"'),
 ]
 
 # (owner, first, last, company, position)
@@ -320,13 +330,14 @@ def _seed_applied(session: Session, settings: Settings, now: datetime) -> None:
 def _seed_rejected(session: Session, now: datetime) -> None:
     for i, (company, title, certs, skills, years) in enumerate(REJECTED_JOBS, start=1):
         found = now - timedelta(days=2 * i)
-        reason = "Rejected: score 30 is below the stretch threshold."
-        job = _add_job(session, company, title, "Atlanta, GA", 30, reason, JobState.REJECTED, found)
+        reason = "score 30 below stretch threshold 40"
+        job = _add_job(session, company, title, "Atlanta, GA", 30, f"Rejected: {reason}", JobState.REJECTED, found)
         session.add(
             ScoreDetail(
                 job_id=job.id,
                 details_json=json.dumps(
                     {
+                        "reason": f"The role needs {skills[0]}, which the resume doesn't show.",
                         "required_certifications": certs,
                         "missing_required_skills": skills,
                         "required_min_years_experience": years,
@@ -339,6 +350,17 @@ def _seed_rejected(session: Session, now: datetime) -> None:
             (JobState.DISCOVERED, "discovered", found),
             (JobState.REJECTED, reason, found),
         )
+
+
+def _seed_near_misses(session: Session) -> None:
+    for i, (company, title, location, rule, detail) in enumerate(NEAR_MISSES):
+        session.add(
+            NearMiss(
+                source=company, key=str(i), company=company, title=title, location=location,
+                url=f"https://jobs.example.com/near-miss/{i}", rule=rule, detail=detail,
+            )
+        )
+    session.commit()
 
 
 def _seed_connections(session: Session) -> None:
@@ -379,6 +401,7 @@ def seed() -> Settings:
         _seed_jobs(session, settings, now)
         _seed_applied(session, settings, now)
         _seed_rejected(session, now)
+        _seed_near_misses(session)
         _seed_connections(session)
         _seed_runs(session, settings)
     print(f"Seeded demo database at {settings.database_path}")

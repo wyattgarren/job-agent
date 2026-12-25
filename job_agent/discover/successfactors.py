@@ -118,6 +118,18 @@ def title_from_slug(slug: str) -> str:
     return re.sub(r"\s+", " ", unquote(slug).replace("-", " ").replace("_", " ")).strip().lower()
 
 
+def display_title(slug: str) -> str:
+    """The slug as readable text. It keeps the place words the site puts
+    around the title ("Atlanta School Data Clerk GA 30339")."""
+    return re.sub(r"\s+", " ", unquote(slug).replace("-", " ").replace("_", " ")).strip()
+
+
+def _slug_in_other_state(slug: str) -> bool:
+    """True for a slug ending in another state and ZIP ("...-SC-29217")."""
+    match = re.search(r"-([A-Z]{2})-\d{5}$", slug)
+    return bool(match) and match.group(1) != "GA"
+
+
 def _title_matches_keywords(title: str, keywords: list[str]) -> bool:
     title_lower = title.lower()
     return any(re.search(rf"\b{re.escape(kw.lower())}\b", title_lower) for kw in keywords)
@@ -195,6 +207,7 @@ class SuccessFactorsFetcher(SourceFetcher):
         # Every posting id in the sitemap, before title filtering -- the
         # "everything currently listed" signal for expiry, as with iCIMS.
         self.listed_ids: set[str] = set()
+        self.listing: list[RawJob] = []
 
     def fetch_jobs(self, source_cfg: dict) -> list[RawJob]:
         base_url = source_cfg["board_token"].rstrip("/")
@@ -214,12 +227,30 @@ class SuccessFactorsFetcher(SourceFetcher):
             raise ValueError(f"{company}: SuccessFactors sitemap listed no jobs")
         self.listed_ids.update(p["id"] for p in postings)
 
+        # Titles only: the sitemap has no reliable location or posted date.
+        self.listing = [
+            RawJob(
+                external_id=p["id"],
+                ats_type=ATSType.SUCCESSFACTORS,
+                company=company,
+                title=display_title(p["slug"]),
+                url=p["url"],
+                location=None,
+                remote=False,
+                description_raw="",
+            )
+            for p in postings
+            if not _slug_in_other_state(p["slug"])
+        ]
+        wanted = set(source_cfg.get("wanted_keys", ()))
         candidates = [
             p
             for p in postings
-            if _title_matches_keywords(title_from_slug(p["slug"]), keywords)
+            if p["id"] in wanted
+            or _title_matches_keywords(title_from_slug(p["slug"]), keywords)
             or matches_ai_title(title_from_slug(p["slug"]), ai_keywords)
         ]
+        candidates.sort(key=lambda p: p["id"] not in wanted)  # never cut by the cap below
         if len(candidates) > MAX_DETAIL_FETCHES:
             logger.warning(
                 "%s: %d SuccessFactors title matches, only fetching the first %d",

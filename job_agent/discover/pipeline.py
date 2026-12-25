@@ -24,6 +24,7 @@ from job_agent.discover.ghost import (
 from job_agent.discover.greenhouse import GreenhouseFetcher
 from job_agent.discover.icims import IcimsFetcher
 from job_agent.discover.lever import LeverFetcher
+from job_agent.discover.near_miss import requested_keys, sync_near_misses
 from job_agent.discover.oneusg import OneUsgFetcher
 from job_agent.discover.rss import RssFetcher
 from job_agent.discover.smartrecruiters import SmartRecruitersFetcher
@@ -37,11 +38,12 @@ from job_agent.models import (
     Job,
     JobState,
     JobTrack,
+    NearMiss,
     SourceRunStatus,
     StateTransition,
 )
 from job_agent.outside import recent_outside_keys, same_job_key
-from job_agent.transitions import transition
+from job_agent.transitions import brought_back_reason, transition, was_brought_back
 
 logger = logging.getLogger(__name__)
 
@@ -169,7 +171,7 @@ def _existing_urls(session: Session) -> set[str]:
     return set(session.exec(select(Job.url)).all())
 
 
-def _upsert_job(session: Session, raw: RawJob) -> Job:
+def _upsert_job(session: Session, raw: RawJob, reason: str = "discovered") -> Job:
     job = Job(
         external_id=raw.external_id,
         ats_type=raw.ats_type,
@@ -194,7 +196,7 @@ def _upsert_job(session: Session, raw: RawJob) -> Job:
     session.add(job)
     session.flush()
     session.add(
-        StateTransition(job_id=job.id, from_state=None, to_state=JobState.DISCOVERED, reason="discovered")
+        StateTransition(job_id=job.id, from_state=None, to_state=JobState.DISCOVERED, reason=reason)
     )
     return job
 
@@ -342,6 +344,8 @@ def _expire_aged_out_jobs(session: Session, settings: Settings, raw_jobs: list[R
     for job in session.exec(
         select(Job).where(Job.url.in_(list(old_urls)), Job.state.in_(_AGE_EXPIRABLE_STATES))
     ).all():
+        if was_brought_back(session, job.id):
+            continue  # Wyatt asked for this one, old or not
         transition(
             session, job, JobState.EXPIRED, f"posting is {old_urls[job.url]} days old", settings
         )
@@ -376,6 +380,28 @@ def _apply_ghost_checks(
             "%s: ghost filter dropped %d too old, %d scam-flagged, %d reposts",
             source_name, too_old, scam, reposts,
         )
+    return kept
+
+
+def _check_brought_back(
+    settings: Settings, source_name: str, jobs: list[RawJob], requested: dict[str, NearMiss]
+) -> list[RawJob]:
+    """Postings brought back from the Screened out page. They skip the
+    title, location, age and repost rules, but never the scam check."""
+    kept = []
+    for job in jobs:
+        row = requested[job.key]
+        job.track = row.track
+        cfg = settings.filters.ghost
+        if cfg.enabled:
+            flags = check_red_flags(job, cfg)
+            if flags.hard:
+                logger.info("%s: dropped brought-back %r -- %s", source_name, job.title, flags.hard)
+                row.requested_at = None
+                row.detail = f"dropped after you brought it back: {flags.hard}"
+                continue
+            job.ghost_flags = flags.soft
+        kept.append(job)
     return kept
 
 
@@ -424,6 +450,9 @@ def run_discovery(session: Session, settings: Settings) -> list[Job]:
             continue
 
         logger.info("Fetching jobs from %s (%s)", source_name, ats.value)
+        requested = requested_keys(session, source_name)
+        if requested:
+            source_cfg = {**source_cfg, "wanted_keys": list(requested)}
         fetcher = fetcher_cls()
         try:
             raw_jobs = fetcher.fetch_jobs(source_cfg)
@@ -488,8 +517,9 @@ def run_discovery(session: Session, settings: Settings) -> list[Job]:
             raw.apply_mode = apply_mode
             raw.manual_apply_reason = manual_apply_reason
 
+        wanted_jobs = [j for j in raw_jobs if j.key in requested]
         filtered = filter_jobs(
-            raw_jobs,
+            [j for j in raw_jobs if j.key not in requested],
             keywords=source_cfg.get("keywords", []),
             location_filter=settings.filters.location,
             ambiguous_titles=settings.filters.ambiguous_titles,
@@ -501,16 +531,37 @@ def run_discovery(session: Session, settings: Settings) -> list[Job]:
             ai_title_exclude=settings.filters.ai_title_exclude,
         )
 
-        new_jobs = [j for j in filtered if j.url not in _existing_urls(session)]
+        existing_urls = _existing_urls(session)
+        new_jobs = [j for j in filtered if j.url not in existing_urls]
         new_jobs = _drop_already_applied(session, source_name, new_jobs, now)
         if ghost_cfg.enabled:
             new_jobs = _apply_ghost_checks(session, settings, source_name, new_jobs, now)
         for raw in new_jobs:
             discovered.append(_upsert_job(session, raw))
+        for raw in _check_brought_back(settings, source_name, wanted_jobs, requested):
+            row = requested[raw.key]
+            job = session.exec(select(Job).where(Job.url == raw.url)).first()
+            if job is None:
+                job = _upsert_job(session, raw, brought_back_reason(row.rule))
+                discovered.append(job)
+                new_jobs.append(raw)
+            row.job_id = job.id
+            session.add(row)
         session.commit()
         record(
             source_name, ats, SourceRunStatus.OK,
-            fetched=fetched_count, matched=len(filtered), new=len(new_jobs),
+            fetched=fetched_count, matched=len(filtered) + len(wanted_jobs), new=len(new_jobs),
+        )
+        # Detailed postings win over their bare listing entries.
+        listing = {j.key: j for j in getattr(fetcher, "listing", ())}
+        listing.update({j.key: j for j in raw_jobs})
+        sync_near_misses(
+            session, settings, source_cfg, source_name, list(listing.values()),
+            matched_keys={j.key for j in filtered},
+            existing_urls=existing_urls,
+            listed_keys=set(getattr(fetcher, "listed_paths", ())) | set(getattr(fetcher, "listed_ids", ())),
+            complete=not getattr(fetcher, "truncated", False),
+            now=now,
         )
 
         logger.info(
