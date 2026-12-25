@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import UTC, datetime, timedelta
 
 from sqlmodel import Session, select
 
@@ -33,12 +34,15 @@ _PLACEHOLDER_VALUES = {"test", "n/a", "na", "todo", "tbd", "placeholder", "...",
 # before giving up and moving the job to FAILED instead of leaving it
 # DISCOVERED forever.
 _DEGENERATE_RUN_LIMIT = 3
-# A job whose scoring call broke (claude CLI down, usage limit, no
-# structured answer) stays FAILED but is tried again on later runs. Ten
-# tries is five days of the twice-daily schedule.
-_BROKEN_CALL_LIMIT = 10
+# A job whose scoring call broke stays FAILED but is tried again on later
+# runs. A claude CLI error or usage limit costs nothing, so it gets ten
+# tries (five days of the twice-daily schedule). An answer we couldn't
+# read did cost a call, so it gets three.
 _LLM_ERROR_REASON = "LLM scoring error"
 _NO_OUTPUT_REASON = "LLM did not return structured score output"
+_RETRY_LIMITS = {_LLM_ERROR_REASON: 10, _NO_OUTPUT_REASON: 3}
+# Older failures are left alone: the posting has probably closed.
+_RETRY_WINDOW = timedelta(days=7)
 
 
 def _is_placeholder(text: str | None) -> bool:
@@ -193,14 +197,22 @@ def _jobs_to_retry(session: Session) -> list[Job]:
     ).all()
     retry = []
     for job in failed:
-        reasons = session.exec(
-            select(StateTransition.reason)
+        failures = session.exec(
+            select(StateTransition)
             .where(StateTransition.job_id == job.id, StateTransition.to_state == JobState.FAILED)
             .order_by(StateTransition.id)
         ).all()
-        broken = [(r or "").startswith((_LLM_ERROR_REASON, _NO_OUTPUT_REASON)) for r in reasons]
-        if broken and broken[-1] and sum(broken) < _BROKEN_CALL_LIMIT:
-            retry.append(job)
+        if not failures:
+            continue
+        failed_at = failures[-1].timestamp
+        if failed_at.tzinfo is None:  # SQLite hands back naive UTC
+            failed_at = failed_at.replace(tzinfo=UTC)
+        if datetime.now(UTC) - failed_at > _RETRY_WINDOW:
+            continue
+        for reason, limit in _RETRY_LIMITS.items():
+            tries = sum(1 for f in failures if (f.reason or "").startswith(reason))
+            if (failures[-1].reason or "").startswith(reason) and tries < limit:
+                retry.append(job)
     return retry
 
 

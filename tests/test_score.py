@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime, timedelta
 
+import pytest
 from sqlmodel import select
 
 import job_agent.score as score_module
 from job_agent.config import Settings
 from job_agent.llm.base import LLMError, LLMResponse
-from job_agent.models import ATSType, FitTier, Job, JobState, ScoreDetail
+from job_agent.models import ATSType, FitTier, Job, JobState, ScoreDetail, StateTransition
 
 MASTER = {
     "contact": {"name": "Wyatt Garren"},
@@ -312,10 +314,16 @@ def test_job_failed_by_a_broken_call_is_scored_on_the_next_run(session, monkeypa
     assert job.state == JobState.SCORED
 
 
-def test_broken_call_retries_stop_at_the_limit(session, monkeypatch):
+NO_OUTPUT = LLMResponse(text="not json", parsed=None, raw={}, model="test", cost_info=None)
+
+
+@pytest.mark.parametrize(
+    ("client", "limit"),
+    [(FakeLLMClient(error=LLMError("boom")), 10), (FakeLLMClient(NO_OUTPUT), 3)],
+)
+def test_retries_stop_at_the_limit(session, monkeypatch, client, limit):
     _make_job(session)
-    client = FakeLLMClient(error=LLMError("boom"))
-    for _ in range(score_module._BROKEN_CALL_LIMIT):
+    for _ in range(limit):
         assert len(_score_run(session, monkeypatch, client)) == 1
     assert _score_run(session, monkeypatch, client) == []
 
@@ -324,3 +332,16 @@ def test_job_failed_for_another_reason_is_not_retried(session, monkeypatch):
     job = _make_job(session)
     score_module._transition(session, job, JobState.FAILED, "degenerate LLM output")
     assert _score_run(session, monkeypatch, FakeLLMClient(_score_response())) == []
+
+
+@pytest.mark.parametrize(("days_ago", "retried"), [(6, True), (8, False)])
+def test_only_recent_failures_are_retried(session, monkeypatch, days_ago, retried):
+    job = _make_job(session)
+    _score_run(session, monkeypatch, FakeLLMClient(error=LLMError("boom")))
+    failure = session.exec(select(StateTransition)).one()
+    failure.timestamp = datetime.now(UTC) - timedelta(days=days_ago)
+    session.add(failure)
+    session.commit()
+
+    _score_run(session, monkeypatch, FakeLLMClient(_score_response()))
+    assert (job.state == JobState.SCORED) is retried
