@@ -38,8 +38,10 @@ expiry:
 
 # Network page: the school added to "Find someone" LinkedIn search links, to
 # favor fellow alumni. Leave blank to search the company only.
+# follow_up_days: how long after messaging someone to be reminded.
 network:
   school: "Georgia College"
+  follow_up_days: 7
 
 # Twice-daily launchd schedule (see `python -m job_agent schedule install`).
 schedule:

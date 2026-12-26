@@ -50,6 +50,7 @@
     <li>
       {% include "_person.html.jinja" %}{% if c.position %}, {{ c.position }}{% endif %}
       {% if c.owner != "Me" %}<span class="footnote">(via {{ c.owner }})</span>{% endif %}
+      {% include "_track_person.html.jinja" %}
     </li>
     {% endfor %}
   </ul>

@@ -7,6 +7,35 @@
   {% for c in shown %}{{ c.full_name }}{% if c.position %} ({{ c.position }}){% endif %}{% if c.owner != "Me" %} via {{ c.owner }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% if company.connections|length > 5 %}, +{{ company.connections|length - 5 }} more{% endif %}
 {% endmacro %}
 
+{% if outreach %}
+<section id="outreach">
+  <h2>Your outreach ({{ outreach|length }})</h2>
+  {% if outreach_due %}<p><span class="badge badge-follow-up">{{ outreach_due }} to follow up</span></p>{% endif %}
+  <p class="footnote">You send the messages yourself; this only keeps track. Saving as Messaged sets a follow-up date, and any later status clears it, unless you pick a date yourself.</p>
+  {% for r in outreach %}{% set c = r.outreach %}
+  <div class="outreach-row">
+    <div>
+      <strong>{% if c.profile_url.startswith("https://") %}<a href="{{ c.profile_url }}" target="_blank" rel="noopener">{{ c.name }}</a>{% else %}{{ c.name }}{% endif %}</strong>
+      {% if r.due %}<span class="badge badge-follow-up">Follow up</span>{% endif %}
+      <div class="footnote">{{ c.position }}{% if c.position and c.company %}, {% endif %}{{ c.company }}</div>
+    </div>
+    <form method="post" action="/network/outreach/update">
+      <input type="hidden" name="key" value="{{ c.contact_key }}">
+      <label>Status
+        <select name="status">
+          {% for value, label in outreach_labels.items() %}<option value="{{ value.value }}"{% if value == c.status %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Follow up on <input type="date" name="follow_up_on" value="{{ c.follow_up_on.isoformat() if c.follow_up_on else '' }}"></label>
+      <label class="note">Note <input type="text" name="note" value="{{ c.note }}" maxlength="{{ note_max }}"></label>
+      <button type="submit" class="btn-primary btn-small">Save</button>
+      <button type="submit" class="btn-neutral btn-small" formaction="/network/outreach/remove" onclick="return confirm('Remove this person and your note?')" aria-label="Remove {{ c.name }}">Remove</button>
+    </form>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+
 {% if not owners %}
 <p class="empty-state">No LinkedIn connections imported yet.</p>
 <p>LinkedIn doesn't let apps read your connections, so this uses the copy of your data LinkedIn gives you:</p>
@@ -35,7 +64,7 @@
   {% endif %}
   {% if people %}
   <table>
-    <thead><tr><th>Person</th><th>Position</th><th>Company</th><th>Why</th></tr></thead>
+    <thead><tr><th>Person</th><th>Position</th><th>Company</th><th>Why</th><th>Outreach</th></tr></thead>
     <tbody>
       {% for p in people[:100] %}{% set c = p.connection %}
       <tr>
@@ -47,6 +76,7 @@
           {% if p.open_jobs %}<span class="badge badge-ready">{{ p.open_jobs }} open job{{ "" if p.open_jobs == 1 else "s" }}</span>{% endif %}
           {% if p.kind %}<span class="badge badge-kind">{{ p.kind_label }}</span>{% endif %}
         </td>
+        <td>{% include "_track_person.html.jinja" %}</td>
       </tr>
       {% endfor %}
     </tbody>

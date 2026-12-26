@@ -327,6 +327,8 @@ class NetworkSettings(BaseModel):
     # Added to the company name in the "Find someone" links, so LinkedIn's
     # people search favors fellow alumni. Blank searches the company only.
     school: str = ""
+    # Marking someone "Messaged" sets a reminder this many days out.
+    follow_up_days: int = 7
 
 
 class Settings(BaseSettings):

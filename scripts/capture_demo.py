@@ -185,7 +185,7 @@ def record(page: Page) -> Recorder:
 
     rec.click(nav.get_by_role("link", name="Network"))
     rec.still("05_network.png")
-    rec.hold(3200, "Network: people you know at companies that are hiring")
+    rec.hold(3200, "Network: who to talk to, and who to follow up with")
 
     rec.click(nav.get_by_role("link", name="Skill gaps"))
     rec.still("06_skill_gaps.png")
