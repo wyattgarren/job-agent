@@ -323,6 +323,12 @@ class ApplicationTrackingSettings(BaseModel):
     follow_up_days: int = 10
 
 
+class NetworkSettings(BaseModel):
+    # Added to the company name in the "Find someone" links, so LinkedIn's
+    # people search favors fellow alumni. Blank searches the company only.
+    school: str = ""
+
+
 class Settings(BaseSettings):
     # Absolute, not ".env": pydantic-settings resolves a relative env_file
     # against the process's current working directory, not this file's
@@ -347,6 +353,7 @@ class Settings(BaseSettings):
     expiry: ExpirySettings = ExpirySettings()
     schedule: ScheduleSettings = ScheduleSettings()
     applications: ApplicationTrackingSettings = ApplicationTrackingSettings()
+    network: NetworkSettings = NetworkSettings()
 
     ntfy_topic: str | None = None
     usajobs_api_key: str | None = None

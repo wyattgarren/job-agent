@@ -255,8 +255,17 @@ about the job's own state changes: it stays `APPLIED`.
 Jobs at a company where you know someone get a **KNOW N HERE** badge in the queue (hover it for
 names), and the job page lists each person, their position, and whose network they came from. The
 queue's *Only jobs where you know someone* link filters to just those; the fit score and the order
-never change. The **Network** page (`/network`) lists the companies your network works at: the
-ones with open jobs, and the ones that aren't a job source yet, as ideas for new boards.
+never change.
+
+The **Network** page (`/network`) starts with who could help:
+
+- **People to talk to** lists connections at companies you applied to, then at companies with open
+  jobs, then anyone whose title is IT, recruiting or sales (plain keyword rules in `network.py`).
+- **Companies you applied to** shows who you know at each one. Where you know nobody, **Find
+  someone** opens a LinkedIn people search for that company plus your school (`network.school` in
+  `config/settings.yaml`) in a new tab. It's only a link: job-agent never requests LinkedIn.
+- Below that are the companies with open jobs, and the ones that aren't a job source yet, as ideas
+  for new boards.
 
 LinkedIn's API doesn't give personal apps your connection list, and scraping or automating
 LinkedIn is against its terms (and the hard rules above). So this uses the copy of your data

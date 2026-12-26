@@ -21,7 +21,7 @@ from job_agent.dashboard.view_helpers import (
     track_counts,
 )
 from job_agent.models import Application, Job, JobState, StateTransition
-from job_agent.network import connections_for_job, network_hits
+from job_agent.network import connections_for_job, linkedin_people_search_url, network_hits
 from job_agent.outcomes import OUTCOME_LABELS, application_status, events_by_job
 from job_agent.resume import load_master_resume
 from job_agent.tailor.render_pdf import projects_from_content, skill_groups_from_content
@@ -205,6 +205,7 @@ def job_detail(
             "last_transition_reason": last_transition.reason if last_transition else None,
             "last_transition_at": last_transition.timestamp if last_transition else None,
             "connections": connections_for_job(session, job),
+            "find_url": linkedin_people_search_url(job.company, settings.network.school),
             "status": outcome_status,
             "outcome_labels": OUTCOME_LABELS,
             "applied_count": applied_count(session),
