@@ -54,7 +54,8 @@ def test_has_graduated_without_education():
         "As a BBA in Management Information Systems candidate at Georgia College, I built labs.",
         "a foundation built at Georgia College (graduating December 2026)",
         "I am available to start after I complete my degree.",
-        "My coursework toward a BBA in Management Information Systems helped.",
+        "I am working toward a BBA in Management Information Systems.",
+        "I am about to graduate from Georgia College.",
         "I am pursuing a bachelor's degree.",
     ],
 )
@@ -75,6 +76,10 @@ def test_flags_pending_graduation(text):
         "My BBA in Management Information Systems makes me a strong candidate.",
         "I am pursuing CompTIA A+ and working toward the exam.",
         "I am completing CompTIA labs.",
+        "I worked 30 hours a week to finish my degree a semester early.",
+        "I took 18 credit hours a semester to graduate early while working 30 hours a week.",
+        "I balanced work to earn a degree in 3.5 years.",
+        "Coursework toward my degree included networking.",
     ],
 )
 def test_allows_finished_degree_wording(text):

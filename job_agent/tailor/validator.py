@@ -512,17 +512,18 @@ def check_summary_opening(summary: str, master: dict) -> list[FlagItem]:
 _DEGREE = r"(?:B\.?B\.?A\b\.?|bachelor\S*(?: of (?:\w+ ){1,3}?\w+)?|degree|studies)"
 _MONTH = "(?:" + "|".join(sorted(_MONTH_NAMES)) + ")"
 # Wording that says the degree isn't finished yet. Finished forms ("after
-# completing my BBA", "after graduating in December") must not match.
+# completing my BBA", "worked 30 hours a week to finish my degree early")
+# must not match, so a bare "to finish" or "toward my degree" is allowed.
 _PENDING_GRADUATION_RE = re.compile(
     r"(?i)\b(?:"
-    r"(?:will|to|i['\u2019]ll) (?:soon )?graduate\b"
+    r"(?:will|about to|i['\u2019]ll) (?:soon )?graduate\b"
     r"|(?<!after )(?<!since )graduating (?:in |this |next )?(?:soon|spring|summer|fall|winter|semester|year|"
     + _MONTH + r")\b"
     r"|(?:am|i['\u2019]m|currently|now) (?:currently |now |just |also )?(?:completing|finishing|pursuing|earning)"
     r" (?:up )?(?:my |a |the )?" + _DEGREE
-    + r"|(?:will|to|i['\u2019]ll|once i|when i|after i|until i) (?:soon )?(?:complete|finish|earn|receive)"
+    + r"|(?:will|about to|i['\u2019]ll|once i|when i|after i|until i) (?:soon )?(?:complete|finish|earn|receive)"
     r" (?:my |a |the )?" + _DEGREE
-    + r"|towards? (?:my |a |the )?" + _DEGREE
+    + r"|work(?:ing)? towards? (?:my |a |the )?" + _DEGREE
     + r"|(?:BBA|degree|bachelor['\u2019]?s)(?: in (?:\w+ ){1,4}?| )candidate\b"
     r"|(?:expected|anticipated) (?:graduation|to graduate)\b"
     r")"
