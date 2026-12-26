@@ -2,10 +2,39 @@
 {% block title %}Network - job-agent{% endblock %}
 {% block content %}
 <h1>Network</h1>
-{% macro people(company) %}
+{% macro people_at(company) %}
   {% set shown = company.connections[:5] %}
   {% for c in shown %}{{ c.full_name }}{% if c.position %} ({{ c.position }}){% endif %}{% if c.owner != "Me" %} via {{ c.owner }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% if company.connections|length > 5 %}, +{{ company.connections|length - 5 }} more{% endif %}
 {% endmacro %}
+
+{% if outreach %}
+<section id="outreach">
+  <h2>Your outreach ({{ outreach|length }})</h2>
+  {% if outreach_due %}<p><span class="badge badge-follow-up">{{ outreach_due }} to follow up</span></p>{% endif %}
+  <p class="footnote">You send the messages yourself; this only keeps track. Saving as Messaged sets a follow-up date, and any later status clears it, unless you pick a date yourself.</p>
+  {% for r in outreach %}{% set c = r.outreach %}
+  <div class="outreach-row">
+    <div>
+      <strong>{% if c.profile_url.startswith("https://") %}<a href="{{ c.profile_url }}" target="_blank" rel="noopener">{{ c.name }}</a>{% else %}{{ c.name }}{% endif %}</strong>
+      {% if r.due %}<span class="badge badge-follow-up">Follow up</span>{% endif %}
+      <div class="footnote">{{ c.position }}{% if c.position and c.company %}, {% endif %}{{ c.company }}</div>
+    </div>
+    <form method="post" action="/network/outreach/update">
+      <input type="hidden" name="key" value="{{ c.contact_key }}">
+      <label>Status
+        <select name="status">
+          {% for value, label in outreach_labels.items() %}<option value="{{ value.value }}"{% if value == c.status %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Follow up on <input type="date" name="follow_up_on" value="{{ c.follow_up_on.isoformat() if c.follow_up_on else '' }}"></label>
+      <label class="note">Note <input type="text" name="note" value="{{ c.note }}" maxlength="{{ note_max }}"></label>
+      <button type="submit" class="btn-primary btn-small">Save</button>
+      <button type="submit" class="btn-neutral btn-small" formaction="/network/outreach/remove" onclick="return confirm('Remove this person and your note?')" aria-label="Remove {{ c.name }}">Remove</button>
+    </form>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
 
 {% if not owners %}
 <p class="empty-state">No LinkedIn connections imported yet.</p>
@@ -22,6 +51,61 @@
   Jobs at these companies get a <span class="badge badge-network">KNOW N HERE</span> badge in the queue.
 </p>
 
+<section id="people">
+  <h2>People to talk to ({{ people_total }})</h2>
+  <p class="footnote">Connections at companies you applied to or that have open jobs, then anyone whose title is IT, recruiting or sales.</p>
+  {% if people_total %}
+  <p class="people-filter">Show:
+    {% if show %}<a href="/network#people">All</a>{% else %}<strong>All</strong>{% endif %}
+    {% for key, label, n in kind_counts %}&middot;
+    {% if key == show %}<strong>{{ label }} ({{ n }})</strong>{% else %}<a href="/network?show={{ key }}#people">{{ label }} ({{ n }})</a>{% endif %}
+    {% endfor %}
+  </p>
+  {% endif %}
+  {% if people %}
+  <table>
+    <thead><tr><th>Person</th><th>Position</th><th>Company</th><th>Why</th><th>Outreach</th></tr></thead>
+    <tbody>
+      {% for p in people[:100] %}{% set c = p.connection %}
+      <tr>
+        <td>{% include "_person.html.jinja" %}{% if c.owner != "Me" %} <span class="footnote">via {{ c.owner }}</span>{% endif %}</td>
+        <td>{{ c.position }}</td>
+        <td>{{ c.company }}</td>
+        <td>
+          {% if p.applied_jobs %}<span class="badge badge-applied">You applied here</span>{% endif %}
+          {% if p.open_jobs %}<span class="badge badge-ready">{{ p.open_jobs }} open job{{ "" if p.open_jobs == 1 else "s" }}</span>{% endif %}
+          {% if p.kind %}<span class="badge badge-kind">{{ p.kind_label }}</span>{% endif %}
+        </td>
+        <td>{% include "_track_person.html.jinja" %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if people|length > 100 %}<p class="footnote">Showing the top 100 of {{ people|length }}.</p>{% endif %}
+  {% else %}
+  <p class="empty-state">Nobody here yet.</p>
+  {% endif %}
+</section>
+
+{% if applied %}
+<section>
+  <h2>Companies you applied to ({{ applied|length }})</h2>
+  <p class="footnote">Applications the employer turned down are left out. <strong>Find someone</strong> opens a LinkedIn people search in a new tab; job-agent never reads LinkedIn itself.</p>
+  <table>
+    <thead><tr><th>Company</th><th>You applied for</th><th>People you know</th></tr></thead>
+    <tbody>
+      {% for a in applied %}
+      <tr>
+        <td>{{ a.name }}</td>
+        <td>{% for job in a.jobs %}<div><a href="/jobs/{{ job.id }}">{{ job.title }}</a></div>{% endfor %}</td>
+        <td>{% if a.connections %}{{ people_at(a) }}{% else %}<a href="{{ find_url(a.name) }}" target="_blank" rel="noopener">Find someone</a>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
 <section>
   <h2>Companies with open jobs ({{ with_jobs|length }})</h2>
   {% if with_jobs %}
@@ -29,7 +113,7 @@
     <thead><tr><th>Company</th><th>Open jobs</th><th>People you know</th></tr></thead>
     <tbody>
       {% for c in with_jobs %}
-      <tr><td>{{ c.name }}</td><td>{{ c.open_jobs }}</td><td>{{ people(c) }}</td></tr>
+      <tr><td>{{ c.name }}</td><td>{{ c.open_jobs }}</td><td>{{ people_at(c) }}</td></tr>
       {% endfor %}
     </tbody>
   </table>
@@ -40,14 +124,15 @@
 </section>
 
 <section>
-  <h2>Not a job source yet ({{ ideas|length }})</h2>
+  <details>
+  <summary><h2>Not a job source yet ({{ ideas|length }})</h2></summary>
   <p class="footnote">Companies your network works at that job-agent doesn't search. If one hires for IT support, AI and automation or tech sales in Georgia, its careers board could be added to <code>config/sources.yaml</code>. Companies with more connections are listed first.</p>
   {% if ideas %}
   <table>
     <thead><tr><th>Company</th><th>People</th><th>People you know</th></tr></thead>
     <tbody>
       {% for c in ideas[:100] %}
-      <tr><td>{{ c.name }}</td><td>{{ c.connections|length }}</td><td>{{ people(c) }}</td></tr>
+      <tr><td>{{ c.name }}</td><td>{{ c.connections|length }}</td><td>{{ people_at(c) }}</td></tr>
       {% endfor %}
     </tbody>
   </table>
@@ -55,6 +140,7 @@
   {% else %}
   <p class="empty-state">Every company in your network is already a job source.</p>
   {% endif %}
+  </details>
   {% if sources_without_jobs %}<p class="footnote">{{ sources_without_jobs }} more compan{{ "y is" if sources_without_jobs == 1 else "ies are" }} already a source but has no open jobs right now.</p>{% endif %}
 </section>
 {% endif %}

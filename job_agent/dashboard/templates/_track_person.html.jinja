@@ -1,0 +1,13 @@
+{# "Track" button for one connection, or where things stand if they're
+   already on the outreach list. Expects `c` (a Connection); on a job page
+   also `job`, so the button comes back there. #}
+{% set row = tracked.get(contact_key(c)) %}
+{% if row %}
+<a href="/network#outreach" class="footnote">{{ outreach_labels[row.status] }}</a>
+{% else %}
+<form method="post" action="/network/outreach/track" class="track-person">
+  <input type="hidden" name="key" value="{{ contact_key(c) }}">
+  {% if job %}<input type="hidden" name="job_id" value="{{ job.id }}">{% endif %}
+  <button type="submit" class="btn-neutral btn-small" aria-label="Track {{ c.full_name }}">Track</button>
+</form>
+{% endif %}

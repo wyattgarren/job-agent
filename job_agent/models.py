@@ -1,5 +1,5 @@
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from enum import Enum
 
 from sqlmodel import Field, Relationship, SQLModel
@@ -281,6 +281,36 @@ class Connection(SQLModel, table=True):
     @property
     def full_name(self) -> str:
         return f"{self.first_name} {self.last_name}".strip()
+
+
+class OutreachStatus(str, Enum):
+    """Where things stand with someone you're reaching out to."""
+
+    TO_CONTACT = "TO_CONTACT"
+    MESSAGED = "MESSAGED"
+    REPLIED = "REPLIED"
+    REFERRED = "REFERRED"
+    NO_REPLY = "NO_REPLY"
+
+
+class Outreach(SQLModel, table=True):
+    """One person on the Network page's outreach tracker (see
+    job_agent/outreach.py). Separate from Connection, which is wiped and
+    refilled by every import. A new table, so create_all adds it to an
+    existing database by itself."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    # outreach.contact_key(connection): their profile link.
+    contact_key: str = Field(index=True, unique=True)
+    name: str = ""
+    position: str = ""
+    company: str = ""
+    profile_url: str = ""
+    status: OutreachStatus = OutreachStatus.TO_CONTACT
+    note: str = ""
+    follow_up_on: date | None = None
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
 
 
 class OutcomeKind(str, Enum):

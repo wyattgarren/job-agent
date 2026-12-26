@@ -15,9 +15,9 @@ from __future__ import annotations
 
 import json
 import shutil
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from job_agent.config import PROJECT_ROOT, PathSettings, Settings, load_settings
 from job_agent.db import get_session, init_db
@@ -32,12 +32,15 @@ from job_agent.models import (
     JobTrack,
     NearMiss,
     OutcomeKind,
+    Outreach,
+    OutreachStatus,
     ScheduledRun,
     ScheduledRunStatus,
     ScoreDetail,
     StateTransition,
 )
 from job_agent.network import company_key
+from job_agent.outreach import contact_key
 from job_agent.outside import add_outside_application
 from job_agent.resume import load_master_resume
 from job_agent.runner.run_history import last_expected_slot
@@ -133,6 +136,13 @@ CONNECTIONS = [
     ("Me", "Theo", "Sample", "Oakline Fabrication", "Systems Administrator"),
     ("Mentor", "Ruth", "Example", "Oakline Fabrication", "Operations Manager"),
     ("Me", "Sam", "Placeholder", "Pinecrest Parcel", "Help Desk Technician"),
+]
+
+
+# Already on the outreach tracker: (first name, status, note, follow up in days)
+OUTREACH = [
+    ("Sam", OutreachStatus.MESSAGED, "Asked what the help desk team is like", -1),
+    ("Dana", OutreachStatus.REPLIED, "Happy to talk after the holidays", 5),
 ]
 
 
@@ -369,6 +379,18 @@ def _seed_connections(session: Session) -> None:
             Connection(
                 owner=owner, first_name=first, last_name=last, company=company,
                 company_key=company_key(company), position=position,
+            )
+        )
+    session.commit()
+
+    by_first_name = {c.first_name: c for c in session.exec(select(Connection)).all()}
+    for first, status, note, follow_up_in in OUTREACH:
+        conn = by_first_name[first]
+        session.add(
+            Outreach(
+                contact_key=contact_key(conn), name=conn.full_name, position=conn.position,
+                company=conn.company, status=status, note=note,
+                follow_up_on=date.today() + timedelta(days=follow_up_in),
             )
         )
     session.commit()

@@ -20,6 +20,17 @@
   .badge-ai { background: #6d28d9; }
   .badge-pay { background: #475569; }
   .badge-network { background: #0e7490; cursor: help; }
+  .track-person { display: inline-block; margin: 0; }
+  .outreach-row { display: grid; grid-template-columns: 14rem 1fr; gap: 0.5rem 1rem; padding: 0.6rem 0; border-bottom: 1px solid #ccc; }
+  .outreach-row form { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: end; margin: 0; }
+  .outreach-row label { font-size: 0.8rem; }
+  .outreach-row input, .outreach-row select { display: block; margin-top: 0.15rem; padding: 0.25rem; font: inherit; box-sizing: border-box; }
+  .outreach-row .note { flex: 1; min-width: 10rem; }
+  .outreach-row .note input { width: 100%; }
+  @media (max-width: 700px) { .outreach-row { grid-template-columns: 1fr; } }
+  .badge-kind { background: #475569; }
+  summary h2 { display: inline; }
+  .people-filter { font-size: 0.9rem; }
   .badge-follow-up { background: #b45309; }
   .outcome-interview { background: #2563eb; }
   .outcome-offer { background: #2e7d32; }

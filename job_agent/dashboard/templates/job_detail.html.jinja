@@ -48,12 +48,16 @@
   <ul class="network-people">
     {% for c in connections %}
     <li>
-      {% if c.profile_url.startswith("https://") %}<a href="{{ c.profile_url }}" target="_blank" rel="noopener">{{ c.full_name }}</a>{% else %}{{ c.full_name }}{% endif %}{% if c.position %}, {{ c.position }}{% endif %}
+      {% include "_person.html.jinja" %}{% if c.position %}, {{ c.position }}{% endif %}
       {% if c.owner != "Me" %}<span class="footnote">(via {{ c.owner }})</span>{% endif %}
+      {% include "_track_person.html.jinja" %}
     </li>
     {% endfor %}
   </ul>
 </section>
+{% elif job.state.value not in ("REJECTED", "EXPIRED") %}
+<p class="footnote">You don't know anyone here yet.
+  <a href="{{ find_url }}" target="_blank" rel="noopener">Find someone on LinkedIn</a></p>
 {% endif %}
 <p>Status: <strong>{{ job.state.value }}</strong></p>
 

@@ -122,3 +122,56 @@ def test_profile_links_only_for_https(client, tmp_path):
     text = test_client.get("/jobs/1").text
     assert "Ana Lee" in text
     assert "javascript:alert" not in text
+
+
+def _add_job(db_path, company, title, state):
+    with get_session(db_path) as session:
+        job = Job(
+            ats_type=ATSType.LEVER,
+            company=company,
+            title=title,
+            url=f"https://example.com/{company}/{title}",
+            state=state,
+            score=70,
+        )
+        session.add(job)
+        session.commit()
+        return job.id
+
+
+def test_network_page_people_and_kind_filter(client, tmp_path):
+    test_client, db_path = client
+    _seed(db_path, tmp_path)
+    text = test_client.get("/network").text
+    assert "People to talk to (2)" in text
+    people = text[text.index('id="people"') : text.index("Companies with open jobs")]
+    # Jane's company has an open job, so she comes before Ana.
+    assert people.index("Jane Doe") < people.index("Ana Lee")
+
+    text = test_client.get("/network?show=sales").text
+    people = text[text.index('id="people"') : text.index("Companies with open jobs")]
+    assert "Ana Lee" in people and "Jane Doe" not in people
+    # An unknown filter shows everyone.
+    assert "Jane Doe" in test_client.get("/network?show=nope").text
+
+
+def test_network_page_lists_applied_companies_with_find_link(client, tmp_path):
+    test_client, db_path = client
+    _seed(db_path, tmp_path)
+    _add_job(db_path, "Global Payments", "Desk Analyst", JobState.APPLIED)
+    _add_job(db_path, "Stranger Co", "Field Tech", JobState.APPLIED)
+    text = test_client.get("/network").text
+    assert "Companies you applied to (2)" in text
+    assert "You applied here" in text
+    assert text.count("https://www.linkedin.com/search/results/people/") == 1
+    assert "keywords=Stranger+Co" in text
+
+
+def test_job_page_find_link_only_without_connections(client, tmp_path):
+    test_client, db_path = client
+    _seed(db_path, tmp_path)
+    known, unknown = test_client.get("/jobs/1").text, test_client.get("/jobs/2").text
+    assert "Find someone on LinkedIn" not in known
+    assert "Find someone on LinkedIn" in unknown and "keywords=Other+Co" in unknown
+    rejected = _add_job(db_path, "Gone Co", "Tech", JobState.REJECTED)
+    assert "Find someone on LinkedIn" not in test_client.get(f"/jobs/{rejected}").text

@@ -8,20 +8,25 @@ from sqlmodel import select
 import job_agent.cli as cli_module
 from job_agent.config import Settings
 from job_agent.db import get_session
-from job_agent.models import ATSType, Connection, Job, JobState
+from job_agent.models import ATSType, Connection, Job, JobState, OutcomeKind
 from job_agent.network import (
     ConnectionsFileError,
+    applied_companies,
     company_key,
     connections_for_job,
+    contact_kind,
     import_connections,
+    linkedin_people_search_url,
     load_aliases,
     network_companies,
     network_hits,
     normalize_company,
     owner_counts,
     parse_connections_csv,
+    people_to_talk_to,
     remove_owner,
 )
+from job_agent.outcomes import record_event
 
 # The shape of LinkedIn's export: a few "Notes:" lines, a blank line, then
 # the real header.
@@ -194,3 +199,90 @@ def test_cli_network_import_bad_file_exits(tmp_path, monkeypatch):
     bad.write_text("hello\n")
     with pytest.raises(SystemExit):
         cli_module.cmd_network_import(argparse.Namespace(csv_path=bad, owner="Me"))
+
+
+# --- People to talk to -------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "position, kind",
+    [
+        ("Technical Recruiter", "recruiter"),
+        ("Talent Acquisition Partner", "recruiter"),
+        ("Information Technology Service Desk", "it"),
+        ("IT Manager", "it"),
+        ("Junior Business Systems Analyst", "it"),
+        ("Network Engineer", "it"),
+        ("Sales Development Representative", "sales"),
+        ("Software Sales Manager", "sales"),
+        ("Account Executive | Healthcare", "sales"),
+        # Words that look right but aren't.
+        ("Owl Network On-Air Talent intern", None),
+        ("Recruitment Officer", None),
+        ("Sales Associate", None),
+        ("Make it happen coach", None),
+        ("Server", None),
+        ("", None),
+        (None, None),
+    ],
+)
+def test_contact_kind(position, kind):
+    assert contact_kind(position) == kind
+
+
+def test_new_alias_applies_without_reimporting(session, csv_path):
+    import_connections(session, csv_path, "Me", aliases={})
+    job = _job(session, "Global Payments", 1)
+    assert len(connections_for_job(session, job, aliases={})) == 1
+    assert len(connections_for_job(session, job, aliases=ALIASES)) == 2
+    assert len(network_hits(session, [job], aliases=ALIASES)[job.id]) == 2
+
+
+def test_shipped_aliases_cover_the_ksu_college():
+    aliases = load_aliases()
+    college = "Kennesaw State University—Wellstar College of Health and Human Services"
+    assert company_key(college, aliases) == company_key("Kennesaw State University", aliases)
+
+
+def test_applied_companies_groups_and_drops_employer_rejections(session, csv_path):
+    import_connections(session, csv_path, "Me", aliases=ALIASES)
+    _job(session, "Aardvark Co", 1, state=JobState.APPLIED)
+    _job(session, "TSYS", 2, state=JobState.APPLIED)
+    _job(session, "Global Payments", 3, state=JobState.APPLIED)
+    turned_down = _job(session, "Nope Co", 4, state=JobState.APPLIED)
+    record_event(session, turned_down, OutcomeKind.EMPLOYER_REJECTED)
+    record_event(session, turned_down, OutcomeKind.FOLLOWED_UP)
+    _job(session, "Still Open Co", 5)
+
+    rows = applied_companies(session, aliases=ALIASES)
+    # Where you know someone comes first, then by name.
+    assert [(r.key, len(r.jobs), len(r.connections)) for r in rows] == [
+        ("global payments", 2, 2),
+        ("aardvark", 1, 0),
+    ]
+
+
+def test_people_to_talk_to_puts_applied_then_open_first(session, tmp_path):
+    path = tmp_path / "c.csv"
+    path.write_text(
+        "First Name,Last Name,URL,Email Address,Company,Position,Connected On\n"
+        "Rec,Ruiter,,,Staffing Co,Recruiter,\n"
+        "Des,Ktop,,,Elsewhere,IT Technician,\n"
+        "Bar,Ista,,,Coffee Co,Barista,\n"
+        "Op,En,,,Open Co,Accountant,\n"
+        "App,Lied,,,Applied Co,Accountant,\n"
+    )
+    import_connections(session, path, "Me", aliases={})
+    _job(session, "Open Co", 1)
+    _job(session, "Applied Co", 2, state=JobState.APPLIED)
+    people = people_to_talk_to(
+        network_companies(session, [], aliases={}), applied_companies(session, aliases={})
+    )
+    # The barista has no reason to be listed.
+    assert [p.connection.first_name for p in people] == ["App", "Op", "Des", "Rec"]
+
+
+def test_find_someone_link_is_encoded_and_drops_parentheses():
+    url = linkedin_people_search_url("AT&T (Georgia)", "Georgia College")
+    assert url == "https://www.linkedin.com/search/results/people/?keywords=AT%26T+Georgia+College"
+    assert linkedin_people_search_url("Acme", "").endswith("keywords=Acme")

@@ -22,12 +22,14 @@ import io
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlencode
 
 import yaml
 from sqlmodel import Session, delete, func, select
 
 from job_agent.config import PROJECT_ROOT
-from job_agent.models import Connection, Job, JobState
+from job_agent.models import Connection, Job, JobState, OutcomeKind
+from job_agent.outcomes import events_by_job
 
 DEFAULT_ALIASES_PATH = PROJECT_ROOT / "config" / "company_aliases.yaml"
 
@@ -172,12 +174,20 @@ def owner_counts(session: Session) -> list[tuple[str, int]]:
 # --- Matching --------------------------------------------------------------
 
 
-def connections_by_key(session: Session) -> dict[str, list[Connection]]:
+def connections_by_key(
+    session: Session, aliases: dict[str, str] | None = None
+) -> dict[str, list[Connection]]:
     """Every connection with a company, grouped by company_key. One query;
-    a few thousand rows is nothing for SQLite."""
+    a few thousand rows is nothing for SQLite.
+
+    Aliases are applied again here, on top of the key stored at import, so
+    a group added to company_aliases.yaml works without re-importing."""
+    if aliases is None:
+        aliases = load_aliases()
     grouped: dict[str, list[Connection]] = {}
     for conn in session.exec(select(Connection).where(Connection.company_key != "")).all():
-        grouped.setdefault(conn.company_key, []).append(conn)
+        key = aliases.get(conn.company_key, conn.company_key)
+        grouped.setdefault(key, []).append(conn)
     for conns in grouped.values():
         conns.sort(key=lambda c: (c.owner != "Me", c.owner, c.full_name))
     return grouped
@@ -189,7 +199,7 @@ def network_hits(
     """{job.id: connections at that job's company} for the jobs that have any."""
     if aliases is None:
         aliases = load_aliases()
-    grouped = connections_by_key(session)
+    grouped = connections_by_key(session, aliases)
     if not grouped:
         return {}
     hits = {}
@@ -206,10 +216,7 @@ def connections_for_job(
     if aliases is None:
         aliases = load_aliases()
     key = company_key(job.company, aliases)
-    if not key:
-        return []
-    conns = session.exec(select(Connection).where(Connection.company_key == key)).all()
-    return sorted(conns, key=lambda c: (c.owner != "Me", c.owner, c.full_name))
+    return connections_by_key(session, aliases).get(key, []) if key else []
 
 
 @dataclass
@@ -252,7 +259,7 @@ def network_companies(
     source_keys |= set(open_by_key)
 
     rows = []
-    for key, conns in connections_by_key(session).items():
+    for key, conns in connections_by_key(session, aliases).items():
         rows.append(
             NetworkCompany(
                 name=known_names.get(key) or _display_name(conns),
@@ -272,3 +279,127 @@ def _display_name(conns: list[Connection]) -> str:
     for c in conns:
         counts[c.company] = counts.get(c.company, 0) + 1
     return max(counts, key=lambda name: (counts[name], -len(name)))
+
+
+# --- People to talk to -------------------------------------------------------
+
+# What a connection's job title says about how they could help, checked in
+# this order: a "Technical Recruiter" is a recruiter, and "Software Sales"
+# is sales. Plain rules on purpose, no LLM call. Two traps they avoid: "IT"
+# is matched in capitals only (or "it" would hit), and words like "talent",
+# "network" and "recruitment" need a job word next to them, or an "On-Air
+# Talent" intern and a fraternity's "Recruitment Officer" would be tagged.
+KIND_LABELS = {"recruiter": "Recruiter", "sales": "Sales", "it": "IT"}
+_KIND_PATTERNS = {
+    "recruiter": re.compile(
+        r"\b(recruiter|recruiting|talent (acquisition|partner|sourcer)|staffing|human resources|"
+        r"recruitment (specialist|consultant|coordinator|manager|partner))\b",
+        re.IGNORECASE,
+    ),
+    # Not "sales associate": in most networks that's a store job.
+    "sales": re.compile(
+        r"\b(sales(?! associate)|account (executive|manager)|business development|sdr|bdr)\b",
+        re.IGNORECASE,
+    ),
+    "it": re.compile(
+        r"\b(?-i:IT)\b|\b(information (technology|systems|security)|(help|service) ?desk|desktop support|"
+        r"technical support|cyber ?security|"
+        r"(systems?|network|cloud|security|data|software|devops) (administrator|admin|engineer|analyst|"
+        r"technician|architect|developer|specialist|manager|support)|"
+        r"(software|web|full[- ]stack|front[- ]end|back[- ]end) developer|cio|ciso|cto)\b",
+        re.IGNORECASE,
+    ),
+}
+
+
+def contact_kind(position: str | None) -> str | None:
+    """"recruiter", "sales", "it", or None when the title doesn't say."""
+    for kind, pattern in _KIND_PATTERNS.items():
+        if pattern.search(position or ""):
+            return kind
+    return None
+
+
+@dataclass
+class AppliedCompany:
+    """A company with an application still in play, and who you know there."""
+
+    name: str
+    key: str
+    jobs: list[Job] = field(default_factory=list)
+    connections: list[Connection] = field(default_factory=list)
+
+
+def applied_companies(
+    session: Session, aliases: dict[str, str] | None = None
+) -> list[AppliedCompany]:
+    """Companies you've applied to, the ones where you know someone first.
+    An application the employer already turned down is left out."""
+    if aliases is None:
+        aliases = load_aliases()
+    jobs = session.exec(
+        select(Job).where(Job.state == JobState.APPLIED).order_by(Job.id.desc())
+    ).all()
+    events = events_by_job(session, [job.id for job in jobs])
+    grouped = connections_by_key(session, aliases)
+    rows: dict[str, AppliedCompany] = {}
+    for job in jobs:
+        outcomes = [e.kind for e in events[job.id] if e.kind != OutcomeKind.FOLLOWED_UP]
+        if outcomes and outcomes[-1] == OutcomeKind.EMPLOYER_REJECTED:
+            continue
+        key = company_key(job.company, aliases)
+        row = rows.setdefault(
+            key, AppliedCompany(name=job.company, key=key, connections=grouped.get(key, []))
+        )
+        row.jobs.append(job)
+    return sorted(rows.values(), key=lambda r: (not r.connections, r.name.lower()))
+
+
+@dataclass
+class Person:
+    """One row of "People to talk to"."""
+
+    connection: Connection
+    kind: str | None
+    applied_jobs: int = 0
+    open_jobs: int = 0
+
+    @property
+    def kind_label(self) -> str | None:
+        return KIND_LABELS.get(self.kind)
+
+
+def people_to_talk_to(
+    companies: list[NetworkCompany], applied: list[AppliedCompany]
+) -> list[Person]:
+    """Connections worth a message: anyone at a company you applied to or
+    that has an open job, plus anyone whose title is IT, recruiting or
+    sales. In that order, so the person who can help most is on top."""
+    applied_jobs = {row.key: len(row.jobs) for row in applied}
+    people = []
+    for company in companies:
+        for conn in company.connections:
+            person = Person(
+                connection=conn,
+                kind=contact_kind(conn.position),
+                applied_jobs=applied_jobs.get(company.key, 0),
+                open_jobs=company.open_jobs,
+            )
+            if person.kind or person.applied_jobs or person.open_jobs:
+                people.append(person)
+    kind_order = {"it": 0, "recruiter": 1, "sales": 2, None: 3}
+    people.sort(
+        key=lambda p: (
+            not p.applied_jobs, not p.open_jobs, kind_order[p.kind], p.connection.full_name
+        )
+    )
+    return people
+
+
+def linkedin_people_search_url(company: str, school: str) -> str:
+    """A LinkedIn people search for you to open yourself. job-agent only
+    builds the link: it never requests LinkedIn (hard rule 4)."""
+    # "State of Georgia (Team Georgia Careers)" -> "State of Georgia"
+    company = re.sub(r"\s*\([^)]*\)", "", company).strip()
+    query = urlencode({"keywords": f"{company} {school}".strip()})
+    return f"https://www.linkedin.com/search/results/people/?{query}"
