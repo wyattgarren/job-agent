@@ -7,9 +7,10 @@ from dataclasses import dataclass
 
 from job_agent.llm.base import LLMClient, LLMError
 from job_agent.models import JobTrack
-from job_agent.resume import has_graduated, summary_opening
+from job_agent.resume import featured_experience, has_graduated, summary_opening
 from job_agent.tailor.validator import (
     ValidationReport,
+    normalize,
     validate_tailored_content,
 )
 
@@ -111,6 +112,45 @@ AI_EMPHASIS = (
 )
 
 TRACK_EMPHASIS = {JobTrack.SALES: SALES_EMPHASIS, JobTrack.AI: AI_EMPHASIS}
+
+
+def track_emphasis(track: JobTrack, master_resume: dict) -> str:
+    """The track's emphasis note, plus the jobs the master resume marks as
+    always_include_for this track."""
+    emphasis = TRACK_EMPHASIS.get(track, "")
+    featured = featured_experience(master_resume, track.value)
+    if not featured:
+        return emphasis
+    names = "; ".join(f"{e.get('title')} at {e.get('company')}" for e in featured)
+    return emphasis + (
+        f"ALWAYS include these experience entries: {names}. Place them "
+        "above entries that are less relevant to this role, and draw on "
+        "them in the summary or cover letter where they genuinely support "
+        "the application. Describe only what their master resume bullets "
+        "say: do not add duties, skills or results to them.\n\n"
+    )
+
+
+def ensure_featured_experience(content: dict, master_resume: dict, track: JobTrack) -> dict:
+    """Guarantee the always_include_for jobs are on the resume even if the
+    model left them out. A missing job is added right after the lead entry
+    with its master bullets copied word for word, so nothing is invented."""
+    experience = [dict(e) for e in content.get("experience", []) or []]
+    by_key = {(normalize(e.get("company") or ""), normalize(e.get("title") or "")): e for e in experience}
+    position = 1
+    for master_entry in featured_experience(master_resume, track.value):
+        key = (normalize(master_entry.get("company") or ""), normalize(master_entry.get("title") or ""))
+        bullets = list(master_entry.get("bullets", []) or [])
+        existing = by_key.get(key)
+        if existing is not None:
+            existing["bullets"] = existing.get("bullets") or bullets
+            continue
+        experience.insert(
+            position,
+            {"company": master_entry.get("company"), "title": master_entry.get("title"), "bullets": bullets},
+        )
+        position += 1
+    return {**content, "experience": experience}
 
 
 def leads_with_projects(track: JobTrack) -> bool:

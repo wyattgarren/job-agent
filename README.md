@@ -171,7 +171,7 @@ What's different for sales jobs:
 | Discover | `filters.sales_title_exclude` drops retail-floor and enterprise/strategic AE titles, and a posting tied to another state's territory ("Remote - Ohio, USA") is dropped. Seniority words still apply. |
 | Ghost filter | Pay-to-join, starter kits, MLM / "network marketing", and commission-only pay pitched with "be your own boss"-style lines are dropped. Commission-only, 1099 and similar get a CHECK POSTING badge. Real base + commission or uncapped OTE roles pass with no flag. |
 | Score | Still **one** LLM call per job, with a sales rubric: customer-facing work, communication and your IT background count, tech sales scores highest, and non-tech sales loses about 15 points. The same call reports the pay structure (shown as a badge) and whether it's tech sales. |
-| Tailor | A short emphasis note puts real customer-facing and communication content first. The validator also flags sales-experience words (quota, pipeline, closed deals, revenue, book of business, cold calling) in any tailored resume or cover letter unless your master resume already uses them, so a sales claim can't be invented. |
+| Tailor | A short emphasis note puts real customer-facing and communication content first. Jobs you mark `always_include_for: [sales]` in `master_resume.yaml` (say, an early customer service job) are on every sales resume: if the LLM leaves one out it's added with your own bullets, and trimming never drops it. (The key works for `it` and `ai` too.) The validator also flags sales-experience words (quota, pipeline, closed deals, revenue, book of business, cold calling) in any tailored resume or cover letter unless your master resume already uses them, so a sales claim can't be invented. |
 | Skill gaps | Not tracked: the report covers IT support and AI jobs only. |
 
 The dashboard has an **All / IT support / AI & automation / Sales** toggle under the nav (remembered in a cookie). It
@@ -334,7 +334,7 @@ matches, and the RSS feed counts every item, news included. Rows older than 60 d
 pytest
 ```
 
-1102 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
+1112 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
 Lever, Workday, and USAJobs APIs, the iCIMS and SuccessFactors sitemaps and posting pages, the OneUSG job search, the GCSU RSS feed, the `claude` CLI) were
 verified by hand during development and are then exercised in tests against saved fixtures or
 mocks. The Ashby and SmartRecruiters fixtures are built from each vendor's published API docs and

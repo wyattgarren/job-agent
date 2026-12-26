@@ -9,13 +9,23 @@ from job_agent.config import Settings
 from job_agent.discover.liveness import expire_if_dead
 from job_agent.llm import get_llm_client
 from job_agent.models import ApplyMode, ATSType, Application, Job, JobState
-from job_agent.resume import UNCATEGORIZED_SKILLS, has_uncategorized_skills, load_master_resume
+from job_agent.resume import (
+    UNCATEGORIZED_SKILLS,
+    featured_experience,
+    has_uncategorized_skills,
+    load_master_resume,
+)
 from job_agent.tailor.render_pdf import (
     ResumeRender,
     render_cover_letter_pdf,
     render_resume_pdf_one_page,
 )
-from job_agent.tailor.tailor import TRACK_EMPHASIS, leads_with_projects, tailor_with_retry
+from job_agent.tailor.tailor import (
+    ensure_featured_experience,
+    leads_with_projects,
+    tailor_with_retry,
+    track_emphasis,
+)
 from job_agent.transitions import transition as _transition
 
 logger = logging.getLogger(__name__)
@@ -58,7 +68,7 @@ def tailor_job(session: Session, settings: Settings, job: Job, master_resume: di
 
     llm = get_llm_client(settings)
 
-    emphasis = TRACK_EMPHASIS.get(job.track, "")
+    emphasis = track_emphasis(job.track, master_resume)
     result = tailor_with_retry(
         llm, master_resume, job.title, job.company, job.description_raw, emphasis=emphasis
     )
@@ -90,8 +100,11 @@ def tailor_job(session: Session, settings: Settings, job: Job, master_resume: di
 
     output_dir = settings.output_dir / str(job.id)
     resume = render_resume_pdf_one_page(
-        result.content, master_resume, output_dir / "resume.pdf",
+        ensure_featured_experience(result.content, master_resume, job.track),
+        master_resume,
+        output_dir / "resume.pdf",
         projects_first=leads_with_projects(job.track),
+        featured=featured_experience(master_resume, job.track.value),
     )
     # Save what's actually on the PDF (after any one-page trimming).
     application.tailored_content_json = json.dumps(resume.content)

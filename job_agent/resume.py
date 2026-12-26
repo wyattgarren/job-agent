@@ -70,6 +70,20 @@ def has_uncategorized_skills(master: dict) -> bool:
     return any(s.get("name") and not s.get("category") for s in master.get("skills", []) or [])
 
 
+def featured_experience(master: dict, track: str) -> list[dict]:
+    """Experience entries marked `always_include_for: [<track>]` in
+    master_resume.yaml. They must appear on every resume tailored for that
+    track, and the one-page trim never drops them."""
+    featured = []
+    for exp in master.get("experience", []) or []:
+        tracks = exp.get("always_include_for") or []
+        if isinstance(tracks, str):
+            tracks = [tracks]
+        if track.lower() in {str(t).strip().lower() for t in tracks}:
+            featured.append(exp)
+    return featured
+
+
 def master_skills_by_category(master: dict) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
     for s in master.get("skills", []) or []:

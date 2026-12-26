@@ -168,16 +168,22 @@ def projects_from_content(tailored_content: dict, master_resume: dict) -> list[d
     return copy.deepcopy(master_resume.get("projects", []) or [])
 
 
-def _resume_context(tailored_content: dict, master_resume: dict) -> dict:
+def _resume_context(
+    tailored_content: dict, master_resume: dict, featured: list[dict] | None = None
+) -> dict:
+    featured_keys = {(e.get("company"), e.get("title")) for e in featured or []}
+    experience = _merge_experience(
+        tailored_content.get("experience", []), master_resume.get("experience", [])
+    )
+    for entry in experience:
+        entry["featured"] = (entry["company"], entry["title"]) in featured_keys
     return {
         "contact": master_resume.get("contact", {}),
         "summary": tailored_content.get("summary", ""),
         # Fixed opening the summary is cut back to (never below) when trimming.
         "summary_opening": summary_opening(master_resume),
         "skill_groups": skill_groups_from_content(tailored_content),
-        "experience": _merge_experience(
-            tailored_content.get("experience", []), master_resume.get("experience", [])
-        ),
+        "experience": experience,
         "education": _format_education(master_resume.get("education", []) or []),
         "certifications": _format_certifications(master_resume.get("certifications", []) or []),
         "projects": projects_from_content(tailored_content, master_resume),
@@ -202,7 +208,8 @@ def _trim_once(ctx: dict, projects_first: bool = False) -> str | None:
       4. bullets down to 1 per job
       5. whole projects / whole jobs, last first -- whichever section is
          NOT leading the page (projects_first) is cut first, protecting
-         whatever section the reader sees first
+         whatever section the reader sees first. Jobs marked
+         always_include_for this track are never dropped
       6. the summary, cut back to its fixed opening (resume.summary_opening),
          or removed if the master resume has no fixed opening
     """
@@ -247,8 +254,11 @@ def _trim_once(ctx: dict, projects_first: bool = False) -> str | None:
         return None
 
     def drop_whole_job() -> str | None:
-        if len(experience) > 1:
-            removed = experience.pop()
+        # The lead job always stays, and so do featured ones.
+        for i in range(len(experience) - 1, 0, -1):
+            if experience[i].get("featured"):
+                continue
+            removed = experience.pop(i)
             return f"job {removed['title']}, {removed['company']}"
         return None
 
@@ -299,16 +309,21 @@ def _render_resume_document(ctx: dict, layout: dict, projects_first: bool = Fals
 
 
 def render_resume_pdf_one_page(
-    tailored_content: dict, master_resume: dict, output_path: Path, projects_first: bool = False
+    tailored_content: dict,
+    master_resume: dict,
+    output_path: Path,
+    projects_first: bool = False,
+    featured: list[dict] | None = None,
 ) -> ResumeRender:
     """Render the resume, shrinking it until it fits on one page.
 
     Tightens the layout first (no content lost), then trims the
     lowest-priority content one item at a time at the tightest layout.
     If it still can't fit (only contact, education, certs and one bullet
-    left), it writes the shortest version and logs a warning.
+    left), it writes the shortest version and logs a warning. `featured`
+    jobs (resume.featured_experience) are never dropped to save space.
     """
-    ctx = _resume_context(tailored_content, master_resume)
+    ctx = _resume_context(tailored_content, master_resume, featured)
     trimmed: list[str] = []
 
     doc = None
