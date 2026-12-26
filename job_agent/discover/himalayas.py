@@ -25,7 +25,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from job_agent.discover.base import RawJob, SourceFetcher
+from job_agent.discover.base import REMOTE, RawJob, SourceFetcher
 from job_agent.discover.filters import _OTHER_STATE_NAMES, classify_track
 from job_agent.discover.ghost import parse_posted_at
 from job_agent.discover.greenhouse import USER_AGENT, strip_html
@@ -154,6 +154,7 @@ class HimalayasFetcher(SourceFetcher):
             url=url,
             location="Remote, United States" if countries else "Remote",
             remote=True,
+            workplace=REMOTE,
             description_raw=strip_html(posting.get("description") or ""),
             posted_at=_posted_at(posting),
         )

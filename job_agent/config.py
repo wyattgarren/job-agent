@@ -23,6 +23,8 @@ class PathSettings(BaseModel):
 
 
 class LocationFilterSettings(BaseModel):
+    # False drops fully remote jobs everywhere and skips sources marked
+    # remote_only in sources.yaml. Hybrid jobs always count as office jobs.
     accept_remote_us: bool = True
     accept_bare_georgia: bool = True
     # region label -> list of city names, purely organizational -- matching

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import httpx
 
-from job_agent.discover.base import RawJob, SourceFetcher
+from job_agent.discover.base import RawJob, SourceFetcher, parse_workplace
 from job_agent.discover.ghost import parse_posted_at
 from job_agent.discover.greenhouse import USER_AGENT, strip_html
 from job_agent.models import ATSType
@@ -41,6 +41,7 @@ class LeverFetcher(SourceFetcher):
             url=job["hostedUrl"],
             location=location_name,
             remote=remote,
+            workplace=parse_workplace(job.get("workplaceType")),
             description_raw=description,
             posted_at=parse_posted_at(job.get("createdAt")),  # epoch ms
         )

@@ -10,7 +10,7 @@ from sqlmodel import select
 
 import job_agent.discover.icims as icims_module
 import job_agent.discover.successfactors as sf_module
-from job_agent.config import Settings, load_settings
+from job_agent.config import LocationFilterSettings, Settings, load_settings
 from job_agent.discover import pipeline as pipeline_module
 from job_agent.discover.filters import matches_location
 from job_agent.discover.liveness import check_successfactors_alive
@@ -163,7 +163,8 @@ def test_fetch_jobs_remote_location():
     page = AFLAC_JOB.replace('content="GA, US, 31999"', 'content="Remote, US, 31999"')
     [job] = _fetcher(Transport({AV_URL: httpx.Response(200, text=page)})).fetch_jobs(SOURCE)
     assert job.remote is True
-    assert matches_location(job, load_settings().filters.location)
+    assert matches_location(job, LocationFilterSettings())
+    assert not matches_location(job, load_settings().filters.location)
 
 
 def test_aflac_columbus_is_outside_configured_areas():
@@ -291,4 +292,5 @@ def test_aflac_remote_or_label_counts_as_remote_us():
     [job] = _fetcher(transport).fetch_jobs(dict(SOURCE, name="Aflac", location_aliases=aliases))
     assert job.location == "Remote"
     assert job.remote is True
-    assert matches_location(job, load_settings().filters.location)
+    assert matches_location(job, LocationFilterSettings())
+    assert not matches_location(job, load_settings().filters.location)

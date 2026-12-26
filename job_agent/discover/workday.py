@@ -8,10 +8,11 @@ from urllib.parse import urlparse
 import httpx
 
 from job_agent.config import LocationFilterSettings, get_settings
-from job_agent.discover.base import RawJob, SourceFetcher
+from job_agent.discover.base import RawJob, SourceFetcher, parse_workplace
 from job_agent.discover.filters import (
     matches_ai_title,
     matches_location,
+    mentions_remote,
     names_place_outside_georgia,
 )
 from job_agent.discover.ghost import parse_posted_at
@@ -161,6 +162,8 @@ def _resolve_location(
         return True, True
     if names_place_outside_georgia(resolved):
         return False, False
+    if not location_filter.accept_remote_us and mentions_remote(resolved or ""):
+        return False, False  # "Remote - USA" isn't an unknown place, it's a remote job
     return True, False
 
 
@@ -274,6 +277,8 @@ class WorkdayFetcher(SourceFetcher):
                     url=info.get("externalUrl") or f"https://{host}{posting['externalPath']}",
                     location=location_text,
                     remote=_is_remote_text(location_text or ""),
+                    # Only on boards that show a "Remote Type" field.
+                    workplace=parse_workplace(info.get("remoteType") or posting.get("remoteType")),
                     description_raw=strip_html(info.get("jobDescription", "")),
                     location_verified=verified,
                     location_prefiltered=True,

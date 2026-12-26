@@ -34,7 +34,7 @@ from xml.etree import ElementTree
 
 import httpx
 
-from job_agent.discover.base import RawJob, SourceFetcher
+from job_agent.discover.base import REMOTE, RawJob, SourceFetcher
 from job_agent.discover.filters import matches_ai_title
 from job_agent.discover.ghost import parse_posted_at
 from job_agent.discover.greenhouse import USER_AGENT, strip_html
@@ -282,6 +282,7 @@ class IcimsFetcher(SourceFetcher):
             url=posting["url"],
             location=location,
             remote=remote,
+            workplace=REMOTE if remote else None,
             description_raw=strip_html(data.get("description", "")),
             posted_at=parse_posted_at(data.get("datePosted")),
         )

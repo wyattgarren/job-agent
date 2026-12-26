@@ -62,7 +62,7 @@ def runs_page(
             # The run may not hold the lock yet; refresh anyway.
             "just_started": run == "started",
             "runs": recent_runs(session),
-            "source_problems": sum(1 for r in _source_rows(session) if r.level in ("dead", "warn")),
+            "source_problems": sum(1 for r in _source_rows(session, settings) if r.level in ("dead", "warn")),
             "schedule": settings.schedule,
             "applied_count": applied_count(session),
             "ready_to_apply_count": ready_to_apply_count(session),
@@ -70,13 +70,18 @@ def runs_page(
     )
 
 
-def _source_rows(session: Session):
-    return build_source_health(session, configured_sources(load_sources()))
+def _source_rows(session: Session, settings: Settings):
+    sources = configured_sources(load_sources(), settings.filters.location.accept_remote_us)
+    return build_source_health(session, sources)
 
 
 @router.get("/sources", response_class=HTMLResponse)
-def sources_page(request: Request, session: Session = Depends(session_dependency)):
-    rows = _source_rows(session)
+def sources_page(
+    request: Request,
+    session: Session = Depends(session_dependency),
+    settings: Settings = Depends(settings_dependency),
+):
+    rows = _source_rows(session, settings)
     return templates.TemplateResponse(
         request,
         "sources.html.jinja",

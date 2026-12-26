@@ -26,6 +26,7 @@ from job_agent.discover.base import RawJob
 from job_agent.discover.filters import (
     classify_track,
     has_whole_word,
+    is_fully_remote,
     is_other_state_territory,
     matches_location,
     names_georgia,
@@ -107,6 +108,8 @@ def find_miss(job: RawJob, source_cfg: dict, settings: Settings) -> Miss | None:
     """The one rule that dropped this posting, or None if it passed them
     all, failed more than one, or was never relevant."""
     filters = settings.filters
+    if not filters.location.accept_remote_us and is_fully_remote(job):
+        return None  # remote is a choice, not a rule that might be too strict
     sales_keywords = source_cfg.get("sales_keywords", [])
     track = classify_track(
         job, source_cfg.get("keywords", []), filters.ambiguous_titles,

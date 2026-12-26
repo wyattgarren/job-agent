@@ -1,6 +1,6 @@
 # job-agent
 
-A local app that discovers entry-level IT jobs (plus separate tracks for entry-level AI and automation jobs and tech sales jobs) from public Greenhouse, Lever, Ashby, Workday, iCIMS, SAP SuccessFactors and USAJobs job boards, plus University System of Georgia schools on OneUSG Careers and remote jobs from many employers through the Himalayas API (SmartRecruiters and RSS news feeds are supported too, but no such sources are configured right now),
+A local app that discovers entry-level IT jobs (plus separate tracks for entry-level AI and automation jobs and tech sales jobs) from public Greenhouse, Lever, Ashby, Workday, iCIMS, SAP SuccessFactors and USAJobs job boards, plus University System of Georgia schools on OneUSG Careers and, if you turn remote jobs on, many employers' remote jobs through the Himalayas API (SmartRecruiters and RSS news feeds are supported too, but no such sources are configured right now),
 scores them against your resume, shows which skills and certifications employers keep asking for that
 you don't have yet, and tailors a one-page resume and cover letter per job. You review each job in the
 dashboard, approve the ones worth it, and apply on the real posting yourself.
@@ -88,6 +88,11 @@ you need at least 4 categories, 5 at most on any one resume: a tailored resume p
 labeled lines, using only your own categories. If any skill has no category, tailoring stops with one
 clear flag instead of guessing; see `data/master_resume.example.yaml` for the format. Edit `config/sources.yaml` with the Greenhouse boards you want to watch,
 and `config/settings.yaml` for the score threshold, rate limit, and location filters.
+
+Right now it looks for hybrid and in-person jobs only: `filters.location.accept_remote_us` is `false`.
+Fully remote jobs are dropped (a job that says hybrid, or lists a Georgia office as well, stays), ones
+already waiting in the queue are rejected on the next run unless you approved them, and the
+remote-only Himalayas source isn't fetched. Set it to `true` to include remote US jobs again.
 
 ## Usage
 
@@ -329,7 +334,7 @@ matches, and the RSS feed counts every item, news included. Rows older than 60 d
 pytest
 ```
 
-1029 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
+1063 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
 Lever, Workday, and USAJobs APIs, the iCIMS and SuccessFactors sitemaps and posting pages, the OneUSG job search, the GCSU RSS feed, the `claude` CLI) were
 verified by hand during development and are then exercised in tests against saved fixtures or
 mocks. The Ashby and SmartRecruiters fixtures are built from each vendor's published API docs and
