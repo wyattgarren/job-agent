@@ -4,7 +4,7 @@ import re
 
 from job_agent.config import LocationFilterSettings
 from job_agent.discover.base import REMOTE, RawJob
-from job_agent.models import ATSType, JobTrack
+from job_agent.models import ATSType, Job, JobTrack
 
 # Word-boundary so "Gary, IN" or "Georgian cuisine" never match.
 _GA_STATE_RE = re.compile(r"\bga\.?\b|\bgeorgia\b")
@@ -284,10 +284,24 @@ def is_fully_remote(job: RawJob) -> bool:
     lists an office ("Atlanta, GA; Remote")."""
     if job.workplace:
         return job.workplace == REMOTE
-    if _REMOTE_TITLE_RE.search(job.title.lower()):
+    return reads_as_remote(job.title, job.location)
+
+
+def reads_as_remote(title: str, location: str | None) -> bool:
+    """is_fully_remote by wording alone, for rows with no workplace field."""
+    if _REMOTE_TITLE_RE.search(title.lower()):
         return True
-    places = [p for p in (job.location or "").lower().split(";") if p.strip()]
+    places = [p for p in (location or "").lower().split(";") if p.strip()]
     return bool(places) and all(_is_remote_place(p) for p in places)
+
+
+def is_stored_job_remote(job: Job) -> bool:
+    """is_fully_remote for a job already in the database, which keeps only
+    the remote flag. If its location doesn't mention remote, the flag came
+    from the source's own workplace field."""
+    if job.remote and not mentions_remote(job.location or ""):
+        return True
+    return reads_as_remote(job.title, job.location)
 
 
 def _is_bare_georgia(location_lower: str, has_ga: bool) -> bool:

@@ -11,8 +11,8 @@ from sqlmodel import Session, select
 
 from job_agent.config import Settings, load_sources
 from job_agent.discover.ashby import AshbyFetcher
-from job_agent.discover.base import REMOTE, RawJob
-from job_agent.discover.filters import filter_jobs, is_fully_remote
+from job_agent.discover.base import RawJob
+from job_agent.discover.filters import filter_jobs, is_stored_job_remote
 from job_agent.discover.ghost import (
     check_red_flags,
     collapse_reposts,
@@ -496,15 +496,7 @@ def _reject_stored_remote_jobs(session: Session, settings: Settings) -> None:
     Wyatt brought back himself stay."""
     count = 0
     for job in session.exec(select(Job).where(Job.state.in_(_REMOTE_CLEANUP_STATES))).all():
-        # A stored job keeps only the remote flag. If its location doesn't
-        # mention remote, the flag came from the source's workplace field.
-        flagged = job.remote and "remote" not in (job.location or "").lower()
-        raw = RawJob(
-            external_id=job.external_id or "", ats_type=job.ats_type, company=job.company,
-            title=job.title, url=job.url, location=job.location, remote=job.remote,
-            description_raw="", workplace=REMOTE if flagged else None,
-        )
-        if is_fully_remote(raw) and not was_brought_back(session, job.id):
+        if is_stored_job_remote(job) and not was_brought_back(session, job.id):
             transition(session, job, JobState.REJECTED, "fully remote (looking for hybrid or in-person)", settings)
             count += 1
     if count:

@@ -92,7 +92,7 @@ and `config/settings.yaml` for the score threshold, rate limit, and location fil
 Right now it looks for hybrid and in-person jobs only: `filters.location.accept_remote_us` is `false`.
 Fully remote jobs are dropped (a job that says hybrid, or lists a Georgia office as well, stays), ones
 already waiting in the queue are rejected on the next run unless you approved them, and the
-remote-only Himalayas source isn't fetched. Set it to `true` to include remote US jobs again.
+remote-only Himalayas source isn't fetched. The Screened out page hides remote jobs too. Set it to `true` to include remote US jobs again.
 
 ## Usage
 
@@ -334,7 +334,7 @@ matches, and the RSS feed counts every item, news included. Rows older than 60 d
 pytest
 ```
 
-1063 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
+1064 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
 Lever, Workday, and USAJobs APIs, the iCIMS and SuccessFactors sitemaps and posting pages, the OneUSG job search, the GCSU RSS feed, the `claude` CLI) were
 verified by hand during development and are then exercised in tests against saved fixtures or
 mocks. The Ashby and SmartRecruiters fixtures are built from each vendor's published API docs and
