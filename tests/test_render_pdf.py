@@ -188,3 +188,35 @@ def test_render_cover_letter_pdf_strips_duplicate_signoff(tmp_path: Path):
 
     text = _extract_text(output_path)
     assert text.count("Sincerely") == 1
+
+
+def test_skill_groups_are_spaced_like_a_list_not_like_paragraphs(tmp_path: Path):
+    """Regression: skill groups had the default 1em paragraph margins, which
+    left a blank line's worth of space between them."""
+    content = {
+        **RENDER_TAILORED,
+        "skill_groups": [
+            {"label": "Support", "skills": ["Customer service"]},
+            {"label": "Systems", "skills": ["Windows"]},
+            {"label": "Networking", "skills": ["DNS"]},
+        ],
+    }
+    output_path = tmp_path / "resume.pdf"
+    render_resume_pdf(content, RENDER_MASTER, output_path)
+
+    baselines: dict[str, float] = {}
+
+    def record(text, cm, tm, font, size):
+        for label in ("Support:", "Systems:", "Networking:"):
+            if label in text:
+                # tm is relative to cm (WeasyPrint flips and scales the page).
+                baselines[label] = tm[4] * cm[1] + tm[5] * cm[3] + cm[5]
+
+    PdfReader(str(output_path)).pages[0].extract_text(visitor_text=record)
+
+    gaps = [
+        abs(baselines["Support:"] - baselines["Systems:"]),
+        abs(baselines["Systems:"] - baselines["Networking:"]),
+    ]
+    # 10.5pt text: a single line plus a small gap, well under two lines.
+    assert all(10 < gap < 18 for gap in gaps), gaps
