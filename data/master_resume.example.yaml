@@ -52,6 +52,8 @@ education:
     honors:
       - "Dean's List, 4 semesters"
 
+# Optional: add `always_include_for: [sales]` (or it, ai) to an entry to
+# keep that job on every resume tailored for that track.
 experience:
   - company: "Lakeview University IT Services"
     title: "Help Desk Technician"

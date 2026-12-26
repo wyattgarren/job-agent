@@ -258,7 +258,7 @@ def test_tailor_job_passes_projects_first_for_it_and_ai_tracks_and_not_for_sales
     seen_kwargs = {}
     real_render = pipeline_module.render_resume_pdf_one_page
 
-    def spy_render(content, master, path, projects_first=False):
+    def spy_render(content, master, path, projects_first=False, featured=None):
         seen_kwargs["projects_first"] = projects_first
         return real_render(content, master, path, projects_first=projects_first)
 
@@ -315,7 +315,7 @@ def test_tailor_job_flags_needs_human_when_resume_overflows_one_page(session, mo
     )
     monkeypatch.setattr(pipeline_module, "get_llm_client", lambda settings: object())
 
-    def fake_render(content, master, path, projects_first=False):
+    def fake_render(content, master, path, projects_first=False, featured=None):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"%PDF-fake")
         return ResumeRender(path=path, pages=2, layout="tight", trimmed=["everything possible"], content=content)
