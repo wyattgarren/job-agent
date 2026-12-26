@@ -6,6 +6,24 @@ from datetime import datetime
 
 from job_agent.models import ApplyMode, ATSType, JobTrack
 
+# Values for RawJob.workplace.
+REMOTE = "remote"
+HYBRID = "hybrid"
+ONSITE = "onsite"
+
+_WORKPLACES = {
+    "remote": REMOTE, "fully remote": REMOTE, "100% remote": REMOTE,
+    "virtual": REMOTE, "fully virtual": REMOTE,
+    "hybrid": HYBRID, "hybrid remote": HYBRID,
+    "onsite": ONSITE, "on-site": ONSITE, "on site": ONSITE,
+}
+
+
+def parse_workplace(value: object) -> str | None:
+    """A source's own workplace label ("Remote", "On-site"...). Anything
+    unfamiliar ("Remote Eligible", "unspecified") is None, not a guess."""
+    return _WORKPLACES.get(value.strip().lower()) if isinstance(value, str) else None
+
 
 @dataclass
 class RawJob:
@@ -53,6 +71,9 @@ class RawJob:
     # The posting's id on the listing page, when that differs from
     # external_id (Workday lists a path, its detail page a requisition id).
     listing_key: str | None = None
+    # REMOTE, HYBRID or ONSITE when the source has a field that says so,
+    # else None and filters.is_fully_remote goes by the wording.
+    workplace: str | None = None
 
     @property
     def key(self) -> str:

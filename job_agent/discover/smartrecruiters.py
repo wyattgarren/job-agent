@@ -4,7 +4,7 @@ import time
 
 import httpx
 
-from job_agent.discover.base import RawJob, SourceFetcher
+from job_agent.discover.base import HYBRID, REMOTE, RawJob, SourceFetcher
 from job_agent.discover.filters import keyword_in_text
 from job_agent.discover.ghost import parse_posted_at
 from job_agent.discover.greenhouse import USER_AGENT, strip_html
@@ -134,6 +134,7 @@ class SmartRecruitersFetcher(SourceFetcher):
             url=f"https://jobs.smartrecruiters.com/{company_id}/{posting_id}",
             location=smartrecruiters_location(location),
             remote=bool(location.get("remote")),
+            workplace=HYBRID if location.get("hybrid") else REMOTE if location.get("remote") else None,
             description_raw=description,
             # releasedDate is on the list response, so every posting has it,
             # not just title matches. SmartRecruiters keeps "active" postings

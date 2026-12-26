@@ -591,9 +591,9 @@ sources:
 
   # Aflac posts most jobs as "GA, US, 31999" -- its Columbus, GA
   # headquarters ZIP -- with no city. The alias names it Columbus, which
-  # isn't in the configured areas, so only Aflac's remote US roles (IT
-  # apprentice, support analyst...) get through. Add Columbus to
-  # settings.yaml's georgia_cities to see the on-site ones too.
+  # isn't in the configured areas. Add Columbus to settings.yaml's
+  # georgia_cities to see those jobs. Aflac's remote US roles only get
+  # through while accept_remote_us is true there.
   #
   # Those remote roles are posted as "Remote, OR", which reads as Oregon,
   # but the postings say remote "within the continental US" (all 6 checked
@@ -805,6 +805,8 @@ sources:
   # what's left over is picked up by later runs.
   - name: "Himalayas"
     ats: himalayas
+    # Skipped while filters.location.accept_remote_us is false.
+    remote_only: true
     apply_mode: manual
     manual_apply_reason: "Apply through the Himalayas link"
     search_queries:

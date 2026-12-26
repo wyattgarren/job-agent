@@ -138,3 +138,25 @@ def test_bring_back_near_miss_waits_for_the_next_run(client):
         assert session.get(NearMiss, row_id).requested_at is not None
         assert session.exec(select(Job)).all() == []
     assert test_client.post("/screened-out/near-misses/999/bring-back").status_code == 404
+
+
+def test_remote_jobs_are_hidden_when_not_wanted(client):
+    test_client, db_path = client
+    settings = Settings()
+    test_client.app.dependency_overrides[settings_dependency] = lambda: settings
+    low = "score 35 below stretch threshold 40"
+    _rejected(db_path, "Office", low)
+    _rejected(db_path, "Flagged", low, remote=True)  # Atlanta, but the source's field says remote
+    _rejected(db_path, "Helper (Remote)", low)
+    _near_miss(db_path, location="Remote, OR")
+
+    settings.filters.location.accept_remote_us = False
+    text = test_client.get("/screened-out").text
+    assert "Office" in text
+    for hidden in ["Flagged", "Helper (Remote)", "Asset Administrator"]:
+        assert hidden not in text
+
+    settings.filters.location.accept_remote_us = True
+    text = test_client.get("/screened-out").text
+    for shown in ["Office", "Flagged", "Helper (Remote)", "Asset Administrator"]:
+        assert shown in text

@@ -160,12 +160,14 @@ def build_source_health(
     return rows
 
 
-def configured_sources(sources_cfg: dict) -> list[tuple[str, str]]:
+def configured_sources(sources_cfg: dict, accept_remote: bool = True) -> list[tuple[str, str]]:
     """(name, ats) for each board in sources.yaml, named the same way
-    run_discovery names them."""
+    run_discovery names them. With accept_remote False, the remote_only
+    boards it skips are left out."""
     return [
         (cfg.get("name") or cfg.get("board_token", "unknown"), str(cfg.get("ats", "")))
         for cfg in sources_cfg.get("sources", [])
+        if accept_remote or not cfg.get("remote_only")
     ]
 
 

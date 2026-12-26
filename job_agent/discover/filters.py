@@ -3,8 +3,8 @@ from __future__ import annotations
 import re
 
 from job_agent.config import LocationFilterSettings
-from job_agent.discover.base import RawJob
-from job_agent.models import ATSType, JobTrack
+from job_agent.discover.base import REMOTE, RawJob
+from job_agent.models import ATSType, Job, JobTrack
 
 # Word-boundary so "Gary, IN" or "Georgian cuisine" never match.
 _GA_STATE_RE = re.compile(r"\bga\.?\b|\bgeorgia\b")
@@ -252,6 +252,58 @@ def _is_remote_us(location_lower: str) -> bool:
     return False
 
 
+_REMOTE_WORD_RE = re.compile(r"(?<![a-z])(?:remote|virtual|work from home)(?![a-z])")
+# Wording that says there is also an office: "Hybrid/Remote", "Atlanta, GA
+# or Remote", "Remote Eligible". ", OR" is Oregon ("Remote, OR"), so "or"
+# doesn't count after a comma.
+_OFFICE_TOO_RE = re.compile(
+    r"\bhybrid\b|\bon-?\s?site\b|\bin[- ](?:office|person)\b|\b(?:eligible|optional|option|flexible|friendly)\b"
+    r"|(?<!,)\sor\s|/"
+)
+# "(Remote)", "(100% Remote, US)", "... - Remote" or "Remote - ...". Not
+# "Remote Support Technician" or "Remote Desktop", which are the work itself.
+_REMOTE_TITLE_RE = re.compile(
+    r"\((?:fully |100% )?remote(?:\W+(?:usa?|united states|ga|georgia))?\)"
+    r"|[-\u2013\u2014|,:]\s*(?:fully |100% )?remote(?:\W+(?:usa?|united states))?\s*$"
+    r"|^(?:fully |100% )?remote\s*[-\u2013\u2014|:]"
+)
+
+
+def mentions_remote(text: str) -> bool:
+    return bool(_REMOTE_WORD_RE.search(text.lower()))
+
+
+def _is_remote_place(place_lower: str) -> bool:
+    return mentions_remote(place_lower) and not _OFFICE_TOO_RE.search(place_lower)
+
+
+def is_fully_remote(job: RawJob) -> bool:
+    """True for a job with no office to go to. The source's own workplace
+    field decides when there is one; otherwise the title and location
+    wording does. Hybrid is never remote, and neither is a job that also
+    lists an office ("Atlanta, GA; Remote")."""
+    if job.workplace:
+        return job.workplace == REMOTE
+    return reads_as_remote(job.title, job.location)
+
+
+def reads_as_remote(title: str, location: str | None) -> bool:
+    """is_fully_remote by wording alone, for rows with no workplace field."""
+    if _REMOTE_TITLE_RE.search(title.lower()):
+        return True
+    places = [p for p in (location or "").lower().split(";") if p.strip()]
+    return bool(places) and all(_is_remote_place(p) for p in places)
+
+
+def is_stored_job_remote(job: Job) -> bool:
+    """is_fully_remote for a job already in the database, which keeps only
+    the remote flag. If its location doesn't mention remote, the flag came
+    from the source's own workplace field."""
+    if job.remote and not mentions_remote(job.location or ""):
+        return True
+    return reads_as_remote(job.title, job.location)
+
+
 def _is_bare_georgia(location_lower: str, has_ga: bool) -> bool:
     """True when the location names Georgia/GA but no specific city at all
     (e.g. just "Georgia", or "Remote, GA") -- distinct from naming some
@@ -266,6 +318,13 @@ def _is_bare_georgia(location_lower: str, has_ga: bool) -> bool:
 
 def matches_location(job: RawJob, location_filter: LocationFilterSettings) -> bool:
     location_lower = (job.location or "").lower()
+
+    if not location_filter.accept_remote_us:
+        if is_fully_remote(job):
+            return False
+        if not job.workplace:
+            # "Austin, TX; Remote, GA" has an office, but not in Georgia.
+            location_lower = ";".join(p for p in location_lower.split(";") if not _is_remote_place(p))
 
     if location_filter.accept_remote_us and job.remote and _is_remote_us(location_lower):
         return True
@@ -371,6 +430,8 @@ def filter_jobs(
         track = classify_track(job, keywords, ambiguous_titles, sales_keywords, ai_keywords)
         if track is None:
             continue
+        if not location_filter.accept_remote_us and is_fully_remote(job):
+            continue  # also for prefiltered jobs: the fetcher may only know the city
         if not (job.location_prefiltered or matches_location(job, location_filter)):
             continue
         excludes = title_exclude

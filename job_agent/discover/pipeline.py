@@ -12,7 +12,7 @@ from sqlmodel import Session, select
 from job_agent.config import Settings, load_sources
 from job_agent.discover.ashby import AshbyFetcher
 from job_agent.discover.base import RawJob
-from job_agent.discover.filters import filter_jobs
+from job_agent.discover.filters import filter_jobs, is_stored_job_remote
 from job_agent.discover.ghost import (
     check_red_flags,
     collapse_reposts,
@@ -88,6 +88,10 @@ _AGE_EXPIRABLE_STATES = {
     JobState.DISCOVERED,
     JobState.SCORED,
 }
+
+# Jobs still waiting on the agent or on Wyatt's review. APPROVED is left
+# out: he already said yes to those.
+_REMOTE_CLEANUP_STATES = _EXPIRABLE_STATES - {JobState.APPROVED}
 
 _BASE_BACKOFF_SECONDS = 60
 _MAX_BACKOFF_SECONDS = 3600
@@ -487,6 +491,18 @@ def _expire_closed_himalayas_jobs(session: Session, settings: Settings, fetcher)
             time.sleep(settings.rate_limit_seconds)
 
 
+def _reject_stored_remote_jobs(session: Session, settings: Settings) -> None:
+    """Clear out remote jobs found while they were still accepted. Ones
+    Wyatt brought back himself stay."""
+    count = 0
+    for job in session.exec(select(Job).where(Job.state.in_(_REMOTE_CLEANUP_STATES))).all():
+        if is_stored_job_remote(job) and not was_brought_back(session, job.id):
+            transition(session, job, JobState.REJECTED, "fully remote (looking for hybrid or in-person)", settings)
+            count += 1
+    if count:
+        logger.info("Rejected %d stored fully remote job(s)", count)
+
+
 def run_discovery(session: Session, settings: Settings) -> list[Job]:
     sources_cfg = load_sources()
     discovered: list[Job] = []
@@ -500,7 +516,13 @@ def run_discovery(session: Session, settings: Settings) -> list[Job]:
     def record(name: str, ats: ATSType, status: SourceRunStatus, **counts) -> None:
         record_source_run(session, run_started_at, name, ats.value, status, **counts)
 
+    accept_remote = settings.filters.location.accept_remote_us
+    if not accept_remote:
+        _reject_stored_remote_jobs(session, settings)
+
     for source_cfg in sources_cfg.get("sources", []):
+        if source_cfg.get("remote_only") and not accept_remote:
+            continue
         source_name = source_cfg.get("name") or source_cfg.get("board_token", "unknown")
 
         ats = ATSType(source_cfg["ats"])

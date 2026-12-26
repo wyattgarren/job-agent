@@ -22,6 +22,7 @@ from job_agent.dashboard.view_helpers import (
     for_track,
     ready_to_apply_count,
 )
+from job_agent.discover.filters import is_stored_job_remote, reads_as_remote
 from job_agent.models import Job, JobState, NearMiss, StateTransition, utcnow
 
 router = APIRouter()
@@ -74,7 +75,12 @@ def _scored_out(session: Session, track, days: int) -> list[ScoredOut]:
 
 
 @router.get("/screened-out", response_class=HTMLResponse)
-def screened_out(request: Request, days: int = 14, session: Session = Depends(session_dependency)):
+def screened_out(
+    request: Request,
+    days: int = 14,
+    session: Session = Depends(session_dependency),
+    settings: Settings = Depends(settings_dependency),
+):
     track = current_track(request)
     scored_out = _scored_out(session, track, days)
     query = select(NearMiss).where(NearMiss.job_id.is_(None))
@@ -84,6 +90,10 @@ def screened_out(request: Request, days: int = 14, session: Session = Depends(se
     near = session.exec(
         query.order_by(NearMiss.requested_at.is_(None), NearMiss.first_seen.desc(), NearMiss.id)
     ).all()
+    if not settings.filters.location.accept_remote_us:
+        # Hidden, not deleted, so turning remote jobs back on shows them again.
+        scored_out = [row for row in scored_out if not is_stored_job_remote(row.job)]
+        near = [row for row in near if row.requested_at or not reads_as_remote(row.title, row.location)]
     return templates.TemplateResponse(
         request,
         "screened_out.html.jinja",

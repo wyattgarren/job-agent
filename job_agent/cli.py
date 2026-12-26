@@ -198,7 +198,8 @@ def cmd_sources(args: argparse.Namespace) -> None:
     settings = get_settings()
     init_db(settings.database_path)
     with get_session(settings.database_path) as session:
-        rows = build_source_health(session, configured_sources(load_sources()), recent=args.runs)
+        sources = configured_sources(load_sources(), settings.filters.location.accept_remote_us)
+        rows = build_source_health(session, sources, recent=args.runs)
     print(format_source_health(rows))
 
 

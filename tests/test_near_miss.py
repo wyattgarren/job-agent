@@ -48,7 +48,9 @@ def _settings() -> Settings:
     ],
 )
 def test_one_rule_away_is_a_near_miss(title, location, rule, track):
-    miss = find_miss(_raw(title, location), SOURCE, _settings())
+    settings = _settings()
+    settings.filters.location.accept_remote_us = True
+    miss = find_miss(_raw(title, location), SOURCE, settings)
     assert miss is not None
     assert (miss.rule, miss.track) == (rule, track)
 
@@ -64,6 +66,8 @@ def test_one_rule_away_is_a_near_miss(title, location, rule, track):
         ("Registered Nurse", "Atlanta, GA"),
         ("Budget Analyst", "Atlanta, GA"),
         ("Network Engineer III", "Atlanta, GA"),
+        ("IT Support Technician", "Remote, OR"),  # remote jobs aren't wanted
+        ("Software Asset Administrator", "Remote, GA"),
     ],
 )
 def test_matches_and_far_misses_are_not_listed(title, location):

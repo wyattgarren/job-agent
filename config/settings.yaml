@@ -154,7 +154,11 @@ filters:
     # true to drop those postings outright instead.
     reject_freemail_contact: false
   location:
-    accept_remote_us: true
+    # false = hybrid and in-person jobs only: fully remote jobs are dropped,
+    # ones already waiting in the queue are rejected on the next run, and
+    # sources marked remote_only (Himalayas) aren't fetched. true brings
+    # remote US jobs back.
+    accept_remote_us: false
     accept_bare_georgia: true
     # Edit these lists directly to add/remove cities. Region labels are just
     # for your own organization -- matching treats them as one combined list.

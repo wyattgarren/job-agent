@@ -6,7 +6,7 @@ import time
 import httpx
 
 from job_agent.config import LocationFilterSettings, get_settings
-from job_agent.discover.base import RawJob, SourceFetcher
+from job_agent.discover.base import REMOTE, RawJob, SourceFetcher
 from job_agent.discover.filters import _flatten_cities, _mentions_city
 from job_agent.discover.ghost import parse_posted_at
 from job_agent.discover.greenhouse import strip_html
@@ -93,7 +93,8 @@ class UsaJobsFetcher(SourceFetcher):
         location_modes: list[tuple[dict, bool]] = []
         if location_names:
             location_modes.append(({"LocationName": location_names, "Radius": str(radius_miles)}, False))
-        location_modes.append(({"RemoteIndicator": "True"}, True))
+        if self._location_filter.accept_remote_us:
+            location_modes.append(({"RemoteIndicator": "True"}, True))
 
         merged: dict[str, RawJob] = {}
         for term in search_terms:
@@ -181,8 +182,8 @@ class UsaJobsFetcher(SourceFetcher):
         per-site breakdown is PositionLocation (a list of {CityName,
         CountrySubDivisionCode, ...}), confirmed live to be populated even
         for those summary-text postings. Pass if any site is in a
-        configured Georgia city, or the posting is telework/remote eligible
-        regardless of site (confirmed live via UserArea.Details on real
+        configured Georgia city, or (when remote jobs are wanted) the
+        posting is telework/remote eligible regardless of site (confirmed live via UserArea.Details on real
         DISA/NOAA 2210 postings). If the array is empty/missing, there's
         nothing to check either way -- pass it through unverified rather
         than silently drop a posting we simply can't evaluate."""
@@ -198,7 +199,7 @@ class UsaJobsFetcher(SourceFetcher):
             for loc in locations
         )
         telework_or_remote = bool(details.get("TeleworkEligible")) or bool(details.get("RemoteIndicator"))
-        if ga_city_match or telework_or_remote:
+        if ga_city_match or (telework_or_remote and location_filter.accept_remote_us):
             return True, True
         return False, True
 
@@ -229,6 +230,8 @@ class UsaJobsFetcher(SourceFetcher):
             url=url,
             location=descriptor.get("PositionLocationDisplay"),
             remote=remote,
+            # Telework is part-time from home, so only this flag means remote.
+            workplace=REMOTE if remote or details.get("RemoteIndicator") else None,
             description_raw=strip_html(" ".join(p for p in description_parts if p)),
             location_prefiltered=location_prefiltered,
             location_verified=location_verified,
