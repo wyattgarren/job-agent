@@ -168,7 +168,7 @@ def test_cover_letter_boilerplate_does_not_false_positive():
         "experience": [],
         "cover_letter": (
             "Dear Hiring Team, I'm excited to apply. "
-            "I'm graduating in December 2026. Sincerely, Wyatt Garren"
+            "I graduated in December 2026. Sincerely, Wyatt Garren"
         ),
     }
     report = validate_tailored_content(tailored, MASTER, extra_allowed_terms=["IT Support Specialist", "GitLab"])
