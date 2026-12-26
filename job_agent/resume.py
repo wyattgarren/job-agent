@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
 import yaml
@@ -32,6 +33,21 @@ def summary_opening(resume: dict) -> str:
     summary = " ".join(str(resume.get("summary") or "").split())
     head, sep, _ = summary.partition(" seeking ")
     return head.strip() if sep else ""
+
+
+def has_graduated(resume: dict, today: date | None = None) -> bool:
+    """True once every education entry's grad_date ("YYYY-MM") has arrived.
+    The graduation month itself counts as graduated. A missing or
+    unreadable date returns False, so nothing is assumed."""
+    today = today or date.today()
+    months: list[tuple[int, int]] = []
+    for edu in resume.get("education") or []:
+        try:
+            year, month = str(edu.get("grad_date") or "").split("-")[:2]
+            months.append((int(year), int(month)))
+        except ValueError:
+            return False
+    return bool(months) and max(months) <= (today.year, today.month)
 
 
 def skill_categories(master: dict) -> list[str]:

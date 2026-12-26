@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from job_agent.resume import (
     UNCATEGORIZED_SKILLS,
     education_honors,
+    has_graduated,
     has_uncategorized_skills,
     skill_categories,
     summary_opening,
@@ -508,6 +509,36 @@ def check_summary_opening(summary: str, master: dict) -> list[FlagItem]:
     return [FlagItem(category="summary_opening", token=opening, field="summary")]
 
 
+_DEGREE = r"(?:B\.?B\.?A\b\.?|bachelor\S*(?: of (?:\w+ ){1,3}?\w+)?|degree|studies)"
+_MONTH = "(?:" + "|".join(sorted(_MONTH_NAMES)) + ")"
+# Wording that says the degree isn't finished yet. Finished forms ("after
+# completing my BBA", "worked 30 hours a week to finish my degree early")
+# must not match, so a bare "to finish" or "toward my degree" is allowed.
+_PENDING_GRADUATION_RE = re.compile(
+    r"(?i)\b(?:"
+    r"(?:will|about to|i['\u2019]ll) (?:soon )?graduate\b"
+    r"|(?<!after )(?<!since )graduating (?:in |this |next )?(?:soon|spring|summer|fall|winter|semester|year|"
+    + _MONTH + r")\b"
+    r"|(?:am|i['\u2019]m|currently|now) (?:currently |now |just |also )?(?:completing|finishing|pursuing|earning)"
+    r" (?:up )?(?:my |a |the )?" + _DEGREE
+    + r"|(?:will|about to|i['\u2019]ll|once i|when i|after i|until i) (?:soon )?(?:complete|finish|earn|receive)"
+    r" (?:my |a |the )?" + _DEGREE
+    + r"|work(?:ing)? towards? (?:my |a |the )?" + _DEGREE
+    + r"|(?:BBA|degree|bachelor['\u2019]?s)(?: in (?:\w+ ){1,4}?| )candidate\b"
+    r"|(?:expected|anticipated) (?:graduation|to graduate)\b"
+    r")"
+)
+
+
+def check_graduation_tense(text: str, field_name: str) -> list[FlagItem]:
+    """Only used once has_graduated(master) is true: the letter or summary
+    must not say graduation is still ahead."""
+    return [
+        FlagItem(category="graduation_tense", token=m.group(0), field=field_name)
+        for m in _PENDING_GRADUATION_RE.finditer(text)
+    ]
+
+
 def check_not_json_object(text: str, field_name: str) -> list[FlagItem]:
     """Catches an LLM answer that's still JSON-object-shaped (e.g.
     '{"screening_answer": "..."}') instead of plain text -- a real
@@ -563,6 +594,7 @@ def validate_tailored_content(
     )
     master_skills = _master_skill_set(master)
     master_sales_text = _sales_master_text(master)
+    graduated = has_graduated(master)
 
     flags: list[FlagItem] = []
 
@@ -587,6 +619,8 @@ def validate_tailored_content(
         flags += check_capitalized_terms(text, field_name, master_words, master_skills)
         flags += check_certification_claims(text, field_name, master)
         flags += check_sales_claims(text, field_name, master_sales_text)
+        if graduated and field_name in ("summary", "cover_letter"):
+            flags += check_graduation_tense(text, field_name)
 
     flags += check_summary_opening(tailored.get("summary", "") or "", master)
 

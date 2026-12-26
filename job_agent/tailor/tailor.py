@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from job_agent.llm.base import LLMClient, LLMError
 from job_agent.models import JobTrack
-from job_agent.resume import summary_opening
+from job_agent.resume import has_graduated, summary_opening
 from job_agent.tailor.validator import (
     ValidationReport,
     validate_tailored_content,
@@ -193,6 +193,16 @@ def summary_opening_guidance(master_resume: dict) -> str:
     )
 
 
+GRADUATED_GUIDANCE = (
+    "The candidate has ALREADY graduated: the degree is finished. In the "
+    "summary and cover letter, always write about it in the past tense (for "
+    "example, \"I graduated from ... with a ...\" or \"I earned my ...\"). "
+    "Never call the candidate a student or degree candidate, and never say "
+    "they are completing, finishing or working toward the degree, or will "
+    "graduate.\n\n"
+)
+
+
 def build_tailor_prompt(
     master_resume: dict, job_title: str, job_company: str, job_description: str, emphasis: str = ""
 ) -> str:
@@ -223,6 +233,7 @@ def build_tailor_prompt(
         + SKILL_GROUPS_GUIDANCE
         + PROJECTS_GUIDANCE
         + COVER_LETTER_BODY_GUIDANCE
+        + (GRADUATED_GUIDANCE if has_graduated(master_resume) else "")
         + summary_opening_guidance(master_resume) +
         f"MASTER RESUME (JSON):\n{json.dumps(master_resume)}\n\n"
         f"JOB TITLE: {job_title}\n"
@@ -240,6 +251,7 @@ _FLAG_HINTS = {
     "malformed_json": "an answer wrapped in JSON instead of plain text",
     "sales_claim": "a sales-experience word (quota, pipeline, deals, revenue...) the master resume never uses",
     "summary_opening": "the summary must start with exactly this text, word for word",
+    "graduation_tense": "the candidate has already graduated; say the degree is finished, in the past tense",
     "skill_group_count": "skill_groups must have 4 or 5 groups",
     "skill_group_label": "a skill-group label that isn't one of the master resume's real skill categories",
     "skill_group_membership": "a skill placed under a category that isn't its real category in the master resume",
