@@ -23,7 +23,15 @@ from job_agent.discover.ghost import check_red_flags
 from job_agent.gaps import build_gap_report
 from job_agent.llm.base import LLMResponse
 from job_agent.llm.prompts import SALES_SCORE_RESPONSE_SCHEMA, SCORE_RESPONSE_SCHEMA
-from job_agent.models import ATSType, Job, JobState, JobTrack, ScoreDetail
+from job_agent.models import (
+    ATSType,
+    FitTier,
+    Job,
+    JobState,
+    JobTrack,
+    ScoreDetail,
+    StateTransition,
+)
 from job_agent.runner.summary import build_scheduled_run_summary
 from job_agent.tailor.tailor import SALES_EMPHASIS
 
@@ -310,6 +318,78 @@ def test_commission_only_sales_job_gets_a_check_posting_flag(session, monkeypatc
 def test_sales_schema_extends_the_it_schema():
     assert set(SCORE_RESPONSE_SCHEMA["required"]) < set(SALES_SCORE_RESPONSE_SCHEMA["required"])
     assert "pay_structure" not in SCORE_RESPONSE_SCHEMA["properties"]
+
+
+# --- One-year stretch rule ---------------------------------------------------
+
+ONE_YEAR = {
+    "score": 35,
+    "required_min_years_experience": 1,
+    "missing_required_skills": ["1+ year of SDR/BDR sales experience"],
+    "gap_note": "The role requires 1 year of SDR experience, which the resume does not show.",
+}
+
+
+def _score_sales(session, monkeypatch, title="Business Development Representative",
+                 track=JobTrack.SALES, settings=None, **overrides):
+    parsed = _parsed(**{**ONE_YEAR, **overrides})
+    monkeypatch.setattr(score_module, "get_llm_client", lambda s: CapturingLLM(parsed))
+    job = _db_job(session, track, title=title)
+    return score_module.score_job(session, settings or Settings(), job, "resume", {})
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        ["1+ year of SDR/BDR sales experience"],
+        [],
+        ["high-volume outbound cold calling", "CRM experience (Salesforce, HubSpot, or similar)"],
+        ["B2B sales experience", "valid driver's license"],
+    ],
+)
+def test_one_year_tech_sdr_job_is_kept_as_stretch(session, monkeypatch, missing):
+    job = _score_sales(session, monkeypatch, missing_required_skills=missing)
+
+    assert job.state == JobState.SCORED
+    assert job.fit_tier == FitTier.STRETCH
+    assert job.score == 35  # the honest score is kept
+    assert job.fit_gap_note == ONE_YEAR["gap_note"]
+    reason = session.exec(select(StateTransition).where(StateTransition.job_id == job.id)).one().reason
+    assert "only gap is 1 year of sales experience" in reason
+
+
+def test_one_year_stretch_always_states_the_gap(session, monkeypatch):
+    job = _score_sales(session, monkeypatch, gap_note="")
+    assert "1 year of sales experience" in job.fit_gap_note
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"required_min_years_experience": 2},
+        {"required_min_years_experience": None},
+        {"is_tech_sales": False},
+        {"title": "Account Executive, SMB"},
+        {"title": "Help Desk Technician", "track": JobTrack.IT},
+        {"missing_required_skills": ["B2B sales experience", "Fluent Spanish"]},
+        {"missing_required_skills": ["Bilingual Spanish sales calls"]},
+        {"required_certifications": ["State insurance license"]},
+        {"settings": Settings(sales_stretch={"max_required_years": 0})},
+    ],
+)
+def test_other_low_scoring_jobs_are_still_rejected(session, monkeypatch, overrides):
+    assert _score_sales(session, monkeypatch, **overrides).state == JobState.REJECTED
+
+
+def test_one_year_rule_never_lowers_a_good_fit(session, monkeypatch):
+    job = _score_sales(session, monkeypatch, score=75)
+    assert job.fit_tier == FitTier.GOOD_FIT
+
+
+def test_pagerduty_is_a_sales_board_with_no_it_keywords():
+    source = next(s for s in load_sources()["sources"] if s["name"] == "PagerDuty")
+    assert source["ats"] == "greenhouse" and source["board_token"] == "pagerduty"
+    assert source["sales_keywords"] and not source.get("keywords")
 
 
 # --- Tailoring ---------------------------------------------------------------

@@ -8,7 +8,8 @@ from datetime import UTC, datetime, timedelta
 from sqlmodel import Session, select
 
 from job_agent.config import Settings
-from job_agent.models import FitTier, Job, JobState, StateTransition
+from job_agent.discover.filters import has_whole_word
+from job_agent.models import FitTier, Job, JobState, JobTrack, StateTransition
 from job_agent.tailor.validator import normalize
 from job_agent.transitions import was_brought_back
 
@@ -19,6 +20,9 @@ logger = logging.getLogger(__name__)
 # license (CDL) is a real credential, so that still blocks.
 _DRIVERS_LICENSE_RE = re.compile(r"\bdriv(?:er|ing)\b.*\blicen[cs]e", re.IGNORECASE)
 _COMMERCIAL_LICENSE_RE = re.compile(r"\bcdl\b|commercial", re.IGNORECASE)
+
+# "Fluent Spanish for sales calls" mentions sales but is its own gap.
+_SEPARATE_GAP_RE = re.compile(r"\bfluen|\bbilingual|\blanguage|\blicen[cs]e|\bdegree", re.IGNORECASE)
 
 _CAP_COUNTED_STATES = {
     JobState.SCORED,
@@ -93,6 +97,23 @@ def classify_tier(score: int, settings: Settings) -> FitTier | None:
     if score >= settings.stretch_threshold:
         return FitTier.STRETCH
     return None
+
+
+def is_one_year_sales_stretch(job: Job, parsed: dict, settings: Settings) -> bool:
+    """True for an entry-level tech sales job whose only gap is about a year
+    of sales experience. The model scores these just under
+    stretch_threshold, but employers often hire new graduates into them."""
+    rule = settings.sales_stretch
+    years = parsed.get("required_min_years_experience")
+    if job.track != JobTrack.SALES or not parsed.get("is_tech_sales"):
+        return False
+    if not years or years > rule.max_required_years or not has_whole_word(job.title, rule.titles):
+        return False
+    return all(
+        _is_ordinary_drivers_license(skill)
+        or (has_whole_word(skill, rule.experience_terms) and not _SEPARATE_GAP_RE.search(skill))
+        for skill in parsed.get("missing_required_skills") or []
+    )
 
 
 def _most_recent_scored_at(session: Session, job_id: int) -> datetime | None:

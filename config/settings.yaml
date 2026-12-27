@@ -18,6 +18,14 @@ hard_blockers:
   # "or demonstrated interest") is a blocker once you've graduated
   reject_internship_requiring_enrollment: true
 
+# An SDR, BDR or sales development job at a company selling technology is
+# kept as STRETCH, whatever its score, when the only thing missing is this
+# many years of sales experience. "1-2 years" counts as 1. Set 0 to turn it
+# off. The title and skill word lists are in job_agent/config.py
+# (SalesStretchSettings); add titles or experience_terms here to replace them.
+sales_stretch:
+  max_required_years: 1
+
 # Across SCORED/TAILORED/PENDING_APPROVAL/APPROVED/APPLIED jobs, never let more
 # than max_per_company qualify within window_days of being scored. When a
 # scoring run would push more than that through for one company, the
