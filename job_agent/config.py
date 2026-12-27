@@ -289,6 +289,49 @@ class HardBlockerSettings(BaseModel):
     reject_internship_requiring_enrollment: bool = True
 
 
+class SalesStretchSettings(BaseModel):
+    # An entry-level tech sales job whose only gap is this many years of
+    # sales experience (or fewer) is kept as STRETCH even when it scores
+    # below stretch_threshold. 0 turns the rule off.
+    max_required_years: int = 1
+    # Only these titles qualify, matched as whole words.
+    titles: list[str] = [
+        "SDR",
+        "BDR",
+        "Sales Development",
+        "Business Development Representative",
+        "Business Development Rep",
+        "Business Development Associate",
+    ]
+    # What a posting that wants a year of sales experience also lists. A
+    # missing skill that names none of these (a language, a license) is a
+    # separate gap, so the job stays rejected.
+    experience_terms: list[str] = [
+        "sales",
+        "SDR",
+        "BDR",
+        "business development",
+        "sales development",
+        "prospecting",
+        "outbound",
+        "outreach",
+        "cold calling",
+        "cold calls",
+        "cold call",
+        "lead generation",
+        "lead qualification",
+        "pipeline",
+        "quota",
+        "telemarketing",
+        "CRM",
+        "Salesforce",
+        "HubSpot",
+        "Salesloft",
+        "ZoomInfo",
+        "Gong",
+    ]
+
+
 class ApplicationCapSettings(BaseModel):
     max_per_company: int = 2
     window_days: int = 30
@@ -351,6 +394,7 @@ class Settings(BaseSettings):
     paths: PathSettings = PathSettings()
     filters: FilterSettings = FilterSettings()
     hard_blockers: HardBlockerSettings = HardBlockerSettings()
+    sales_stretch: SalesStretchSettings = SalesStretchSettings()
     application_cap: ApplicationCapSettings = ApplicationCapSettings()
     expiry: ExpirySettings = ExpirySettings()
     schedule: ScheduleSettings = ScheduleSettings()

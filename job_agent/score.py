@@ -19,9 +19,14 @@ from job_agent.llm.prompts import (
     build_sales_score_prompt,
     build_score_prompt,
 )
-from job_agent.models import Job, JobState, JobTrack, ScoreDetail, StateTransition
+from job_agent.models import FitTier, Job, JobState, JobTrack, ScoreDetail, StateTransition
 from job_agent.resume import load_master_resume, summarize_master_resume
-from job_agent.score_rules import check_hard_blockers, classify_tier, enforce_company_caps
+from job_agent.score_rules import (
+    check_hard_blockers,
+    classify_tier,
+    enforce_company_caps,
+    is_one_year_sales_stretch,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -174,6 +179,12 @@ def score_job(
         return job
 
     tier = classify_tier(job.score, settings)
+    gap_note = parsed.get("gap_note") or ""
+    rule_note = ""
+    if tier is None and is_one_year_sales_stretch(job, parsed, settings):
+        tier = FitTier.STRETCH
+        rule_note = ", kept: only gap is 1 year of sales experience"
+        gap_note = gap_note or "Asks for 1 year of sales experience, which your resume doesn't show."
     if tier is None:
         reason = f"score {job.score} below stretch threshold {settings.stretch_threshold}"
         job.score_reason = f"Rejected: {reason}"
@@ -182,9 +193,9 @@ def score_job(
         return job
 
     job.fit_tier = tier
-    job.fit_gap_note = (parsed.get("gap_note") or "") if tier.value == "stretch" else None
+    job.fit_gap_note = gap_note if tier == FitTier.STRETCH else None
     session.add(job)
-    _transition(session, job, JobState.SCORED, f"score {job.score} ({tier.value})")
+    _transition(session, job, JobState.SCORED, f"score {job.score} ({tier.value}{rule_note})")
     return job
 
 
