@@ -18,12 +18,24 @@ hard_blockers:
   # "or demonstrated interest") is a blocker once you've graduated
   reject_internship_requiring_enrollment: true
 
+# An SDR, BDR or sales development job at a company selling technology is
+# kept as STRETCH, whatever its score, when the only thing missing is this
+# many years of sales experience. "1-2 years" counts as 1. Set 0 to turn it
+# off. The title and skill word lists are in job_agent/config.py
+# (SalesStretchSettings); add titles or experience_terms here to replace them.
+sales_stretch:
+  max_required_years: 1
+
 # Across SCORED/TAILORED/PENDING_APPROVAL/APPROVED/APPLIED jobs, never let more
 # than max_per_company qualify within window_days of being scored. When a
 # scoring run would push more than that through for one company, the
 # highest-scoring ones win; the rest are rejected for the cap.
 application_cap:
   max_per_company: 2
+  # A source that is really many separate employers gets its own limit, by
+  # its name in sources.yaml. Every state agency posts under one name here.
+  max_per_company_overrides:
+    "State of Georgia (Team Georgia Careers)": 6
   window_days: 30
 
 # Safety brake on discovery-time expiration (see discover/pipeline.py) -- if

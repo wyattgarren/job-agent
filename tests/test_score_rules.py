@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from job_agent.config import Settings
+from job_agent.config import Settings, load_settings, load_sources
 from job_agent.models import ATSType, FitTier, Job, JobState, StateTransition
 from job_agent.score_rules import check_hard_blockers, classify_tier, enforce_company_caps
 
@@ -203,6 +203,28 @@ def test_cap_keeps_highest_scores_when_more_qualify_than_cap(session):
     for job in (j50, j30, j60):
         session.refresh(job)
         assert job.state == JobState.REJECTED
+
+
+def test_a_source_can_have_its_own_cap(session):
+    settings = Settings(
+        application_cap={"max_per_company": 1, "max_per_company_overrides": {"State of Georgia": 3}}
+    )
+    for score in (90, 80, 70, 60):
+        _make_scored_job(session, "State of Georgia", score=score)
+        _make_scored_job(session, "Acme", score=score)
+
+    demoted = enforce_company_caps(session, settings)
+
+    assert sorted((j.company, j.score) for j in demoted) == [
+        ("Acme", 60), ("Acme", 70), ("Acme", 80), ("State of Georgia", 60),
+    ]
+
+
+def test_configured_cap_overrides_name_real_sources():
+    names = {s["name"] for s in load_sources()["sources"]}
+    overrides = load_settings().application_cap.max_per_company_overrides
+    assert overrides == {"State of Georgia (Team Georgia Careers)": 6}
+    assert set(overrides) <= names
 
 
 def test_cap_ignores_jobs_outside_the_window(session):
