@@ -219,6 +219,7 @@ def test_dashboard_ot_view(tmp_path, monkeypatch):
             add_outside_application(session, "Beta", "BAS Technician", date.today(), track=JobTrack.OT)
 
         html = client.get("/queue").text
+        assert 'href="/track/ot?next=/queue" class="on"' in html
         assert "SCADA Analyst" in html and "Help Desk Tech" not in html
         assert "<strong>2</strong> found by title" in html
         assert "<strong>1</strong> scored worth a look, <strong>1</strong> screened out" in html
