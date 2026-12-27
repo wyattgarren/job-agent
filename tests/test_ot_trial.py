@@ -99,6 +99,8 @@ def test_controls_and_ot_titles_are_kept(title, all_tracks):
         "Assistant Controller",
         "OT Assistant",
         "Occupational Therapist (OT)",
+        "OT Support Aide, Occupational Therapy",
+        "OT Analyst - Rehab Services",
         "Senior OT Security Analyst",
     ],
 )
