@@ -310,6 +310,15 @@ sources:
     sales_keywords: *sales_keywords
     ai_keywords: *ai_keywords
 
+  # Checked live 2026-12-27: active board (47 postings, newest 12-23). Its
+  # one Atlanta BDR posting was first published in March, so the 60-day age
+  # filter skips it until PagerDuty opens a new one.
+  - name: "PagerDuty"   # incident response SaaS, hybrid Atlanta office
+    ats: greenhouse
+    board_token: "pagerduty"
+    sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
+
   # IT-software company with both tracks: NinjaOne sells IT management
   # software to MSPs and IT teams (channel AEs covering Georgia, remote).
   - name: "NinjaOne"
