@@ -29,7 +29,9 @@ KEEP_DAYS = 60
 
 # Their fetch is already narrowed by the search itself (USAJobs keyword
 # search), so an empty result is normal and says nothing about the board.
-_ZERO_IS_NORMAL_ATS = {"usajobs"}
+# Paylocity boards are small employers that often have no openings; a page
+# without a job list is an error there, not a 0.
+_ZERO_IS_NORMAL_ATS = {"usajobs", "paylocity"}
 
 # Sort order for the page and CLI: worst first.
 _LEVEL_ORDER = {"dead": 0, "warn": 1, "none": 2, "ok": 3}

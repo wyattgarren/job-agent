@@ -32,6 +32,10 @@ sales_stretch:
 # highest-scoring ones win; the rest are rejected for the cap.
 application_cap:
   max_per_company: 2
+  # A source that is really many separate employers gets its own limit, by
+  # its name in sources.yaml. Every state agency posts under one name here.
+  max_per_company_overrides:
+    "State of Georgia (Team Georgia Careers)": 6
   window_days: 30
 
 # Safety brake on discovery-time expiration (see discover/pipeline.py) -- if

@@ -1,6 +1,6 @@
 # job-agent
 
-A local app that discovers entry-level IT jobs (plus separate tracks for entry-level AI and automation jobs and tech sales jobs) from public Greenhouse, Lever, Ashby, Workday, iCIMS, SAP SuccessFactors and USAJobs job boards, plus University System of Georgia schools on OneUSG Careers and, if you turn remote jobs on, many employers' remote jobs through the Himalayas API (SmartRecruiters and RSS news feeds are supported too, but no such sources are configured right now),
+A local app that discovers entry-level IT jobs (plus separate tracks for entry-level AI and automation jobs and tech sales jobs) from public Greenhouse, Lever, Ashby, Workday, iCIMS, SAP SuccessFactors, Paylocity and USAJobs job boards, plus University System of Georgia schools on OneUSG Careers and, if you turn remote jobs on, many employers' remote jobs through the Himalayas API (SmartRecruiters and RSS news feeds are supported too, but no such sources are configured right now),
 scores them against your resume, shows which skills and certifications employers keep asking for that
 you don't have yet, and tailors a one-page resume and cover letter per job. You review each job in the
 dashboard, approve the ones worth it, and apply on the real posting yourself.
@@ -29,7 +29,7 @@ These are enforced in code, not just in a prompt, and they don't have an overrid
 | **Never fabricate.** Tailoring may only reorder, reword, or emphasize content already in `data/master_resume.yaml`. No new skills, certs, titles, dates, or numbers. | [`tailor/validator.py`](job_agent/tailor/validator.py) — a deterministic checker, not an LLM judging another LLM. Flags any new number or capitalized term not traceable to the master resume; retries once with the LLM, then routes to `NEEDS_HUMAN` if it still fails. |
 | **Never applies for you.** No application form is opened, filled, or submitted by job-agent. | There is no browser automation in the package at all (Playwright is only a dev extra, for `scripts/capture_demo.py`). Approve only moves a job to *Ready to apply*; you apply on the posting and press **Mark applied**. |
 | **No CAPTCHA/bot-detection workarounds, no logins.** | Discovery only reads public job-board APIs and public posting pages. It never logs in, creates an account, or touches a CAPTCHA. Workday, iCIMS, SuccessFactors, USAJobs and OneUSG need an account to apply, and the tailored job's history says so. |
-| **No LinkedIn/Indeed automation.** | Greenhouse, Lever, Ashby, SmartRecruiters, Workday, iCIMS, and USAJobs are implemented (no SmartRecruiters boards are configured right now), all through the same `SourceFetcher` interface, using each ATS's public job-board API. iCIMS has no public API, so its fetcher reads the portal's public `sitemap.xml` and the keyword-matching posting pages (their schema.org JobPosting JSON-LD), paced 1s apart, only on paths robots.txt allows: each portal's robots.txt is read at run time (cached a few hours) and a disallowed path is never requested. SuccessFactors career sites (Aflac, Fulton County Schools) are read the same way as iCIMS: the public `sitemap.xml`, then the keyword-matching posting pages (schema.org microdata), only on robots.txt-allowed paths. OneUSG Careers (Oracle PeopleSoft, shared by all USG schools) has no robots.txt and no API, so its fetcher replays the public, no-login job search a browser makes (open the school's search page, "View All Jobs", then "more" until every row is loaded), paced 1s apart. Himalayas, a remote-job site, is read through its free public API (no key), paced 1s apart; per its terms each job keeps its Himalayas apply link, the job page credits Himalayas, and closed jobs are removed. An RSS fetcher for employers that only announce openings on a news feed is also available. LinkedIn connections come only from a Connections.csv you export yourself (see [Who you know](#who-you-know-linkedin-connections)); nothing ever talks to LinkedIn. |
+| **No LinkedIn/Indeed automation.** | Greenhouse, Lever, Ashby, SmartRecruiters, Workday, iCIMS, and USAJobs are implemented (no SmartRecruiters boards are configured right now), all through the same `SourceFetcher` interface, using each ATS's public job-board API. iCIMS has no public API, so its fetcher reads the portal's public `sitemap.xml` and the keyword-matching posting pages (their schema.org JobPosting JSON-LD), paced 1s apart, only on paths robots.txt allows: each portal's robots.txt is read at run time (cached a few hours) and a disallowed path is never requested. SuccessFactors career sites (Aflac, Fulton County Schools) are read the same way as iCIMS: the public `sitemap.xml`, then the keyword-matching posting pages (schema.org microdata), only on robots.txt-allowed paths. Paylocity boards (small Georgia employers) are read from the public board page, which carries its own job list, then only the postings that match by title and location, paced 1s apart. OneUSG Careers (Oracle PeopleSoft, shared by all USG schools) has no robots.txt and no API, so its fetcher replays the public, no-login job search a browser makes (open the school's search page, "View All Jobs", then "more" until every row is loaded), paced 1s apart. Himalayas, a remote-job site, is read through its free public API (no key), paced 1s apart; per its terms each job keeps its Himalayas apply link, the job page credits Himalayas, and closed jobs are removed. An RSS fetcher for employers that only announce openings on a news feed is also available. LinkedIn connections come only from a Connections.csv you export yourself (see [Who you know](#who-you-know-linkedin-connections)); nothing ever talks to LinkedIn. |
 | **No secrets in code.** | `.env` is gitignored from the very first commit. |
 | **Be polite to sites.** | Rate-limited requests with a real User-Agent; per-source exponential backoff on repeated failures. |
 
@@ -178,7 +178,8 @@ The dashboard has an **All / IT support / AI & automation / Sales** toggle under
 filters the queue, Needs-you list and applications. The queue page also shows a small per-track
 table: to score, to review, to apply, needs you, and applied. Skill gaps never cover
 sales jobs, so the Skill gaps link is hidden under Sales. The per-company cap
-(`application_cap`) is shared across all tracks.
+(`application_cap`) is shared across all tracks. A source that is really many employers can have its own
+limit in `max_per_company_overrides`: State of Georgia, where every agency posts, gets 6 instead of 2.
 
 ## Skill gaps: what to learn or earn next
 
@@ -338,8 +339,8 @@ every 15 seconds until it finishes.
 Every discover run also records one `sourcerun` row per board: jobs fetched, matched by the filters,
 new, and any fetch error (or "stale" / "backing off"). The **Source health** page (`/sources`, linked
 from Runs) and `python -m job_agent sources` list every board in `sources.yaml`, worst first. A board
-is **dead** after 3 runs in a row that failed or fetched 0 jobs (USAJobs' keyword search is exempt
-from the 0-jobs rule); one bad run is a warning. Workday, iCIMS, SuccessFactors and OneUSG count their full listing, not just title
+is **dead** after 3 runs in a row that failed or fetched 0 jobs (USAJobs' keyword search and
+Paylocity's small employers are exempt from the 0-jobs rule); one bad run is a warning. Workday, iCIMS, SuccessFactors, OneUSG and Paylocity count their full listing, not just title
 matches, and the RSS feed counts every item, news included. Rows older than 60 days are pruned. No LLM calls.
 
 ## Tests
@@ -348,8 +349,8 @@ matches, and the RSS feed counts every item, news included. Rows older than 60 d
 pytest
 ```
 
-1160 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
-Lever, Workday, and USAJobs APIs, the iCIMS and SuccessFactors sitemaps and posting pages, the OneUSG job search, the GCSU RSS feed, the `claude` CLI) were
+1174 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
+Lever, Workday, and USAJobs APIs, the iCIMS and SuccessFactors sitemaps and posting pages, the OneUSG job search, the Paylocity board and posting pages, the GCSU RSS feed, the `claude` CLI) were
 verified by hand during development and are then exercised in tests against saved fixtures or
 mocks. The Ashby and SmartRecruiters fixtures are built from each vendor's published API docs and
 still need a first live run to confirm, as do the Emory and Northside iCIMS portals (added before they could be checked by hand). See `tests/fixtures/` for the saved API responses.
@@ -374,7 +375,7 @@ starting a real run.
 
 ```
 job_agent/
-├── discover/   Greenhouse, Lever, Ashby, SmartRecruiters, Workday, iCIMS, SuccessFactors, OneUSG, USAJobs, Himalayas, RSS; same adapter interface — fetch, filter, dedupe, upsert
+├── discover/   Greenhouse, Lever, Ashby, SmartRecruiters, Workday, iCIMS, SuccessFactors, OneUSG, Paylocity, USAJobs, Himalayas, RSS; same adapter interface — fetch, filter, dedupe, upsert
 ├── llm/        LLMClient interface + Claude Code CLI subprocess implementation
 ├── score.py    0-100 fit rating against the master resume
 ├── gaps.py     ranks certs/skills missing from out-of-reach rejections (no LLM calls)

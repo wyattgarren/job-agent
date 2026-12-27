@@ -28,6 +28,7 @@ from job_agent.discover.lever import LeverFetcher
 from job_agent.discover.liveness import check_job_alive
 from job_agent.discover.near_miss import requested_keys, sync_near_misses
 from job_agent.discover.oneusg import OneUsgFetcher
+from job_agent.discover.paylocity import PaylocityFetcher
 from job_agent.discover.rss import RssFetcher
 from job_agent.discover.smartrecruiters import SmartRecruitersFetcher
 from job_agent.discover.source_health import prune_source_runs, record_source_run
@@ -62,6 +63,7 @@ FETCHERS = {
     ATSType.SUCCESSFACTORS: SuccessFactorsFetcher,
     ATSType.ONEUSG: OneUsgFetcher,
     ATSType.HIMALAYAS: HimalayasFetcher,
+    ATSType.PAYLOCITY: PaylocityFetcher,
 }
 
 # Himalayas jobs asked about per run (see _expire_closed_himalayas_jobs).
@@ -134,6 +136,7 @@ _PREFILTERED_ATS = {
     ATSType.RSS,
     ATSType.SUCCESSFACTORS,
     ATSType.ONEUSG,
+    ATSType.PAYLOCITY,
 }
 
 
@@ -191,6 +194,7 @@ def _upsert_job(session: Session, raw: RawJob, reason: str = "discovered") -> Jo
         url=raw.url,
         location=raw.location,
         remote=raw.remote,
+        workplace=raw.workplace,
         location_verified=raw.location_verified,
         is_pathways=raw.is_pathways,
         low_grade=raw.grade_low,
@@ -271,10 +275,10 @@ def _missing_from_fetch(
                 missing.append(job)
         return missing
 
-    if ats in (ATSType.ICIMS, ATSType.SUCCESSFACTORS, ATSType.ONEUSG):
+    if ats in (ATSType.ICIMS, ATSType.SUCCESSFACTORS, ATSType.ONEUSG, ATSType.PAYLOCITY):
         # Like Workday, fetch_jobs() only returns keyword matches, so diff
-        # against every posting id in the full listing (the sitemap, or
-        # OneUSG's "View All Jobs" list) instead. external_id is the
+        # against every posting id in the full listing (the sitemap,
+        # OneUSG's "View All Jobs" list or the Paylocity board page) instead. external_id is the
         # site's own posting id.
         listed_ids = getattr(fetcher, "listed_ids", set())
         return [job for job in candidates if job.external_id not in listed_ids]

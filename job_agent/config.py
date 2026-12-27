@@ -334,6 +334,9 @@ class SalesStretchSettings(BaseModel):
 
 class ApplicationCapSettings(BaseModel):
     max_per_company: int = 2
+    # Source name -> its own limit, for one source that is really many
+    # employers (a state's job board).
+    max_per_company_overrides: dict[str, int] = {}
     window_days: int = 30
 
 
