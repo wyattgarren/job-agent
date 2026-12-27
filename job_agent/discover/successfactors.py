@@ -59,16 +59,17 @@ _TITLE_RE = re.compile(r"<span[^>]*itemprop=[\"']title[\"'][^>]*>(.*?)</span>", 
 _CSB_DATE_FORMAT = "%a %b %d %H:%M:%S UTC %Y"
 
 
-class _ItempropText(HTMLParser):
-    """Collects the text inside the first element carrying
-    itemprop="<prop>", tracking nesting depth so markup inside the
+class _ElementText(HTMLParser):
+    """Collects the text inside the first element whose attribute ``attr``
+    equals ``value``, tracking nesting depth so markup inside the
     description (nested spans and divs) can't end it early."""
 
     _VOID = {"br", "img", "meta", "input", "hr", "link", "wbr", "col", "source", "area", "base"}
 
-    def __init__(self, prop: str):
+    def __init__(self, attr: str, value: str):
         super().__init__(convert_charrefs=True)
-        self._prop = prop
+        self._attr = attr
+        self._value = value
         self._depth = 0  # >0 while inside the element
         self._done = False
         self.parts: list[str] = []
@@ -80,7 +81,7 @@ class _ItempropText(HTMLParser):
             return
         if self._depth:
             self._depth += 1
-        elif dict(attrs).get("itemprop") == self._prop:
+        elif dict(attrs).get(self._attr) == self._value:
             self._depth = 1
 
     def handle_endtag(self, tag):
@@ -97,11 +98,16 @@ class _ItempropText(HTMLParser):
             self.parts.append(data)
 
 
-def itemprop_text(page: str, prop: str) -> str:
-    parser = _ItempropText(prop)
+def element_text(page: str, attr: str, value: str) -> str:
+    """Plain text of the first element with attr="value", or ""."""
+    parser = _ElementText(attr, value)
     parser.feed(page)
     parser.close()
     return re.sub(r"\s+", " ", "".join(parser.parts)).strip()
+
+
+def itemprop_text(page: str, prop: str) -> str:
+    return element_text(page, "itemprop", prop)
 
 
 def csb_job_id(url: str) -> str | None:

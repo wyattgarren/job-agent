@@ -175,7 +175,7 @@ def test_sources_yaml_ai_boards():
     assert len(by_name["Accenture"]["applied_facets"]["locations"]) == 5
     missing = [s["name"] for s in CONFIG["sources"] if not s.get("ai_keywords")]
     # The controls/OT trial boards are searched for that trial only.
-    assert missing == ["Johnson Controls", "Trane Technologies", "Carrier (Automated Logic)", "USAJobs"]
+    assert missing == ["Johnson Controls", "Trane Technologies", "Carrier (Automated Logic)", "McKenney's", "USAJobs"]
 
 
 # --- Accenture-style Workday postings ----------------------------------------

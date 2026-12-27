@@ -34,6 +34,7 @@ class ATSType(str, Enum):
     SUCCESSFACTORS = "successfactors"
     ONEUSG = "oneusg"
     HIMALAYAS = "himalayas"
+    JAZZHR = "jazzhr"
     # Not a job board: Wyatt applied without job-agent and typed it in (outside.py).
     OUTSIDE = "outside"
 

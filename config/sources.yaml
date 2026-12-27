@@ -855,6 +855,16 @@ sources:
         - "7a4befb1a505010accaba73bac01c749"  # Atlanta Digital Hub
         - "1342a1bbcd9a01dc2900fa153a3814f9"  # Athens plant
 
+  # JazzHR career page (discover/jazzhr.py), read live 2026-12-27. Atlanta
+  # building contractor. Had "Controls Configuration Technician II" in
+  # Atlanta that day (1-4 years, computer science counts) and the
+  # entry-level "I" in Charlotte only. Not "Automation Specialist": both
+  # Atlanta ones ask for two years plus a Niagara 4 certification.
+  - name: "McKenney's"
+    ats: jazzhr
+    board_token: "https://mckenneys.applytojob.com"
+    ot_keywords: *ot_keywords
+
   # SmartRecruiters boards (ats: smartrecruiters) use SmartRecruiters'
   # public Posting API -- board_token is the company identifier in
   # https://jobs.smartrecruiters.com/<board_token>. search_params (e.g.
