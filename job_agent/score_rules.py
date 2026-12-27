@@ -107,10 +107,10 @@ def _most_recent_scored_at(session: Session, job_id: int) -> datetime | None:
 def enforce_company_caps(session: Session, settings: Settings) -> list[Job]:
     """For each company, among jobs currently in _CAP_COUNTED_STATES whose
     most recent transition to SCORED falls within application_cap.window_days,
-    keep only the top max_per_company by score. Demotes the rest to REJECTED
+    keep only the top max_per_company by score (or the company's own limit
+    in max_per_company_overrides). Demotes the rest to REJECTED
     -- but only ones still sitting in SCORED, never undoing TAILORED+ work
     that already happened. Returns the demoted jobs."""
-    cap = settings.application_cap.max_per_company
     window = timedelta(days=settings.application_cap.window_days)
     now = datetime.now(UTC)
 
@@ -128,6 +128,9 @@ def enforce_company_caps(session: Session, settings: Settings) -> list[Job]:
 
     demoted: list[Job] = []
     for company, entries in by_company.items():
+        cap = settings.application_cap.max_per_company_overrides.get(
+            company, settings.application_cap.max_per_company
+        )
         jobs = [job for job, _scored_at in entries]
         # Jobs already past SCORED are protected (that work already
         # happened) but still occupy a cap slot -- they're not up for
