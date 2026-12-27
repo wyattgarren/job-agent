@@ -8,7 +8,8 @@ from datetime import UTC, datetime, timedelta
 from sqlmodel import Session, select
 
 from job_agent.config import Settings
-from job_agent.models import FitTier, Job, JobState, StateTransition
+from job_agent.discover.filters import has_whole_word
+from job_agent.models import FitTier, Job, JobState, JobTrack, StateTransition
 from job_agent.tailor.validator import normalize
 from job_agent.transitions import was_brought_back
 
@@ -19,6 +20,9 @@ logger = logging.getLogger(__name__)
 # license (CDL) is a real credential, so that still blocks.
 _DRIVERS_LICENSE_RE = re.compile(r"\bdriv(?:er|ing)\b.*\blicen[cs]e", re.IGNORECASE)
 _COMMERCIAL_LICENSE_RE = re.compile(r"\bcdl\b|commercial", re.IGNORECASE)
+
+# "Fluent Spanish for sales calls" mentions sales but is its own gap.
+_SEPARATE_GAP_RE = re.compile(r"\bfluen|\bbilingual|\blanguage|\blicen[cs]e|\bdegree", re.IGNORECASE)
 
 _CAP_COUNTED_STATES = {
     JobState.SCORED,
@@ -95,6 +99,23 @@ def classify_tier(score: int, settings: Settings) -> FitTier | None:
     return None
 
 
+def is_one_year_sales_stretch(job: Job, parsed: dict, settings: Settings) -> bool:
+    """True for an entry-level tech sales job whose only gap is about a year
+    of sales experience. The model scores these just under
+    stretch_threshold, but employers often hire new graduates into them."""
+    rule = settings.sales_stretch
+    years = parsed.get("required_min_years_experience")
+    if job.track != JobTrack.SALES or not parsed.get("is_tech_sales"):
+        return False
+    if not years or years > rule.max_required_years or not has_whole_word(job.title, rule.titles):
+        return False
+    return all(
+        _is_ordinary_drivers_license(skill)
+        or (has_whole_word(skill, rule.experience_terms) and not _SEPARATE_GAP_RE.search(skill))
+        for skill in parsed.get("missing_required_skills") or []
+    )
+
+
 def _most_recent_scored_at(session: Session, job_id: int) -> datetime | None:
     row = session.exec(
         select(StateTransition)
@@ -107,10 +128,10 @@ def _most_recent_scored_at(session: Session, job_id: int) -> datetime | None:
 def enforce_company_caps(session: Session, settings: Settings) -> list[Job]:
     """For each company, among jobs currently in _CAP_COUNTED_STATES whose
     most recent transition to SCORED falls within application_cap.window_days,
-    keep only the top max_per_company by score. Demotes the rest to REJECTED
+    keep only the top max_per_company by score (or the company's own limit
+    in max_per_company_overrides). Demotes the rest to REJECTED
     -- but only ones still sitting in SCORED, never undoing TAILORED+ work
     that already happened. Returns the demoted jobs."""
-    cap = settings.application_cap.max_per_company
     window = timedelta(days=settings.application_cap.window_days)
     now = datetime.now(UTC)
 
@@ -128,6 +149,9 @@ def enforce_company_caps(session: Session, settings: Settings) -> list[Job]:
 
     demoted: list[Job] = []
     for company, entries in by_company.items():
+        cap = settings.application_cap.max_per_company_overrides.get(
+            company, settings.application_cap.max_per_company
+        )
         jobs = [job for job, _scored_at in entries]
         # Jobs already past SCORED are protected (that work already
         # happened) but still occupy a cap slot -- they're not up for

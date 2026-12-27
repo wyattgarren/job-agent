@@ -34,6 +34,7 @@ class ATSType(str, Enum):
     SUCCESSFACTORS = "successfactors"
     ONEUSG = "oneusg"
     HIMALAYAS = "himalayas"
+    PAYLOCITY = "paylocity"
     # Not a job board: Wyatt applied without job-agent and typed it in (outside.py).
     OUTSIDE = "outside"
 
@@ -73,6 +74,9 @@ class Job(SQLModel, table=True):
     url: str = Field(unique=True, index=True)
     location: str | None = None
     remote: bool = False
+    # The source's own label when it has one: "remote", "hybrid" or "onsite"
+    # (discover/base.py). None on jobs stored before Dec 2026.
+    workplace: str | None = None
     location_verified: bool = True
     is_pathways: bool = False
     low_grade: str | None = None

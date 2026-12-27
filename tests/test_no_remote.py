@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 import pytest
 from sqlmodel import select
 
 import job_agent.discover.pipeline as pipeline_module
 from job_agent.config import LocationFilterSettings, Settings, load_settings, load_sources
+from job_agent.db import get_engine, get_session, init_db
 from job_agent.discover.ashby import AshbyFetcher
 from job_agent.discover.base import HYBRID, ONSITE, REMOTE, RawJob, parse_workplace
 from job_agent.discover.filters import filter_jobs, is_fully_remote, matches_location
@@ -148,6 +151,34 @@ def test_stored_remote_jobs_are_rejected_on_the_next_run(session, monkeypatch):
     assert [j.state for j in kept] == before
     reasons = session.exec(select(StateTransition.reason).where(StateTransition.job_id == queued.id)).all()
     assert reasons == ["fully remote (looking for hybrid or in-person)"]
+
+
+def test_job_labeled_hybrid_by_its_board_survives_the_next_run(session, monkeypatch):
+    class Board:
+        def fetch_jobs(self, source_cfg):
+            return [
+                _raw("Remote - Atlanta, GA", workplace=HYBRID, posted_at=datetime.now(UTC)),
+            ]
+
+    monkeypatch.setattr(pipeline_module, "FETCHERS", {ATSType.GREENHOUSE: Board})
+    source = {"name": "Acme", "ats": "greenhouse", "board_token": "acme", "keywords": ["help desk"]}
+    [job] = _run(session, monkeypatch, [source])
+    assert job.workplace == HYBRID
+    _run(session, monkeypatch, [source])
+    session.refresh(job)
+    assert job.state == JobState.DISCOVERED
+
+
+def test_workplace_column_is_added_to_an_older_database(tmp_path):
+    path = tmp_path / "old.db"
+    init_db(path)
+    engine = get_engine(path)
+    with engine.connect() as conn:
+        conn.exec_driver_sql("ALTER TABLE job DROP COLUMN workplace")
+        conn.commit()
+    init_db(path)
+    with get_session(path) as session:
+        assert session.exec(select(Job)).all() == []
 
 
 def test_remote_only_source_is_not_fetched(session, monkeypatch):

@@ -342,6 +342,15 @@ sources:
     sales_keywords: *sales_keywords
     ai_keywords: *ai_keywords
 
+  # Checked live 2026-12-27: active board (47 postings, newest 12-23). Its
+  # one Atlanta BDR posting was first published in March, so the 60-day age
+  # filter skips it until PagerDuty opens a new one.
+  - name: "PagerDuty"   # incident response SaaS, hybrid Atlanta office
+    ats: greenhouse
+    board_token: "pagerduty"
+    sales_keywords: *sales_keywords
+    ai_keywords: *ai_keywords
+
   # IT-software company with both tracks: NinjaOne sells IT management
   # software to MSPs and IT teams (channel AEs covering Georgia, remote).
   - name: "NinjaOne"
@@ -854,6 +863,35 @@ sources:
         - "1342a1bbcd9a018d118df5153a3800f9"  # Kennesaw, Automated Logic (second id)
         - "7a4befb1a505010accaba73bac01c749"  # Atlanta Digital Hub
         - "1342a1bbcd9a01dc2900fa153a3814f9"  # Athens plant
+
+  # Paylocity boards (ats: paylocity, added Dec 2026): small and mid-size
+  # employers with on-site IT jobs; see discover/paylocity.py. board_token
+  # is the id in recruiting.paylocity.com/Recruiting/Jobs/All/<id>. All
+  # three read live 2026-12-27. They post a few times a year, so 0 matches
+  # is normal.
+  - name: "Henssler Financial"   # Kennesaw; no openings that day, has hired a Helpdesk Technician
+    ats: paylocity
+    board_token: "4ebd185a-75ef-415b-a031-c0559c8e1893"
+    apply_mode: manual
+    keywords: *it_keywords
+    ai_keywords: *ai_keywords
+
+  # Atlanta (Paces Ferry Rd). This is its corporate board; its other one is
+  # almost all Washington, DC contract work. Help Desk Technician I was
+  # posted 2026-10-26.
+  - name: "Xtreme Solutions"
+    ats: paylocity
+    board_token: "05890ab8-c05c-49fc-a62c-e0542e684dbd"
+    apply_mode: manual
+    keywords: *it_keywords
+    ai_keywords: *ai_keywords
+
+  - name: "GDR Group"   # on-site IT at client offices; Desktop Support Technician in Duluth, June 2026
+    ats: paylocity
+    board_token: "70960cce-183b-48d4-8d50-4a1142fbed76"
+    apply_mode: manual
+    keywords: *it_keywords
+    ai_keywords: *ai_keywords
 
   # SmartRecruiters boards (ats: smartrecruiters) use SmartRecruiters'
   # public Posting API -- board_token is the company identifier in

@@ -309,9 +309,11 @@ def reads_as_remote(title: str, location: str | None) -> bool:
 
 
 def is_stored_job_remote(job: Job) -> bool:
-    """is_fully_remote for a job already in the database, which keeps only
-    the remote flag. If its location doesn't mention remote, the flag came
+    """is_fully_remote for a job already in the database. Jobs stored before
+    Dec 2026 have no workplace label, only the remote flag: if the location doesn't mention remote, the flag came
     from the source's own workplace field."""
+    if job.workplace:
+        return job.workplace == REMOTE
     if job.remote and not mentions_remote(job.location or ""):
         return True
     return reads_as_remote(job.title, job.location)
