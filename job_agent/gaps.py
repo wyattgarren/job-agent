@@ -19,7 +19,9 @@ of tech experience (a driver's license, a clearance, a degree, soft
 skills...): see is_technical() and the alias file's tech_terms/non_tech
 lists. Those are counted in GapReport.left_out so nothing vanishes
 silently. The report covers IT and AI-track jobs: Wyatt doesn't want
-skill gaps for sales jobs, so those are never counted.
+skill gaps for sales jobs, so those are never counted. The controls/OT
+trial's jobs only count when that track is picked, so PLC and wiring
+requirements don't distort the IT ranking.
 """
 
 from __future__ import annotations
@@ -305,9 +307,12 @@ class GapReport:
 def out_of_reach_jobs(
     session: Session, days: int | None = None, track: JobTrack | None = None
 ) -> list[Job]:
-    # Sales jobs are deliberately left out of the report.
+    # Sales jobs are deliberately left out of the report, and OT jobs
+    # are left out unless asked for.
     query = select(Job).where(Job.state == JobState.REJECTED, Job.track != JobTrack.SALES)
-    if track is not None:
+    if track is None:
+        query = query.where(Job.track != JobTrack.OT)
+    else:
         query = query.where(Job.track == track)
     if days is not None:
         cutoff = datetime.now(UTC) - timedelta(days=days)

@@ -17,10 +17,11 @@ from job_agent.dashboard.view_helpers import (
     build_resume_diff,
     current_track,
     for_track,
+    ot_trial_results,
     ready_to_apply_count,
     track_counts,
 )
-from job_agent.models import Application, Job, JobState, StateTransition
+from job_agent.models import Application, Job, JobState, JobTrack, StateTransition
 from job_agent.network import connections_for_job, linkedin_people_search_url, network_hits
 from job_agent.outcomes import OUTCOME_LABELS, application_status, events_by_job
 from job_agent.outreach import OUTREACH_LABELS, contact_key, outreach_by_key
@@ -50,7 +51,7 @@ def _approved_jobs(session: Session, track=None) -> list[Job]:
 
 @router.get("/track/{key}")
 def set_track(key: str, next: str = "/queue"):
-    """The nav's All / IT support / AI / Sales toggle. Remembers the choice in
+    """The nav's All / track toggle. Remembers the choice in
     a cookie and goes back to the page it was clicked on."""
     if key not in dict(TRACK_CHOICES):
         raise HTTPException(status_code=404, detail="Unknown track")
@@ -95,6 +96,7 @@ def queue(request: Request, session: Session = Depends(session_dependency)):
         {
             **_queue_live_context(session, request),
             "track_counts": track_counts(session),
+            "ot_trial": ot_trial_results(session) if current_track(request) == JobTrack.OT else None,
             "needs_human_count": _needs_human_count(session),
             "needs_human_entries": _needs_human_entries(session, current_track(request)),
             "applied_count": applied_count(session),

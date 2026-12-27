@@ -14,6 +14,7 @@ from job_agent.discover.filters import (
     matches_location,
     mentions_remote,
     names_place_outside_georgia,
+    title_phrases,
 )
 from job_agent.discover.ghost import parse_posted_at
 from job_agent.discover.greenhouse import USER_AGENT, strip_html
@@ -223,9 +224,9 @@ class WorkdayFetcher(SourceFetcher):
     def fetch_jobs(self, source_cfg: dict) -> list[RawJob]:
         base_url = source_cfg["board_token"]
         company = source_cfg.get("name", base_url)
-        # Sales and AI titles too, so those postings reach the track gate
-        # in discover/filters.py (which decides IT, sales or AI).
-        keywords = source_cfg.get("keywords", []) + source_cfg.get("sales_keywords", [])
+        # Every track's titles, so those postings reach the track gate in
+        # discover/filters.py (which decides the track).
+        keywords = title_phrases(source_cfg)
         ai_keywords = source_cfg.get("ai_keywords", [])
         aliases = source_cfg.get("location_aliases", {})
         rejects = source_cfg.get("location_rejects", [])
@@ -327,9 +328,9 @@ class WorkdayFetcher(SourceFetcher):
         isn't worth paying."""
         base_url = source_cfg["board_token"]
         company = source_cfg.get("name", base_url)
-        # Sales and AI titles too, so those postings reach the track gate
-        # in discover/filters.py (which decides IT, sales or AI).
-        keywords = source_cfg.get("keywords", []) + source_cfg.get("sales_keywords", [])
+        # Every track's titles, so those postings reach the track gate in
+        # discover/filters.py (which decides the track).
+        keywords = title_phrases(source_cfg)
         ai_keywords = source_cfg.get("ai_keywords", [])
         aliases = source_cfg.get("location_aliases", {})
         host, _site, cxs_base = _parse_workday_base_url(base_url)

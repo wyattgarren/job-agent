@@ -127,6 +127,38 @@ ai_keywords: &ai_keywords
   - "AI Coordinator"
   - "Prompt Engineer"
 
+# Controls/OT trial (started 2026-12-27): building controls, SCADA and OT
+# security. Matched against the job TITLE only, as whole words, on the few
+# boards that list ot_keywords. It counts how many such jobs fit before a
+# full track is built. Not a bare "Controls" (accounting) or "OT"
+# (occupational therapy). Not "Controls Service Technician" either: Johnson
+# Controls' asks for six years. ot_title_exclude in config.py still
+# applies. To end the trial, delete the ot_keywords lines.
+ot_keywords: &ot_keywords
+  - "Controls Technician"
+  - "Controls Systems Technician"
+  - "Controls Install Technician"
+  - "Controls Installation Technician"
+  - "Controls Configuration Technician"
+  - "Controls Apprentice"
+  - "Associate Controls Engineer"
+  - "Building Automation Technician"
+  - "Building Automation Specialist"
+  - "Building Automation Spec"      # State of Georgia's spelling
+  - "Building Automation Apprentice"
+  - "BAS Technician"
+  - "SCADA Analyst"
+  - "SCADA Technician"
+  - "SCADA Specialist"
+  - "OT Security"
+  - "OT Cyber"
+  - "OT Cybersecurity"
+  - "OT Analyst"
+  - "OT Support"
+  - "OT Network"
+  - "Operational Technology"
+  - "Industrial Network"
+
 sources:
   - name: "New Relic"
     ats: greenhouse
@@ -520,6 +552,7 @@ sources:
     manual_apply_reason: "OneUSG requires an applicant account"
     keywords: *it_keywords
     ai_keywords: *ai_keywords
+    ot_keywords: *ot_keywords
 
   - name: "Kennesaw State University"
     ats: oneusg
@@ -528,6 +561,7 @@ sources:
     manual_apply_reason: "OneUSG requires an applicant account"
     keywords: *it_keywords
     ai_keywords: *ai_keywords
+    ot_keywords: *ot_keywords
 
   - name: "University of North Georgia"
     ats: oneusg
@@ -622,6 +656,7 @@ sources:
     manual_apply_reason: "Workday requires an account"
     keywords: *it_keywords
     ai_keywords: *ai_keywords
+    ot_keywords: *ot_keywords
 
   # Atlanta-area corporate Workday boards (added Dec 2026, verified live
   # 2026-12-18). Unlike the hospital and government boards above, these
@@ -764,6 +799,61 @@ sources:
     board_token: "deepgram"
     apply_mode: manual
     ai_keywords: *ai_keywords
+
+  # Controls/OT trial boards (added Dec 2026, read live 2026-12-27).
+  # ot_keywords only. All three are worldwide boards, so applied_facets
+  # narrows them to their Georgia sites. A new Georgia site needs its id
+  # added here (it's in the "facets" block of an unfiltered search).
+  # Workday answers 400 to an id it doesn't know, so if one of these fails
+  # on the Sources page, check for a site that closed.
+  #
+  # Had "Controls Systems Technician" in Roswell that day.
+  - name: "Johnson Controls"   # building controls, Roswell and Doraville branches
+    ats: workday
+    board_token: "https://jci.wd5.myworkdayjobs.com/JCI"
+    apply_mode: manual
+    manual_apply_reason: "Workday requires an account"
+    ot_keywords: *ot_keywords
+    location_aliases:
+      "Doraville": "Atlanta, GA"   # just outside the city, not in georgia_cities
+    applied_facets:
+      locations:
+        - "e88f6c8d9378103bfb1532ed3fdd924e"  # Atlanta GA Branch
+        - "15695db1dccc010014dfad615c4a0000"  # Atlanta
+        - "d88b8274a28d010015264b18f2780000"  # Doraville
+        - "5d89c910febd010014eb3aad46880000"  # Roswell
+        - "59c45107aefd010015111e643ee30000"  # Macon
+
+  # Had "Controls Install Technician" in Atlanta that day, and has posted
+  # "Controls Technician Apprentice - Atlanta, GA".
+  - name: "Trane Technologies"
+    ats: workday
+    board_token: "https://tranetechnologies.wd12.myworkdayjobs.com/Trane_Technologies_Careers"
+    apply_mode: manual
+    manual_apply_reason: "Workday requires an account"
+    ot_keywords: *ot_keywords
+    applied_facets:
+      locations:
+        - "b8de0620e60b100127aa507597a00000"  # Atlanta
+        - "b8de0620e60b100127aa841b3d980000"  # Atlanta (second id)
+        - "a569009185f210017a7df9c812560000"  # Atlanta, 4000 DeKalb Technology Pkwy
+        - "a569009185f210017a7df89434ea0000"  # Atlanta, 4286 Southmeadow Pkwy
+        - "b8de0620e60b100127aa4ba7752b0000"  # Duluth
+
+  # Automated Logic, Carrier's building-controls company, has its head
+  # office in Kennesaw. Only senior controls jobs there that day.
+  - name: "Carrier (Automated Logic)"
+    ats: workday
+    board_token: "https://carrier.wd5.myworkdayjobs.com/jobs"
+    apply_mode: manual
+    manual_apply_reason: "Workday requires an account"
+    ot_keywords: *ot_keywords
+    applied_facets:
+      primary_Location:
+        - "1342a1bbcd9a01f61badf6153a3805f9"  # Kennesaw, Automated Logic HQ
+        - "1342a1bbcd9a018d118df5153a3800f9"  # Kennesaw, Automated Logic (second id)
+        - "7a4befb1a505010accaba73bac01c749"  # Atlanta Digital Hub
+        - "1342a1bbcd9a01dc2900fa153a3814f9"  # Athens plant
 
   # SmartRecruiters boards (ats: smartrecruiters) use SmartRecruiters'
   # public Posting API -- board_token is the company identifier in

@@ -243,4 +243,6 @@ def test_near_misses_are_not_kept(session, monkeypatch):
 def test_sources_yaml_entry_is_last_and_capped():
     source = load_sources()["sources"][-1]
     assert source["ats"] == "himalayas"
-    assert set(source["max_new_per_run"]) == {track.value for track in JobTrack}
+    assert set(source["max_new_per_run"]) == {track.value for track in JobTrack} - {"OT"}
+    # The controls/OT trial doesn't search it: those jobs are on site.
+    assert not source.get("ot_keywords")

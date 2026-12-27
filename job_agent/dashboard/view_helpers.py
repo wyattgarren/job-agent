@@ -3,14 +3,17 @@ from __future__ import annotations
 from fastapi import Request
 from sqlmodel import Session, func, select
 
-from job_agent.models import Job, JobState, JobTrack
+from job_agent.models import ATSType, Job, JobState, JobTrack
 from job_agent.tailor.render_pdf import projects_from_content, skill_groups_from_content
 
-# The dashboard's IT support / AI / Sales toggle. The choice lives in a cookie
+# The dashboard's IT support / AI / Sales / Controls & OT toggle. The choice lives in a cookie
 # so every page (and the queue's 10s refresh) shows the same view.
 TRACK_COOKIE = "track"
-TRACK_CHOICES = [("all", "All"), ("it", "IT support"), ("ai", "AI & automation"), ("sales", "Sales")]
-_TRACK_BY_KEY = {"it": JobTrack.IT, "ai": JobTrack.AI, "sales": JobTrack.SALES}
+TRACK_CHOICES = [
+    ("all", "All"), ("it", "IT support"), ("ai", "AI & automation"), ("sales", "Sales"),
+    ("ot", "Controls & OT (trial)"),
+]
+_TRACK_BY_KEY = {"it": JobTrack.IT, "ai": JobTrack.AI, "sales": JobTrack.SALES, "ot": JobTrack.OT}
 
 # The per-track counts strip at the top of the queue page.
 _STRIP_STATES = [
@@ -45,6 +48,20 @@ def track_counts(session: Session) -> dict:
         counts = [sum(by_key.get((track, s), 0) for s in states) for _label, states in _STRIP_STATES]
         out.append({"key": key, "label": label, "counts": counts})
     return {"columns": [label for label, _states in _STRIP_STATES], "rows": out}
+
+
+def ot_trial_results(session: Session) -> dict:
+    """How the controls/OT trial is going: jobs its title search found,
+    how many scored good enough to review, and how many were screened out."""
+    found = session.exec(
+        select(Job).where(Job.track == JobTrack.OT, Job.ats_type != ATSType.OUTSIDE)
+    ).all()
+    return {
+        "since": min((j.discovered_at for j in found), default=None),
+        "found": len(found),
+        "worth_a_look": sum(1 for j in found if j.fit_tier is not None),
+        "screened_out": sum(1 for j in found if j.state == JobState.REJECTED and j.fit_tier is None),
+    }
 
 
 def applied_count(session: Session) -> int:

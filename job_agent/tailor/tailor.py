@@ -111,7 +111,22 @@ AI_EMPHASIS = (
     "that only the job description names.\n\n"
 )
 
-TRACK_EMPHASIS = {JobTrack.SALES: SALES_EMPHASIS, JobTrack.AI: AI_EMPHASIS}
+# The controls/OT trial has no resume strategy of its own yet, only this
+# honesty note.
+OT_EMPHASIS = (
+    "This is a CONTROLS or OPERATIONAL TECHNOLOGY role. Lead with the master "
+    "resume's real networking, Windows, troubleshooting and documentation "
+    "content. Do NOT imply hands-on experience with electrical work, wiring, "
+    "HVAC, PLCs, SCADA or building automation unless the master resume "
+    "itself shows it. The cover letter should be honest about being new to "
+    "controls.\n\n"
+)
+
+TRACK_EMPHASIS = {
+    JobTrack.SALES: SALES_EMPHASIS,
+    JobTrack.AI: AI_EMPHASIS,
+    JobTrack.OT: OT_EMPHASIS,
+}
 
 
 def track_emphasis(track: JobTrack, master_resume: dict) -> str:
