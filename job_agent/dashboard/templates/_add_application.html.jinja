@@ -17,7 +17,7 @@
             <option value="IT" {% if form.track not in ("AI", "SALES", "OT") %}selected{% endif %}>IT support</option>
             <option value="AI" {% if form.track == "AI" %}selected{% endif %}>AI &amp; automation</option>
             <option value="SALES" {% if form.track == "SALES" %}selected{% endif %}>Sales</option>
-            <option value="OT" {% if form.track == "OT" %}selected{% endif %}>Controls &amp; OT</option>
+            <option value="OT" {% if form.track == "OT" %}selected{% endif %}>Controls &amp; networks</option>
           </select>
         </label>
         <label>Link to the posting (optional) <input name="url" value="{{ form.url or '' }}"></label>

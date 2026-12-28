@@ -111,15 +111,16 @@ AI_EMPHASIS = (
     "that only the job description names.\n\n"
 )
 
-# The controls/OT trial has no resume strategy of its own yet, only this
+# The controls and networks trial has no resume strategy of its own yet, only this
 # honesty note.
 OT_EMPHASIS = (
-    "This is a CONTROLS or OPERATIONAL TECHNOLOGY role. Lead with the master "
-    "resume's real networking, Windows, troubleshooting and documentation "
-    "content. Do NOT imply hands-on experience with electrical work, wiring, "
-    "HVAC, PLCs, SCADA or building automation unless the master resume "
-    "itself shows it. The cover letter should be honest about being new to "
-    "controls.\n\n"
+    "This is a CONTROLS, OPERATIONAL TECHNOLOGY or HANDS-ON NETWORK role. "
+    "Lead with the master resume's real networking, Windows, "
+    "troubleshooting and documentation content, and its real outdoor, crew "
+    "or jobsite work when the job is in the field. Do NOT imply hands-on experience with electrical work, wiring, "
+    "HVAC, PLCs, SCADA, building automation, fiber, cable installation or "
+    "data centers unless the master resume itself shows it. The cover "
+    "letter should be honest about being new to that work.\n\n"
 )
 
 TRACK_EMPHASIS = {

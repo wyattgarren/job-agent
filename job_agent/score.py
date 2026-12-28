@@ -11,15 +11,18 @@ from job_agent.llm import get_llm_client
 from job_agent.llm.base import LLMError
 from job_agent.llm.prompts import (
     AI_SCORE_SYSTEM_PROMPT,
+    FIELD_SCORE_SYSTEM_PROMPT,
     OT_SCORE_SYSTEM_PROMPT,
     SALES_SCORE_RESPONSE_SCHEMA,
     SALES_SCORE_SYSTEM_PROMPT,
     SCORE_RESPONSE_SCHEMA,
     SCORE_SYSTEM_PROMPT,
     build_ai_score_prompt,
+    build_field_score_prompt,
     build_ot_score_prompt,
     build_sales_score_prompt,
     build_score_prompt,
+    is_field_network_title,
 )
 from job_agent.models import FitTier, Job, JobState, JobTrack, ScoreDetail, StateTransition
 from job_agent.resume import load_master_resume, summarize_master_resume
@@ -91,7 +94,7 @@ def score_job(
     session: Session, settings: Settings, job: Job, resume_summary: str, master_resume: dict
 ) -> Job:
     llm = get_llm_client(settings)
-    # One scoring call either way -- the sales, AI and controls/OT tracks
+    # One scoring call either way -- the sales, AI and controls/networks tracks
     # only swap in their own rubric (and, for sales, two extra output fields).
     if job.track == JobTrack.SALES:
         system, schema = SALES_SCORE_SYSTEM_PROMPT, SALES_SCORE_RESPONSE_SCHEMA
@@ -101,6 +104,9 @@ def score_job(
     elif job.track == JobTrack.AI:
         system, schema = AI_SCORE_SYSTEM_PROMPT, SCORE_RESPONSE_SCHEMA
         prompt = build_ai_score_prompt(resume_summary, job.title, job.company, job.description_raw)
+    elif job.track == JobTrack.OT and is_field_network_title(job.title):
+        system, schema = FIELD_SCORE_SYSTEM_PROMPT, SCORE_RESPONSE_SCHEMA
+        prompt = build_field_score_prompt(resume_summary, job.title, job.company, job.description_raw)
     elif job.track == JobTrack.OT:
         system, schema = OT_SCORE_SYSTEM_PROMPT, SCORE_RESPONSE_SCHEMA
         prompt = build_ot_score_prompt(resume_summary, job.title, job.company, job.description_raw)

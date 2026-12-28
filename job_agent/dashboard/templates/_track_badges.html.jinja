@@ -4,7 +4,7 @@
 <span class="badge badge-ai">AI</span>
 {% endif %}
 {% if job.track and job.track.value == "OT" and request.cookies.get("track", "all") == "all" %}
-<span class="badge badge-ot">CONTROLS/OT</span>
+<span class="badge badge-ot">CONTROLS/NETWORK</span>
 {% endif %}
 {% if job.track and job.track.value == "SALES" %}
 {% if request.cookies.get("track", "all") == "all" %}<span class="badge badge-sales">SALES</span>{% endif %}

@@ -63,7 +63,7 @@ def build_scheduled_run_summary(session: Session) -> str:
     by_track = [
         (counts["tailored_ai"], "AI"),
         (counts["tailored_sales"], "sales"),
-        (counts["tailored_ot"], "controls/OT"),
+        (counts["tailored_ot"], "controls/networks"),
     ]
     notes = ", ".join(f"{n} {label}" for n, label in by_track if n)
     track_note = f" ({notes})" if notes else ""

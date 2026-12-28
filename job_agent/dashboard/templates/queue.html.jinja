@@ -23,7 +23,7 @@
   Trial since {{ ot_trial.since.strftime("%b %-d") }}: <strong>{{ ot_trial.found }}</strong> found by title,
   <strong>{{ ot_trial.worth_a_look }}</strong> scored worth a look, <strong>{{ ot_trial.screened_out }}</strong> screened out.
   <a href="/gaps">What they asked for</a>
-  {% else %}The controls/OT trial hasn't found a job yet.{% endif %}
+  {% else %}The controls and networks trial hasn't found a job yet.{% endif %}
 </p>
 {% endif %}
 {% if request.query_params.get("error") == "run_in_progress" %}

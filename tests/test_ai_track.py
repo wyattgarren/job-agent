@@ -174,8 +174,8 @@ def test_sources_yaml_ai_boards():
     assert not by_name["Deepgram"].get("sales_keywords")
     assert len(by_name["Accenture"]["applied_facets"]["locations"]) == 5
     missing = [s["name"] for s in CONFIG["sources"] if not s.get("ai_keywords")]
-    # The controls/OT trial boards are searched for that trial only.
-    assert missing == ["Johnson Controls", "Trane Technologies", "Carrier (Automated Logic)", "McKenney's", "USAJobs"]
+    # The controls and networks trial boards are searched for that trial only.
+    assert missing == ["Johnson Controls", "Trane Technologies", "Carrier (Automated Logic)", "Convergint", "McKenney's", "USAJobs"]
 
 
 # --- Accenture-style Workday postings ----------------------------------------
@@ -349,7 +349,7 @@ def test_gaps_cover_it_and_ai_and_narrow_to_one_track(session):
 def test_scheduled_summary_notes_ai_and_sales_jobs(session):
     for track in JobTrack:
         _db_job(session, track, title=track.value, state=JobState.TAILORED)
-    assert build_scheduled_run_summary(session).startswith("4 new jobs ready (1 AI, 1 sales, 1 controls/OT),")
+    assert build_scheduled_run_summary(session).startswith("4 new jobs ready (1 AI, 1 sales, 1 controls/networks),")
 
 
 def test_dashboard_ai_toggle(tmp_path, monkeypatch):

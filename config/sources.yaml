@@ -71,6 +71,16 @@ keywords: &it_keywords
   - "Client Technology Support"
   - "Systems Analyst"
   - "Information Technology Apprenticeship"
+  # Junior network and network operations center titles (added 2026-12-28).
+  # Not a bare "Network Engineer": those are mostly mid-level.
+  - "NOC Analyst"
+  - "Network Operations Center"
+  - "Network Operations Technician"
+  - "IT Network Analyst"       # bare "Network Analyst" is often health insurance
+  - "Junior Network Analyst"
+  - "Junior Network Engineer"
+  - "Associate Network Engineer"
+  - "Entry Level Network Engineer"
 
 # Sales track (added Dec 2026): entry-level, preferably IT/tech sales.
 # Matched against the job TITLE only, as whole words -- see
@@ -127,8 +137,8 @@ ai_keywords: &ai_keywords
   - "AI Coordinator"
   - "Prompt Engineer"
 
-# Controls/OT trial (started 2026-12-27): building controls, SCADA and OT
-# security. Matched against the job TITLE only, as whole words, on the few
+# Controls and networks trial (started 2026-12-27): building controls,
+# SCADA and OT security, plus hands-on network jobs since 2026-12-28. Matched against the job TITLE only, as whole words, on the few
 # boards that list ot_keywords. It counts how many such jobs fit before a
 # full track is built. Not a bare "Controls" (accounting) or "OT"
 # (occupational therapy). Not "Controls Service Technician" either: Johnson
@@ -158,6 +168,32 @@ ot_keywords: &ot_keywords
   - "OT Network"
   - "Operational Technology"
   - "Industrial Network"
+  # Hands-on network jobs (added to the trial 2026-12-28): fiber, cabling,
+  # low voltage and data center floors. Scored with their own rubric, see
+  # is_field_network_title in job_agent/llm/prompts.py: a title added here
+  # should also match its word list. Not a bare "Field Technician"
+  # (appliances, HVAC) or "Installer" (electrical).
+  - "Fiber Technician"
+  - "Fiber Optic Technician"
+  - "Fiber Optics Technician"
+  - "Fiber Splicer"
+  - "Fiber Splicing Technician"
+  - "Splicing Technician"
+  - "Fiber Documentation Technician"
+  - "Broadband Technician"
+  - "Cable Technician"
+  - "Cabling Technician"
+  - "Low Voltage Technician"
+  - "Low-Voltage Technician"
+  - "Low Voltage Installer"
+  - "Telecommunications Technician"
+  - "Telecom Technician"
+  - "Data Center Technician"
+  - "Data Center Technicians"
+  - "Data Center Operations Technician"
+  - "Critical Operations Technician"      # QTS's data center floor job
+  - "Critical Operations Technicians"
+  - "Security Project Specialist"         # Convergint: cameras, access control, alarms
 
 sources:
   - name: "New Relic"
@@ -809,7 +845,8 @@ sources:
     apply_mode: manual
     ai_keywords: *ai_keywords
 
-  # Controls/OT trial boards (added Dec 2026, read live 2026-12-27).
+  # Controls and networks trial boards (added Dec 2026, read live
+  # 2026-12-27 unless a comment gives another date).
   # ot_keywords only. All three are worldwide boards, so applied_facets
   # narrows them to their Georgia sites. A new Georgia site needs its id
   # added here (it's in the "facets" block of an unfiltered search).
@@ -863,6 +900,43 @@ sources:
         - "1342a1bbcd9a018d118df5153a3800f9"  # Kennesaw, Automated Logic (second id)
         - "7a4befb1a505010accaba73bac01c749"  # Atlanta Digital Hub
         - "1342a1bbcd9a01dc2900fa153a3814f9"  # Athens plant
+
+  # Security, fire alarm and building systems installer with a Duluth
+  # office. Had "Security Project Specialist 1" in Macon on 2026-12-28,
+  # which asks for no set years. Its jobs elsewhere are worldwide.
+  - name: "Convergint"
+    ats: workday
+    board_token: "https://convergint.wd501.myworkdayjobs.com/Gbl"
+    apply_mode: manual
+    manual_apply_reason: "Workday requires an account"
+    ot_keywords: *ot_keywords
+    applied_facets:
+      locations:
+        - "cf530e2497571000ad713ef337380000"  # Duluth
+        - "cf530e2497571000ad7143c13ed60000"  # Macon
+        - "cf530e2497571000ad713abf72c60000"  # Atlanta
+
+  # Data centers in Suwanee, Atlanta and Fayetteville, offices in Duluth.
+  # Read live 2026-12-28 (255 postings): help desk, network operations and
+  # data center floor jobs, so it lists the IT keywords too. No facets,
+  # because it keeps opening Georgia sites; "US TX Irving"-style locations
+  # are dropped by the location filter.
+  - name: "QTS Data Centers"
+    ats: workday
+    board_token: "https://qtsdatacenters.wd5.myworkdayjobs.com/qts"
+    apply_mode: manual
+    manual_apply_reason: "Workday requires an account"
+    # The shared list plus QTS's own title for its tier 1 network
+    # operations desk, which means call centers at other companies.
+    keywords: [*it_keywords, "Technical Customer Service Representative"]
+    ai_keywords: *ai_keywords
+    ot_keywords: *ot_keywords
+    location_rejects:
+      # Its European sites: "EUR NL Eemshaven 1 DC1", "Groningen, NL".
+      - "EUR "
+      - ", NL"
+      - ", UK"
+      - ", IE"
 
   # JazzHR career page (discover/jazzhr.py), read live 2026-12-27. Atlanta
   # building contractor. Had "Controls Configuration Technician II" in

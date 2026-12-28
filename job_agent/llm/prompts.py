@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 # OPM General Schedule Qualification Standards, Information Technology
 # Management Series 2210, Alternative A:
 # https://www.opm.gov/policy-data-oversight/classification-qualifications/
@@ -323,7 +325,7 @@ def build_ai_score_prompt(
     return _AI_RUBRIC + build_score_prompt(resume_summary, job_title, job_company, job_description)
 
 
-# --- Controls/OT trial -----------------------------------------------------
+# --- Controls and networks trial -------------------------------------------
 # Building controls, SCADA and OT security. Same single call, prompt and
 # schema as the IT track, with this rubric in front. The IT rubric scored
 # every one of these jobs as a miss, even a posting that takes computer
@@ -375,6 +377,70 @@ _OT_RUBRIC = (
     "background. Still list every required trade skill the resume lacks in "
     "missing_required_skills, and name the biggest one in gap_note.\n\n"
 )
+
+
+# Hands-on network jobs joined the trial on 2026-12-28. They need their own
+# rubric: the controls one asks whether computing is an accepted background,
+# but fiber and cabling postings often ask for no background at all.
+FIELD_SCORE_SYSTEM_PROMPT = (
+    "You are a precise, conservative resume-fit evaluator for entry-level "
+    "hands-on network roles: fiber, structured cabling, low voltage and "
+    "data center technicians. The candidate is a new MIS graduate with an "
+    "IT background and is new to this field work. You never invent "
+    "candidate qualifications, and you never treat IT work, labs or class "
+    "projects as if they were fiber splicing, cable installation, "
+    "electrical or data center experience. When extracting requirements, "
+    "only language that marks something as REQUIRED/MUST-HAVE counts; "
+    "preferred/nice-to-have items are omitted from the required fields. "
+    "You respond only with the requested JSON."
+)
+
+_FIELD_RUBRIC = (
+    "This is a HANDS-ON NETWORK role. Before scoring, read the posting's "
+    "required education and experience and decide whether it is open to "
+    "someone new to field work. Then use this rubric:\n"
+    "- It IS open when it requires no field experience, says it trains or "
+    "only asks for willingness to learn, or accepts IT, networking or "
+    "technical education in place of field experience. General company "
+    "lines about growth don't count. In a list joined by 'or', meeting one "
+    "item is enough. A four-year information systems degree counts as "
+    "technical training where the posting accepts training.\n"
+    "- It is NOT open when it requires paid fiber, cabling, low-voltage, "
+    "electrical, HVAC or data center experience, or a trade license, with "
+    "no other way in.\n"
+    "- Score 40-64, a reach, when it is open and the required minimum is "
+    "about one year or less, even if the candidate lacks the hands-on "
+    "skills it teaches. Go higher in that range when the work also uses "
+    "networking, tickets, Windows or documentation that the resume shows, "
+    "and lower for more missing skills.\n"
+    "- Score 65 or more only when it is open and the daily work is mainly "
+    "things the resume actually shows.\n"
+    "- Score 25-39 when it is open but still requires two or more years of "
+    "work experience, or most of the job is travel away from home.\n"
+    "- Score below 25 when it is not open.\n"
+    "- In the reason, say whether the posting is open to someone new to "
+    "field work, and mention heavy travel. Still list every required skill "
+    "the resume lacks in missing_required_skills, and name the biggest one "
+    "in gap_note.\n\n"
+)
+
+_FIELD_TITLE_RE = re.compile(
+    r"\b(?:fiber|splic\w+|broadband|cabl(?:e|ing)|low[- ]voltage|telecom\w*|data center"
+    r"|critical operations|security project specialist)\b",
+    re.IGNORECASE,
+)
+
+
+def is_field_network_title(title: str) -> bool:
+    """Which of the trial's two rubrics a job gets: hands-on network, or
+    controls when False."""
+    return bool(_FIELD_TITLE_RE.search(title))
+
+
+def build_field_score_prompt(
+    resume_summary: str, job_title: str, job_company: str, job_description: str
+) -> str:
+    return _FIELD_RUBRIC + build_score_prompt(resume_summary, job_title, job_company, job_description)
 
 
 def build_ot_score_prompt(
