@@ -160,8 +160,8 @@ many fit before building a full track. `ot_keywords` are matched against the tit
 words, on seven boards: Johnson Controls, Trane, Carrier (Automated Logic), McKenney's, State of
 Georgia, Georgia Tech and Kennesaw State. Teaching, sales and upper-grade titles are dropped (`ot_title_exclude` in
 `config.py`). These jobs still take **one** scoring call, with a controls rubric: a posting that accepts a
-computing background ("computer science or equivalent"), asks for no trade experience or trains new people can score as a reach
-(STRETCH), while one that requires electrical, HVAC, PLC or controls experience scores low. Tailoring only adds a note not to
+computing background ("computer science or equivalent"), or says it takes people with no trade experience, can score
+as a reach (STRETCH), while one that requires electrical, HVAC, PLC or controls experience scores low. Tailoring only adds a note not to
 imply electrical, PLC or building-automation experience. The queue's **Controls & OT (trial)** view shows how
 many were found, scored worth a look and screened out. Delete the `ot_keywords` lines to end the trial.
 
