@@ -76,12 +76,11 @@ keywords: &it_keywords
   - "NOC Analyst"
   - "Network Operations Center"
   - "Network Operations Technician"
-  - "Network Analyst"
+  - "IT Network Analyst"       # bare "Network Analyst" is often health insurance
+  - "Junior Network Analyst"
   - "Junior Network Engineer"
   - "Associate Network Engineer"
   - "Entry Level Network Engineer"
-  # QTS's title for its tier 1 network operations desk.
-  - "Technical Customer Service Representative"
 
 # Sales track (added Dec 2026): entry-level, preferably IT/tech sales.
 # Matched against the job TITLE only, as whole words -- see
@@ -927,7 +926,9 @@ sources:
     board_token: "https://qtsdatacenters.wd5.myworkdayjobs.com/qts"
     apply_mode: manual
     manual_apply_reason: "Workday requires an account"
-    keywords: *it_keywords
+    # The shared list plus QTS's own title for its tier 1 network
+    # operations desk, which means call centers at other companies.
+    keywords: [*it_keywords, "Technical Customer Service Representative"]
     ai_keywords: *ai_keywords
     ot_keywords: *ot_keywords
     location_rejects:

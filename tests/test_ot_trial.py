@@ -159,12 +159,32 @@ def test_senior_and_unrelated_network_titles_are_dropped(title):
     "title",
     [
         "NOC Analyst I", "Network Operations Center Technician", "Junior Network Engineer",
-        "OSC Technical Customer Service Representative",  # live, QTS
+        "IT Network Analyst",
         "Enterprise IT Support Engineer I",  # live, QTS
     ],
 )
 def test_junior_network_titles_are_it_jobs(title):
     assert _track(title) == JobTrack.IT
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        # Health insurance contracting, not computer networks.
+        "Provider Network Analyst", "Provider Network Analyst II", "Network Analyst - Managed Care",
+        # Call centers everywhere but QTS.
+        "Technical Customer Service Representative", "Bilingual Technical Customer Service Representative",
+    ],
+)
+def test_network_keywords_do_not_loosen_the_it_boards(title):
+    assert _track(title) is None
+
+
+def test_qts_adds_its_own_title_to_the_shared_it_keywords():
+    phrase = "Technical Customer Service Representative"
+    assert BY_NAME["QTS Data Centers"]["keywords"] == [*CONFIG["keywords"], phrase]
+    others = [s for name, s in BY_NAME.items() if name != "QTS Data Centers"]
+    assert not any(phrase in s.get("keywords", []) for s in others)
 
 
 def test_every_added_network_phrase_gets_the_field_rubric():

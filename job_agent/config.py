@@ -448,7 +448,18 @@ def load_settings(path: Path = DEFAULT_SETTINGS_PATH) -> Settings:
 def load_sources(path: Path = DEFAULT_SOURCES_PATH) -> dict:
     if not path.exists():
         return {"sources": []}
-    return yaml.safe_load(path.read_text()) or {"sources": []}
+    config = yaml.safe_load(path.read_text()) or {"sources": []}
+    # A source can add its own phrases to a shared list: YAML can't join
+    # lists, so [*it_keywords, "Its Title"] arrives as a list in a list.
+    for source in config.get("sources") or []:
+        for name in ("keywords", "sales_keywords", "ai_keywords", "ot_keywords"):
+            if source.get(name):
+                source[name] = [
+                    phrase
+                    for item in source[name]
+                    for phrase in (item if isinstance(item, list) else [item])
+                ]
+    return config
 
 
 @lru_cache
