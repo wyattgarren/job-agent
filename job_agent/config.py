@@ -272,7 +272,7 @@ DEFAULT_AI_TITLE_EXCLUDE = [
 ]
 
 
-# Controls/OT-trial-only title excludes (on top of title_exclude), matched
+# Controls-and-networks-trial-only title excludes (on top of title_exclude), matched
 # as whole words: teaching the trade, selling it, upper pay grades, and
 # occupational therapy, which is also "OT".
 DEFAULT_OT_TITLE_EXCLUDE = [

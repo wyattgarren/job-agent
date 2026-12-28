@@ -19,7 +19,7 @@ of tech experience (a driver's license, a clearance, a degree, soft
 skills...): see is_technical() and the alias file's tech_terms/non_tech
 lists. Those are counted in GapReport.left_out so nothing vanishes
 silently. The report covers IT and AI-track jobs: Wyatt doesn't want
-skill gaps for sales jobs, so those are never counted. The controls/OT
+skill gaps for sales jobs, so those are never counted. The controls and networks
 trial's jobs only count when that track is picked, so PLC and wiring
 requirements don't distort the IT ranking.
 """

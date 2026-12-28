@@ -145,7 +145,7 @@ def _applications_page(
     # table below is narrowed to follow-ups.
     track_names = {
         JobTrack.IT: "IT support", JobTrack.AI: "AI & automation",
-        JobTrack.SALES: "Sales", JobTrack.OT: "Controls & OT",
+        JobTrack.SALES: "Sales", JobTrack.OT: "Controls & networks",
     }
     funnel_by_track = build_funnel(entries, lambda e: track_names[e["job"].track])
     # Each board in sources.yaml is named after its company, so this is

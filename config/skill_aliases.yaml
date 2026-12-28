@@ -387,7 +387,7 @@ skills:
     phrases: ["erp"]
   - name: Scripting / automation
     phrases: ["scripting", "bash"]
-  # Controls and OT (added Dec 2026 for the controls/OT trial).
+  # Controls and OT (added Dec 2026 for the controls and networks trial).
   - name: PLC programming
     phrases: ["plc", "plcs", "ladder logic", "studio 5000", "rslogix", "tia portal"]
   - name: SCADA / HMI

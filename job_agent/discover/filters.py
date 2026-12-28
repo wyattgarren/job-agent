@@ -147,7 +147,7 @@ def classify_track(
     "technical support" once. A source with no sales_keywords never
     yields a sales job, so IT-only boards behave exactly as before. The
     AI title gate comes after both, and also before the IT fallback. The
-    controls/OT trial goes first of all, on the few boards that list it:
+    controls and networks trial goes first of all, on the few boards that list it:
     its phrases are narrower, and "Controls Systems Technician" contains
     the IT phrase "Systems Technician"."""
     if job.ats_type == ATSType.USAJOBS:
@@ -206,6 +206,8 @@ _COUNTRY_CODE_RE = re.compile(rf"^(?:{_COUNTRY_CODES})\s*-|,\s*(?:{_COUNTRY_CODE
 # Georgia has places like Washington County and Virginia Avenue.
 _STATE_NAMES = "|".join(re.escape(n) for n in _OTHER_STATE_NAMES)
 _WRITTEN_OUT_STATE_RE = re.compile(rf",\s*(?:{_STATE_NAMES})(?:,\s*(?:usa?|united states))?\s*(?:[-(].*)?$|^(?:{_STATE_NAMES}) virtual\b")
+# "US TX Irving 1 DC1", how QTS and Convergint write their sites.
+_US_SPACE_STATE_RE = re.compile(r"^us ([a-z]{2}) ")
 _USA_DASH_STATE_RE = re.compile(rf"^usa?\s*-\s*(?:([a-z]{{2}})|(?:{_STATE_NAMES}))\s*(?:-|$)")
 
 
@@ -219,6 +221,9 @@ def names_place_outside_georgia(location: str) -> bool:
     if _FOREIGN_COUNTRY_RE.search(text) or _COUNTRY_CODE_RE.search(text):
         return True
     if _mentions_other_state(text) or _WRITTEN_OUT_STATE_RE.search(text):
+        return True
+    spaced = _US_SPACE_STATE_RE.search(text)
+    if spaced and spaced.group(1) in _US_STATE_ABBREVIATIONS:
         return True
     dash = _USA_DASH_STATE_RE.search(text)
     return bool(dash) and (dash.group(1) is None or dash.group(1) in _US_STATE_ABBREVIATIONS)
@@ -441,7 +446,7 @@ def filter_jobs(
     """Keep the postings that pass the keyword, location and title-exclude
     checks, and tag each with its track. Sales postings also have to pass
     sales_title_exclude (retail floor and other non-career sales jobs),
-    AI postings ai_title_exclude, and controls/OT postings ot_title_exclude."""
+    AI postings ai_title_exclude, and controls/networks postings ot_title_exclude."""
     kept = []
     for job in jobs:
         track = classify_track(job, keywords, ambiguous_titles, sales_keywords, ai_keywords, ot_keywords)

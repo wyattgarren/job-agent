@@ -1,6 +1,6 @@
-"""The controls/OT trial (Dec 2026): title gate, boards, honesty note, its
+"""The controls and networks trial (Dec 2026): title gate, boards, honesty note, its
 own skill-gap view and the dashboard count. Titles marked "live" were read
-from the real boards on 2026-12-27."""
+from the real boards on 2026-12-27 and 28."""
 from __future__ import annotations
 
 import json
@@ -20,14 +20,17 @@ from job_agent.db import get_session, init_db
 from job_agent.discover.base import RawJob
 from job_agent.discover.filters import filter_jobs
 from job_agent.discover.near_miss import find_miss
-from job_agent.discover.workday import WorkdayFetcher
+from job_agent.discover.workday import WorkdayFetcher, _resolve_any_location
 from job_agent.gaps import build_gap_report
 from job_agent.llm.base import LLMResponse
 from job_agent.llm.prompts import (
+    FIELD_SCORE_SYSTEM_PROMPT,
     OT_SCORE_SYSTEM_PROMPT,
     SCORE_RESPONSE_SCHEMA,
     SCORE_SYSTEM_PROMPT,
+    build_field_score_prompt,
     build_ot_score_prompt,
+    is_field_network_title,
 )
 from job_agent.models import ATSType, FitTier, Job, JobState, JobTrack, ScoreDetail
 from job_agent.outside import add_outside_application
@@ -38,7 +41,7 @@ SETTINGS = Settings()
 CONFIG = load_sources()
 BY_NAME = {s["name"]: s for s in CONFIG["sources"]}
 OT_KW = CONFIG["ot_keywords"]
-NEW_BOARDS = ("Johnson Controls", "Trane Technologies", "Carrier (Automated Logic)")
+NEW_BOARDS = ("Johnson Controls", "Trane Technologies", "Carrier (Automated Logic)", "Convergint")
 LOCATION = LocationFilterSettings(
     accept_remote_us=False, georgia_cities={"metro": ["Atlanta", "Roswell", "Kennesaw"]}
 )
@@ -116,6 +119,73 @@ def test_other_titles_are_dropped(title):
     assert _track(title, description="SCADA and building automation.") is None
 
 
+FIELD_TITLES = [
+    "Data Center Critical Operations Technicians - TX, GA, OH, IA, VA",  # live, QTS
+    "Data Center Operations Technician II",
+    "Security Project Specialist 1",  # live, Convergint
+    "Broadband Fiber Documentation Technician",
+    "Splicing Technician 1",
+    "Low-Voltage Technician",
+    "Structured Cabling Technician",
+    "Telecommunications Technician I",
+]
+
+
+@pytest.mark.parametrize("title", FIELD_TITLES)
+def test_hands_on_network_titles_join_the_trial(title):
+    assert _track(title) == JobTrack.OT
+    assert is_field_network_title(title)
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        # Live titles at QTS, Convergint and Zayo.
+        "Security Project Specialist 3 (Data Centers) - Dallas, TX",
+        "Lead Fiber Technician - Atlanta, GA",
+        "Supervisor, Critical Operations",
+        "Fire Alarm Project Technician 2",
+        "Electrical Installer 3",
+        "Network Engineer III",
+        "Senior Network Operations Center Analyst",
+        "Card Network Compliance Analyst",  # Global Payments
+    ],
+)
+def test_senior_and_unrelated_network_titles_are_dropped(title):
+    assert _track(title) is None
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "NOC Analyst I", "Network Operations Center Technician", "Junior Network Engineer",
+        "OSC Technical Customer Service Representative",  # live, QTS
+        "Enterprise IT Support Engineer I",  # live, QTS
+    ],
+)
+def test_junior_network_titles_are_it_jobs(title):
+    assert _track(title) == JobTrack.IT
+
+
+def test_every_added_network_phrase_gets_the_field_rubric():
+    added = OT_KW[OT_KW.index("Fiber Technician"):]
+    assert all(is_field_network_title(phrase) for phrase in added)
+    assert not any(is_field_network_title(phrase) for phrase in OT_KW[:OT_KW.index("Fiber Technician")])
+
+
+def test_qts_locations():
+    rejects = BY_NAME["QTS Data Centers"]["location_rejects"]
+
+    def keep(primary, additional=()):
+        return _resolve_any_location(primary, list(additional), LOCATION, {}, rejects)[:2]
+
+    assert keep("US GA Atlanta Suwanee 1 DC1") == (True, True)
+    # Live: the Critical Operations job is listed under Texas first.
+    assert keep("US TX Turkey 1 DC1", ["US VA Ashburn 1 DC1", "Atlanta, GA"]) == (True, True)
+    for elsewhere in ("US TX Dallas 1 DC1", "US VA Richmond 1 DC1", "EUR NL Eemshaven 1 DC1", "Groningen, NL", "US GA Remote"):
+        assert keep(elsewhere) == (False, False)
+
+
 def test_other_tracks_keep_their_titles():
     assert _track("Desktop Support Technician") == JobTrack.IT
     assert _track("AI Automation Specialist") == JobTrack.AI
@@ -130,7 +200,7 @@ def test_sources_yaml_trial_boards():
     listed = {name for name, s in BY_NAME.items() if s.get("ot_keywords")}
     assert listed == {
         *NEW_BOARDS, "State of Georgia (Team Georgia Careers)",
-        "Georgia Institute of Technology", "Kennesaw State University", "McKenney's",
+        "QTS Data Centers", "Georgia Institute of Technology", "Kennesaw State University", "McKenney's",
     }
     for name in NEW_BOARDS:
         assert not any(BY_NAME[name].get(k) for k in ("keywords", "sales_keywords", "ai_keywords"))
@@ -184,7 +254,7 @@ def _db_job(session, track, title, **fields):
     return job
 
 
-def _score(session, monkeypatch, track, score):
+def _score(session, monkeypatch, track, score, title="Controls Technician"):
     """Score one job with a fake model; returns the job and what it was sent."""
     calls = []
 
@@ -201,7 +271,7 @@ def _score(session, monkeypatch, track, score):
             return LLMResponse(text="", parsed=parsed, raw={}, model="test", cost_info=None)
 
     monkeypatch.setattr(score_module, "get_llm_client", lambda s: LLM())
-    job = _db_job(session, track, "Controls Technician", description_raw="Computer science OR equivalent")
+    job = _db_job(session, track, title, description_raw="Computer science OR equivalent")
     score_module.score_job(session, Settings(), job, "resume", {})
     return job, calls
 
@@ -217,6 +287,12 @@ def test_ot_job_uses_the_controls_rubric_in_one_call(session, monkeypatch):
     assert job.fit_gap_note == "No wiring or electronics experience."
 
 
+def test_hands_on_network_job_uses_the_field_rubric(session, monkeypatch):
+    _job, [(prompt, system, _schema)] = _score(session, monkeypatch, JobTrack.OT, 45, "Fiber Technician")
+    assert prompt.startswith("This is a HANDS-ON NETWORK role.") and "CONTROLS/OPERATIONAL" not in prompt
+    assert system is FIELD_SCORE_SYSTEM_PROMPT
+
+
 def test_ot_job_that_scores_low_is_still_rejected(session, monkeypatch):
     # The rubric is the only change: there is no rule that lifts a low score.
     job, _calls = _score(session, monkeypatch, JobTrack.OT, 15)
@@ -228,8 +304,9 @@ def test_it_jobs_keep_the_it_rubric(session, monkeypatch):
     assert system is SCORE_SYSTEM_PROMPT and "CONTROLS/OPERATIONAL" not in prompt
 
 
-def test_ot_rubric_bands_match_the_cutoffs():
-    prompt = build_ot_score_prompt("resume", "SCADA Analyst", "Acme", "description")
+@pytest.mark.parametrize("build", [build_ot_score_prompt, build_field_score_prompt])
+def test_trial_rubric_bands_match_the_cutoffs(build):
+    prompt = build("resume", "SCADA Analyst", "Acme", "description")
     assert f"Score {SETTINGS.stretch_threshold}-{SETTINGS.score_threshold - 1}, a reach" in prompt
     assert f"Score {SETTINGS.score_threshold} or more only when" in prompt
     assert "never treat IT work, labs or class projects as if they were electrical" in OT_SCORE_SYSTEM_PROMPT
@@ -252,7 +329,7 @@ def test_ot_gaps_stay_out_of_the_combined_report(session):
 
 def test_run_summary_counts_ot_jobs(session):
     _db_job(session, JobTrack.OT, "SCADA Analyst", state=JobState.TAILORED)
-    assert build_scheduled_run_summary(session).startswith("1 new jobs ready (1 controls/OT),")
+    assert build_scheduled_run_summary(session).startswith("1 new jobs ready (1 controls/networks),")
 
 
 def test_dashboard_ot_view(tmp_path, monkeypatch):
@@ -284,12 +361,12 @@ def test_dashboard_ot_view(tmp_path, monkeypatch):
         assert "SCADA Analyst" in html and "Help Desk Tech" not in html
         assert "<strong>2</strong> found by title" in html
         assert "<strong>1</strong> scored worth a look, <strong>1</strong> screened out" in html
-        assert "What controls and OT jobs rejected" in client.get("/gaps").text
+        assert "What controls and hands-on network jobs rejected" in client.get("/gaps").text
         assert "Industrial protocols (BACnet, Modbus)" in client.get("/gaps").text
-        assert "CONTROLS/OT</span>" in client.get(f"/jobs/{ot_id}").text
-        assert "Controls &amp; OT" in client.get("/applications").text
+        assert "CONTROLS/NETWORK</span>" in client.get(f"/jobs/{ot_id}").text
+        assert "Controls &amp; networks" in client.get("/applications").text
 
         client.cookies.set("track", "all")
         html = client.get("/queue").text
-        assert 'badge-ot">CONTROLS/OT</span>' in html and "found by title" not in html
+        assert 'badge-ot">CONTROLS/NETWORK</span>' in html and "found by title" not in html
         assert "their own view" in client.get("/gaps").text

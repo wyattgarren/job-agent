@@ -134,7 +134,7 @@
   </nav>
   {% set active_track = request.cookies.get("track", "all") %}
   <div class="track-toggle" role="group" aria-label="Job track">
-    {% for key, label in [("all", "All"), ("it", "IT support"), ("ai", "AI & automation"), ("sales", "Sales"), ("ot", "Controls & OT (trial)")] %}
+    {% for key, label in [("all", "All"), ("it", "IT support"), ("ai", "AI & automation"), ("sales", "Sales"), ("ot", "Controls & networks (trial)")] %}
     <a href="/track/{{ key }}?next={{ request.url.path | urlencode }}" class="{{ 'on' if key == active_track else '' }}">{{ label }}</a>
     {% endfor %}
   </div>

@@ -6,12 +6,12 @@ from sqlmodel import Session, func, select
 from job_agent.models import ATSType, Job, JobState, JobTrack
 from job_agent.tailor.render_pdf import projects_from_content, skill_groups_from_content
 
-# The dashboard's IT support / AI / Sales / Controls & OT toggle. The choice lives in a cookie
+# The dashboard's IT support / AI / Sales / Controls & networks toggle. The choice lives in a cookie
 # so every page (and the queue's 10s refresh) shows the same view.
 TRACK_COOKIE = "track"
 TRACK_CHOICES = [
     ("all", "All"), ("it", "IT support"), ("ai", "AI & automation"), ("sales", "Sales"),
-    ("ot", "Controls & OT (trial)"),
+    ("ot", "Controls & networks (trial)"),
 ]
 _TRACK_BY_KEY = {"it": JobTrack.IT, "ai": JobTrack.AI, "sales": JobTrack.SALES, "ot": JobTrack.OT}
 
@@ -51,7 +51,7 @@ def track_counts(session: Session) -> dict:
 
 
 def ot_trial_results(session: Session) -> dict:
-    """How the controls/OT trial is going: jobs its title search found,
+    """How the controls and networks trial is going: jobs its title search found,
     how many scored good enough to review, and how many were screened out."""
     found = session.exec(
         select(Job).where(Job.track == JobTrack.OT, Job.ats_type != ATSType.OUTSIDE)
