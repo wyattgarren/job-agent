@@ -13,6 +13,7 @@ from job_agent.discover.ashby import ashby_job_id
 from job_agent.discover.greenhouse import USER_AGENT
 from job_agent.discover.himalayas import JOB_URL as HIMALAYAS_JOB_URL
 from job_agent.discover.icims import extract_job_posting, iframe_url, robots_allows
+from job_agent.discover.jazzhr import job_description as jazzhr_description
 from job_agent.discover.paylocity import CLOSED_RE as PAYLOCITY_CLOSED_RE
 from job_agent.discover.smartrecruiters import API_BASE as SMARTRECRUITERS_API_BASE
 from job_agent.discover.successfactors import extract_posting as extract_csb_posting
@@ -200,6 +201,25 @@ def check_paylocity_alive(client: httpx.Client, job_url: str) -> bool | None:
     return None
 
 
+def check_jazzhr_alive(client: httpx.Client, job_url: str) -> bool | None:
+    """JazzHR answers 410 for a posting id it doesn't list (checked live on
+    mckenneys.applytojob.com 2026-12-27)."""
+    try:
+        if not robots_allows(client, job_url):
+            logger.warning("robots.txt disallows %s; skipping liveness check", job_url)
+            return None
+        response = client.get(job_url, timeout=_TIMEOUT_SECONDS, follow_redirects=True)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Liveness check failed for %s: %s", job_url, exc)
+        return None
+    if response.status_code in (404, 410):
+        return False
+    if response.is_success and jazzhr_description(response.text):
+        return True
+    logger.warning("Liveness check for %s found no job (status %d)", job_url, response.status_code)
+    return None
+
+
 def check_himalayas_alive(client: httpx.Client, external_id: str) -> bool | None:
     """Himalayas answers 200 for an open job, 410 for a closed one and 404
     for one it no longer has (himalayas.app/api)."""
@@ -250,6 +270,8 @@ def check_job_alive(job: Job, client: httpx.Client | None = None) -> bool | None
             return check_successfactors_alive(client, job.url)
         if job.ats_type == ATSType.PAYLOCITY:
             return check_paylocity_alive(client, job.url)
+        if job.ats_type == ATSType.JAZZHR:
+            return check_jazzhr_alive(client, job.url)
         if job.ats_type == ATSType.ONEUSG:
             # A posting page needs a PeopleSoft session first, and a
             # closed one has no known marker yet. Each run's full listing

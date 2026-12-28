@@ -122,7 +122,7 @@ def test_sources_yaml_trial_boards():
     listed = {name for name, s in BY_NAME.items() if s.get("ot_keywords")}
     assert listed == {
         *NEW_BOARDS, "State of Georgia (Team Georgia Careers)",
-        "Georgia Institute of Technology", "Kennesaw State University",
+        "Georgia Institute of Technology", "Kennesaw State University", "McKenney's",
     }
     for name in NEW_BOARDS:
         assert not any(BY_NAME[name].get(k) for k in ("keywords", "sales_keywords", "ai_keywords"))
