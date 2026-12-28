@@ -272,10 +272,31 @@ DEFAULT_AI_TITLE_EXCLUDE = [
 ]
 
 
+# Controls/OT-trial-only title excludes (on top of title_exclude), matched
+# as whole words: teaching the trade, selling it, upper pay grades, and
+# occupational therapy, which is also "OT".
+DEFAULT_OT_TITLE_EXCLUDE = [
+    "Occupational",
+    "Therapy",
+    "Therapist",
+    "Rehab",
+    "Instructor",
+    "Professor",
+    "Faculty",
+    "Teacher",
+    "Sales",
+    "III",
+    "IV",
+    "3",
+    "4",
+]
+
+
 class FilterSettings(BaseModel):
     title_exclude: list[str] = list(DEFAULT_TITLE_EXCLUDE)
     sales_title_exclude: list[str] = list(DEFAULT_SALES_TITLE_EXCLUDE)
     ai_title_exclude: list[str] = list(DEFAULT_AI_TITLE_EXCLUDE)
+    ot_title_exclude: list[str] = list(DEFAULT_OT_TITLE_EXCLUDE)
     title_exclude_override: list[str] = list(DEFAULT_TITLE_EXCLUDE_OVERRIDE)
     ambiguous_titles: list[str] = list(DEFAULT_AMBIGUOUS_TITLES)
     location: LocationFilterSettings = LocationFilterSettings()

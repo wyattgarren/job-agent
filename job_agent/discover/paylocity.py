@@ -28,7 +28,7 @@ import httpx
 
 from job_agent.config import LocationFilterSettings, get_settings
 from job_agent.discover.base import REMOTE, RawJob, SourceFetcher
-from job_agent.discover.filters import matches_ai_title, matches_location
+from job_agent.discover.filters import matches_ai_title, matches_location, title_phrases
 from job_agent.discover.ghost import parse_posted_at
 from job_agent.discover.greenhouse import USER_AGENT, strip_html
 from job_agent.discover.icims import (
@@ -90,7 +90,7 @@ class PaylocityFetcher(SourceFetcher):
     def fetch_jobs(self, source_cfg: dict) -> list[RawJob]:
         board_url = f"{BASE_URL}/All/{source_cfg['board_token']}"
         company = source_cfg.get("name", source_cfg["board_token"])
-        keywords = source_cfg.get("keywords", []) + source_cfg.get("sales_keywords", [])
+        keywords = title_phrases(source_cfg)
         ai_keywords = source_cfg.get("ai_keywords", [])
 
         if not robots_allows(self._client, board_url):

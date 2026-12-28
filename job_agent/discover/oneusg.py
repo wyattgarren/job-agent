@@ -49,7 +49,7 @@ from datetime import UTC, datetime
 import httpx
 
 from job_agent.discover.base import RawJob, SourceFetcher
-from job_agent.discover.filters import matches_ai_title
+from job_agent.discover.filters import matches_ai_title, title_phrases
 from job_agent.discover.greenhouse import USER_AGENT, strip_html
 from job_agent.models import ATSType
 
@@ -216,7 +216,7 @@ class OneUsgFetcher(SourceFetcher):
     def fetch_jobs(self, source_cfg: dict) -> list[RawJob]:
         site_id = str(source_cfg["board_token"]).strip()
         company = source_cfg.get("name", f"OneUSG {site_id}")
-        keywords = source_cfg.get("keywords", []) + source_cfg.get("sales_keywords", [])
+        keywords = title_phrases(source_cfg)
         ai_keywords = source_cfg.get("ai_keywords", [])
         aliases = source_cfg.get("location_aliases") or {}
         fixed_location = source_cfg.get("location")

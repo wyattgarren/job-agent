@@ -1,0 +1,236 @@
+"""The controls/OT trial (Dec 2026): title gate, boards, honesty note, its
+own skill-gap view and the dashboard count. Titles marked "live" were read
+from the real boards on 2026-12-27."""
+from __future__ import annotations
+
+import json
+from datetime import date
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+import job_agent.discover.workday as workday_module
+from job_agent.config import LocationFilterSettings, Settings, load_sources
+from job_agent.dashboard import routes_gaps
+from job_agent.dashboard.app import create_app
+from job_agent.dashboard.deps import session_dependency
+from job_agent.db import get_session, init_db
+from job_agent.discover.base import RawJob
+from job_agent.discover.filters import filter_jobs
+from job_agent.discover.near_miss import find_miss
+from job_agent.discover.workday import WorkdayFetcher
+from job_agent.gaps import build_gap_report
+from job_agent.models import ATSType, FitTier, Job, JobState, JobTrack, ScoreDetail
+from job_agent.outside import add_outside_application
+from job_agent.runner.summary import build_scheduled_run_summary
+from job_agent.tailor.tailor import OT_EMPHASIS, track_emphasis
+
+SETTINGS = Settings()
+CONFIG = load_sources()
+BY_NAME = {s["name"]: s for s in CONFIG["sources"]}
+OT_KW = CONFIG["ot_keywords"]
+NEW_BOARDS = ("Johnson Controls", "Trane Technologies", "Carrier (Automated Logic)")
+LOCATION = LocationFilterSettings(
+    accept_remote_us=False, georgia_cities={"metro": ["Atlanta", "Roswell", "Kennesaw"]}
+)
+
+
+def _raw(title, description=""):
+    return RawJob(
+        external_id=title, ats_type=ATSType.WORKDAY, company="Acme", title=title,
+        url=f"https://example.com/{title}", location="Atlanta, GA", remote=False,
+        description_raw=description,
+    )
+
+
+def _track(title, description="", ot_keywords=OT_KW, all_tracks=True):
+    filters = SETTINGS.filters
+    kept = filter_jobs(
+        [_raw(title, description)],
+        keywords=CONFIG["keywords"] if all_tracks else [],
+        location_filter=LOCATION,
+        ambiguous_titles=filters.ambiguous_titles,
+        title_exclude=filters.title_exclude,
+        title_exclude_override=filters.title_exclude_override,
+        sales_keywords=CONFIG["sales_keywords"] if all_tracks else [],
+        sales_title_exclude=filters.sales_title_exclude,
+        ai_keywords=CONFIG["ai_keywords"] if all_tracks else [],
+        ai_title_exclude=filters.ai_title_exclude,
+        ot_keywords=ot_keywords,
+        ot_title_exclude=filters.ot_title_exclude,
+    )
+    return kept[0].track if kept else None
+
+
+@pytest.mark.parametrize("all_tracks", [True, False])
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Controls Systems Technician",  # live, Johnson Controls
+        "Controls Install Technician",  # live, Trane
+        "Controls Configuration Technician II",  # live, McKenney's
+        "Controls Technician Apprentice - Atlanta, GA",
+        "HVAC Controls Technician I",
+        "Building Automation Specialist",  # contains the AI phrase "Automation Specialist"
+        "SCADA Analyst",
+        "Operational Technology Cyber Security Analyst",
+        "OT Security Analyst",
+    ],
+)
+def test_controls_and_ot_titles_are_kept(title, all_tracks):
+    assert _track(title, all_tracks=all_tracks) == JobTrack.OT
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        # Live titles on the trial's boards.
+        "GBA - Building Automation Spec 3",
+        "Automation Technology Instructor",
+        "Loss Control Specialist",
+        "Quality Control Specialist - Offense",
+        "Senior Controls Engineer",
+        "Lead PLC/SCADA Controls Engineer",
+        "HVAC Truck Based Controls Service Technician",
+        "HVAC Controls Pre-Sales Engineer",
+        # Accounting and occupational therapy.
+        "Internal Controls Analyst",
+        "Assistant Controller",
+        "OT Assistant",
+        "Occupational Therapist (OT)",
+        "OT Support Aide, Occupational Therapy",
+        "OT Analyst - Rehab Services",
+        "Senior OT Security Analyst",
+    ],
+)
+def test_other_titles_are_dropped(title):
+    assert _track(title, description="SCADA and building automation.") is None
+
+
+def test_other_tracks_keep_their_titles():
+    assert _track("Desktop Support Technician") == JobTrack.IT
+    assert _track("AI Automation Specialist") == JobTrack.AI
+    assert _track("Inside Sales Representative, Controls") == JobTrack.SALES
+
+
+def test_board_without_ot_keywords_never_yields_ot():
+    assert _track("Controls Install Technician", ot_keywords=[]) is None
+
+
+def test_sources_yaml_trial_boards():
+    listed = {name for name, s in BY_NAME.items() if s.get("ot_keywords")}
+    assert listed == {
+        *NEW_BOARDS, "State of Georgia (Team Georgia Careers)",
+        "Georgia Institute of Technology", "Kennesaw State University",
+    }
+    for name in NEW_BOARDS:
+        assert not any(BY_NAME[name].get(k) for k in ("keywords", "sales_keywords", "ai_keywords"))
+        assert BY_NAME[name]["applied_facets"]
+
+
+def test_excluded_ot_title_is_not_a_near_miss():
+    source = {"ot_keywords": OT_KW}
+    assert find_miss(_raw("Building Automation Spec 3"), source, SETTINGS) is None
+
+
+def test_workday_board_fetches_only_matching_titles(monkeypatch):
+    monkeypatch.setattr(workday_module.time, "sleep", lambda s: None)
+    roswell = "Roswell-Georgia-United States of America"
+    titles = {
+        "/job/a_1": ("Controls Systems Technician", roswell),
+        "/job/b_2": ("Fire Sprinkler Inspector", roswell),
+        "/job/c_3": ("Controls Technician", "Doraville-Georgia-United States of America"),
+    }
+    seen = []
+
+    def handler(request):
+        if request.method == "POST":
+            seen.append(json.loads(request.content)["appliedFacets"])
+            page = [{"title": t, "externalPath": p, "locationsText": loc} for p, (t, loc) in titles.items()]
+            return httpx.Response(200, json={"total": len(page), "jobPostings": page})
+        path = "/job/" + request.url.path.split("/job/")[1]
+        seen.append(path)
+        return httpx.Response(200, json={"jobPostingInfo": {"title": titles[path][0], "location": titles[path][1]}})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    source = BY_NAME["Johnson Controls"]
+    jobs = WorkdayFetcher(client=client, location_filter=LOCATION).fetch_jobs(source)
+
+    assert [j.title for j in jobs] == ["Controls Systems Technician", "Controls Technician"]
+    assert all(j.location_verified for j in jobs)
+    assert seen == [source["applied_facets"], "/job/a_1", "/job/c_3"]
+
+
+def test_tailoring_says_not_to_imply_controls_experience():
+    assert track_emphasis(JobTrack.OT, {}) == OT_EMPHASIS
+    assert "Do NOT imply hands-on experience with electrical work" in OT_EMPHASIS
+
+
+def _db_job(session, track, title, **fields):
+    job = Job(ats_type=ATSType.WORKDAY, company="Acme", title=title,
+              url=f"https://example.com/{title}", track=track, **fields)
+    session.add(job)
+    session.commit()
+    session.refresh(job)
+    return job
+
+
+def _rejected(session, track, skill):
+    job = _db_job(session, track, f"Needs {skill}", state=JobState.REJECTED,
+                  score_reason="Rejected: score 20 below stretch threshold 40")
+    session.add(ScoreDetail(job_id=job.id, details_json=json.dumps({"missing_required_skills": [skill]})))
+    session.commit()
+
+
+def test_ot_gaps_stay_out_of_the_combined_report(session):
+    _rejected(session, JobTrack.IT, "Active Directory")
+    _rejected(session, JobTrack.OT, "PLC ladder logic")
+
+    assert [r.name for r in build_gap_report(session, {}).rows] == ["Active Directory"]
+    assert [r.name for r in build_gap_report(session, {}, track=JobTrack.OT).rows] == ["PLC programming"]
+
+
+def test_run_summary_counts_ot_jobs(session):
+    _db_job(session, JobTrack.OT, "SCADA Analyst", state=JobState.TAILORED)
+    assert build_scheduled_run_summary(session).startswith("1 new jobs ready (1 controls/OT),")
+
+
+def test_dashboard_ot_view(tmp_path, monkeypatch):
+    db_path = tmp_path / "dash.db"
+    init_db(db_path)
+
+    def override_session():
+        with get_session(db_path) as session:
+            yield session
+
+    monkeypatch.setattr(routes_gaps, "load_master_resume", lambda: {})
+    app = create_app()
+    app.dependency_overrides[session_dependency] = override_session
+
+    with TestClient(app) as client:
+        client.cookies.set("track", "ot")
+        assert "trial hasn't found a job yet" in client.get("/queue").text.replace("&#39;", "'")
+
+        with get_session(db_path) as session:
+            ot_id = _db_job(session, JobTrack.OT, "SCADA Analyst", state=JobState.TAILORED,
+                            score=50, fit_tier=FitTier.STRETCH).id
+            _rejected(session, JobTrack.OT, "Modbus")
+            _db_job(session, JobTrack.IT, "Help Desk Tech", state=JobState.TAILORED, score=70)
+            # Added by hand, so it isn't something the title search found.
+            add_outside_application(session, "Beta", "BAS Technician", date.today(), track=JobTrack.OT)
+
+        html = client.get("/queue").text
+        assert 'href="/track/ot?next=/queue" class="on"' in html
+        assert "SCADA Analyst" in html and "Help Desk Tech" not in html
+        assert "<strong>2</strong> found by title" in html
+        assert "<strong>1</strong> scored worth a look, <strong>1</strong> screened out" in html
+        assert "What controls and OT jobs rejected" in client.get("/gaps").text
+        assert "Industrial protocols (BACnet, Modbus)" in client.get("/gaps").text
+        assert "CONTROLS/OT</span>" in client.get(f"/jobs/{ot_id}").text
+        assert "Controls &amp; OT" in client.get("/applications").text
+
+        client.cookies.set("track", "all")
+        html = client.get("/queue").text
+        assert 'badge-ot">CONTROLS/OT</span>' in html and "found by title" not in html
+        assert "their own view" in client.get("/gaps").text

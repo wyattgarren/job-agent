@@ -113,7 +113,7 @@ def find_miss(job: RawJob, source_cfg: dict, settings: Settings) -> Miss | None:
     sales_keywords = source_cfg.get("sales_keywords", [])
     track = classify_track(
         job, source_cfg.get("keywords", []), filters.ambiguous_titles,
-        sales_keywords, source_cfg.get("ai_keywords", []),
+        sales_keywords, source_cfg.get("ai_keywords", []), source_cfg.get("ot_keywords", []),
     )
     # A listing can lack the location (iCIMS sitemaps have only titles).
     location_ok = (
@@ -134,6 +134,8 @@ def find_miss(job: RawJob, source_cfg: dict, settings: Settings) -> Miss | None:
     ):
         return None
     if track == JobTrack.AI and has_whole_word(job.title, filters.ai_title_exclude):
+        return None
+    if track == JobTrack.OT and has_whole_word(job.title, filters.ot_title_exclude):
         return None
     if location_ok and excluded_by:
         # "Lead Generation" is sales work, not a team lead.

@@ -336,6 +336,10 @@ certifications:
     phrases: ["jamf certified", "jamf 100", "jamf 200"]
     keywords: ["jamf"]
 
+  - name: Tridium Niagara 4
+    phrases: ["niagara 4 certification", "niagara 4 certified", "tridium certification", "tridium certified"]
+    keywords: ["niagara", "tridium"]
+
 skills:
   - name: Active Directory
     phrases: ["active directory"]
@@ -383,3 +387,18 @@ skills:
     phrases: ["erp"]
   - name: Scripting / automation
     phrases: ["scripting", "bash"]
+  # Controls and OT (added Dec 2026 for the controls/OT trial).
+  - name: PLC programming
+    phrases: ["plc", "plcs", "ladder logic", "studio 5000", "rslogix", "tia portal"]
+  - name: SCADA / HMI
+    phrases: ["scada", "hmi"]
+  - name: Building automation systems
+    phrases: ["building automation", "bas controls", "direct digital controls", "ddc", "niagara", "tridium", "hvac controls", "temperature controls"]
+  - name: Industrial protocols (BACnet, Modbus)
+    phrases: ["bacnet", "modbus", "opc ua", "profinet", "ethernet/ip"]
+  - name: Electrical troubleshooting / low-voltage wiring
+    phrases: ["low voltage", "low-voltage", "electrical troubleshooting", "electrical wiring", "electrical circuits"]
+  - name: Reading schematics
+    phrases: ["schematics", "wiring diagrams", "control drawings"]
+  - name: OT security standards (NIST 800-82, NERC CIP)
+    phrases: ["800-82", "nerc cip", "iec 62443"]

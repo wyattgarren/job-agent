@@ -14,9 +14,10 @@
         <label>Date applied <input type="date" name="applied_on" required max="{{ today }}" value="{{ form.applied_on or today }}"></label>
         <label>Track
           <select name="track">
-            <option value="IT" {% if form.track not in ("AI", "SALES") %}selected{% endif %}>IT support</option>
+            <option value="IT" {% if form.track not in ("AI", "SALES", "OT") %}selected{% endif %}>IT support</option>
             <option value="AI" {% if form.track == "AI" %}selected{% endif %}>AI &amp; automation</option>
             <option value="SALES" {% if form.track == "SALES" %}selected{% endif %}>Sales</option>
+            <option value="OT" {% if form.track == "OT" %}selected{% endif %}>Controls &amp; OT</option>
           </select>
         </label>
         <label>Link to the posting (optional) <input name="url" value="{{ form.url or '' }}"></label>

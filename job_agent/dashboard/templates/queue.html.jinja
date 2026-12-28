@@ -17,6 +17,15 @@
   </tbody>
 </table>
 {% endif %}
+{% if ot_trial %}
+<p class="footnote">
+  {% if ot_trial.found %}
+  Trial since {{ ot_trial.since.strftime("%b %-d") }}: <strong>{{ ot_trial.found }}</strong> found by title,
+  <strong>{{ ot_trial.worth_a_look }}</strong> scored worth a look, <strong>{{ ot_trial.screened_out }}</strong> screened out.
+  <a href="/gaps">What they asked for</a>
+  {% else %}The controls/OT trial hasn't found a job yet.{% endif %}
+</p>
+{% endif %}
 {% if request.query_params.get("error") == "run_in_progress" %}
 <p class="error" style="color: #c0392b;">A run is in progress, try again in a few minutes.</p>
 {% endif %}

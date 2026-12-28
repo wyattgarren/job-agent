@@ -1,7 +1,10 @@
-{# Track + pay badges for one job. Expects `job`. The SALES and AI badges
+{# Track + pay badges for one job. Expects `job`. The SALES, AI and OT badges
    only show in the All view, since a one-track view already says it. #}
 {% if job.track and job.track.value == "AI" and request.cookies.get("track", "all") == "all" %}
 <span class="badge badge-ai">AI</span>
+{% endif %}
+{% if job.track and job.track.value == "OT" and request.cookies.get("track", "all") == "all" %}
+<span class="badge badge-ot">CONTROLS/OT</span>
 {% endif %}
 {% if job.track and job.track.value == "SALES" %}
 {% if request.cookies.get("track", "all") == "all" %}<span class="badge badge-sales">SALES</span>{% endif %}

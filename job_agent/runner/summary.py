@@ -32,6 +32,7 @@ def compute_counts(session: Session) -> dict:
         "tailored": count(JobState.TAILORED),
         "tailored_sales": tailored_in(JobTrack.SALES),
         "tailored_ai": tailored_in(JobTrack.AI),
+        "tailored_ot": tailored_in(JobTrack.OT),
     }
 
 
@@ -59,7 +60,11 @@ def build_scheduled_run_summary(session: Session) -> str:
     # snapshot totals rather than deltas.
     counts = compute_counts(session)
     failed = get_failed_sources()
-    by_track = [(counts["tailored_ai"], "AI"), (counts["tailored_sales"], "sales")]
+    by_track = [
+        (counts["tailored_ai"], "AI"),
+        (counts["tailored_sales"], "sales"),
+        (counts["tailored_ot"], "controls/OT"),
+    ]
     notes = ", ".join(f"{n} {label}" for n, label in by_track if n)
     track_note = f" ({notes})" if notes else ""
     text = (

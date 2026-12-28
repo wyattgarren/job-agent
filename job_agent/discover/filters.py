@@ -111,6 +111,13 @@ _AI_ENTRY_TERMS = [
 ]
 
 
+def title_phrases(source_cfg: dict) -> list[str]:
+    """The plain title phrases a source looks for, for fetchers that
+    pre-filter by title. AI titles have their own rule (matches_ai_title)."""
+    lists = ("keywords", "sales_keywords", "ot_keywords")
+    return [phrase for name in lists for phrase in source_cfg.get(name) or []]
+
+
 def matches_ai_title(title: str, ai_keywords: list[str]) -> bool:
     """AI track gate: TITLE ONLY, whole words. Passes on one of the
     source's ai_keywords phrases, or on an AI word plus an entry-level
@@ -129,18 +136,24 @@ def classify_track(
     ambiguous_titles: list[str],
     sales_keywords: list[str] = (),
     ai_keywords: list[str] = (),
+    ot_keywords: list[str] = (),
 ) -> JobTrack | None:
     """Which track a posting belongs to, or None to drop it.
 
-    The IT gate runs first and is unchanged. A title that names a sales
+    The IT gate runs before sales and AI. A title that names a sales
     keyword is sales before the IT description fallback gets a say --
     otherwise "Sales Representative" (an ambiguous "Representative"
     title) would count as IT just because the description says
     "technical support" once. A source with no sales_keywords never
     yields a sales job, so IT-only boards behave exactly as before. The
-    AI title gate comes after both, and also before the IT fallback."""
+    AI title gate comes after both, and also before the IT fallback. The
+    controls/OT trial goes first of all, on the few boards that list it:
+    its phrases are narrower, and "Controls Systems Technician" contains
+    the IT phrase "Systems Technician"."""
     if job.ats_type == ATSType.USAJOBS:
         return JobTrack.IT if matches_series_or_it_keywords(job, keywords) else None
+    if has_whole_word(job.title, list(ot_keywords)):
+        return JobTrack.OT
     title_lower = job.title.lower()
     if keywords and any(keyword_in_text(kw, title_lower) for kw in keywords):
         return JobTrack.IT
@@ -148,9 +161,9 @@ def classify_track(
         return JobTrack.SALES
     if matches_ai_title(job.title, list(ai_keywords)):
         return JobTrack.AI
-    # A board with only sales or AI keywords must not fall through to
+    # A board with only sales, AI or OT keywords must not fall through to
     # matches_keywords, which treats an empty keyword list as "keep all".
-    if (keywords or not (sales_keywords or ai_keywords)) and matches_keywords(job, keywords, ambiguous_titles):
+    if (keywords or not (sales_keywords or ai_keywords or ot_keywords)) and matches_keywords(job, keywords, ambiguous_titles):
         return JobTrack.IT
     return None
 
@@ -422,14 +435,16 @@ def filter_jobs(
     sales_title_exclude: list[str] = (),
     ai_keywords: list[str] = (),
     ai_title_exclude: list[str] = (),
+    ot_keywords: list[str] = (),
+    ot_title_exclude: list[str] = (),
 ) -> list[RawJob]:
     """Keep the postings that pass the keyword, location and title-exclude
     checks, and tag each with its track. Sales postings also have to pass
     sales_title_exclude (retail floor and other non-career sales jobs),
-    and AI postings ai_title_exclude."""
+    AI postings ai_title_exclude, and controls/OT postings ot_title_exclude."""
     kept = []
     for job in jobs:
-        track = classify_track(job, keywords, ambiguous_titles, sales_keywords, ai_keywords)
+        track = classify_track(job, keywords, ambiguous_titles, sales_keywords, ai_keywords, ot_keywords)
         if track is None:
             continue
         if not location_filter.accept_remote_us and is_fully_remote(job):
@@ -444,6 +459,8 @@ def filter_jobs(
         if not matches_title_exclude(job, excludes, title_exclude_override):
             continue
         if track == JobTrack.AI and has_whole_word(job.title, ai_title_exclude):
+            continue
+        if track == JobTrack.OT and has_whole_word(job.title, ot_title_exclude):
             continue
         if track == JobTrack.SALES and (
             not matches_title_exclude(job, sales_title_exclude)

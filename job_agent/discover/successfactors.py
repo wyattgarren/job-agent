@@ -40,7 +40,7 @@ from xml.etree import ElementTree
 import httpx
 
 from job_agent.discover.base import RawJob, SourceFetcher
-from job_agent.discover.filters import matches_ai_title
+from job_agent.discover.filters import matches_ai_title, title_phrases
 from job_agent.discover.greenhouse import USER_AGENT, strip_html
 from job_agent.discover.icims import RobotsDisallowedError, robots_allows
 from job_agent.models import ATSType
@@ -212,7 +212,7 @@ class SuccessFactorsFetcher(SourceFetcher):
     def fetch_jobs(self, source_cfg: dict) -> list[RawJob]:
         base_url = source_cfg["board_token"].rstrip("/")
         company = source_cfg.get("name", base_url)
-        keywords = source_cfg.get("keywords", []) + source_cfg.get("sales_keywords", [])
+        keywords = title_phrases(source_cfg)
         ai_keywords = source_cfg.get("ai_keywords", [])
 
         sitemap_url = f"{base_url}/sitemap.xml"

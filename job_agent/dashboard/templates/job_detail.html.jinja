@@ -11,7 +11,7 @@
   {% if job.ats_type.value == "himalayas" %}&middot; found on <a href="https://himalayas.app" target="_blank" rel="noopener">Himalayas</a>{% endif %}
 </p>
 <p class="score">{% if job.ats_type.value == "outside" %}Added by hand{% else %}Fit score: {{ job.score }}/100{% endif %}
-  <span class="badge {{ {'SALES': 'badge-sales', 'AI': 'badge-ai'}.get(job.track.value, 'badge-pay') }}">{{ {"SALES": "SALES", "AI": "AI & AUTOMATION"}.get(job.track.value, "IT SUPPORT") }}</span>
+  <span class="badge {{ {'SALES': 'badge-sales', 'AI': 'badge-ai', 'OT': 'badge-ot'}.get(job.track.value, 'badge-pay') }}">{{ {"SALES": "SALES", "AI": "AI & AUTOMATION", "OT": "CONTROLS/OT"}.get(job.track.value, "IT SUPPORT") }}</span>
   {% set pay_labels = {"base_plus_commission": "BASE + COMMISSION", "commission_only": "COMMISSION ONLY", "salary": "SALARY"} %}
   {% if job.pay_structure in pay_labels %}<span class="badge badge-pay">{{ pay_labels[job.pay_structure] }}</span>{% endif %}
   {% if job.fit_tier and job.fit_tier.value == "stretch" %}
