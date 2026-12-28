@@ -321,3 +321,63 @@ def build_ai_score_prompt(
     resume_summary: str, job_title: str, job_company: str, job_description: str
 ) -> str:
     return _AI_RUBRIC + build_score_prompt(resume_summary, job_title, job_company, job_description)
+
+
+# --- Controls/OT trial -----------------------------------------------------
+# Building controls, SCADA and OT security. Same single call, prompt and
+# schema as the IT track, with this rubric in front. The IT rubric scored
+# every one of these jobs as a miss, even a posting that takes computer
+# science "OR equivalent" in place of trade experience.
+
+OT_SCORE_SYSTEM_PROMPT = (
+    "You are a precise, conservative resume-fit evaluator for entry-level "
+    "building controls, SCADA and operational technology (OT) roles. The "
+    "candidate is a new MIS graduate with an IT background and is new to "
+    "controls. You never invent candidate qualifications, and you never "
+    "treat IT work, labs or class projects as if they were electrical, "
+    "HVAC, PLC or building automation experience. When extracting "
+    "requirements, only language that marks something as REQUIRED/MUST-HAVE "
+    "counts; preferred/nice-to-have items are omitted from the required "
+    "fields. You respond only with the requested JSON."
+)
+
+_OT_RUBRIC = (
+    "This is a CONTROLS/OPERATIONAL TECHNOLOGY role. Before scoring, read "
+    "the posting's required education and experience and decide whether a "
+    "computing background is a way in. Then use this rubric:\n"
+    "- Computing IS a way in when the required qualifications name computer "
+    "science, information systems, IT or networking as one accepted "
+    "background, or when the posting says it takes people with no trade "
+    "experience. General company lines about training and growth don't "
+    "count. In a list joined by 'or', meeting one item is enough. An "
+    "information systems degree meets 'computer science or equivalent', and "
+    "together with hands-on IT projects it can stand in for up to about one "
+    "year of experience in that field.\n"
+    "- Computing is NOT a way in when the only accepted backgrounds are "
+    "trades (electrical, HVAC, mechanical, electronics, PLC, building "
+    "automation). 'Or equivalent' and 'related field' then mean a similar "
+    "trade, and a general 'technical degree' does not make computing one "
+    "of them. A computing background that is only preferred is not a way "
+    "in either.\n"
+    "- Score 40-64, a reach, when computing is a way in and the required "
+    "minimum is about one year or less, even if the candidate still lacks "
+    "trade knowledge such as wiring diagrams or basic electronics. Go "
+    "lower in that range for more missing trade knowledge.\n"
+    "- Score 65 or more only when the daily work is mainly networks, "
+    "Windows systems, databases, security or documentation that the resume "
+    "actually shows.\n"
+    "- Score below 25 when the posting REQUIRES hands-on electrical, HVAC, "
+    "PLC, SCADA or controls experience, or a trade license, and computing "
+    "is not a way in.\n"
+    "- Score 25-39 when computing is a way in but the posting requires two "
+    "or more years of experience or mostly independent trade work.\n"
+    "- In the reason, say whether the posting accepts a computing "
+    "background. Still list every required trade skill the resume lacks in "
+    "missing_required_skills, and name the biggest one in gap_note.\n\n"
+)
+
+
+def build_ot_score_prompt(
+    resume_summary: str, job_title: str, job_company: str, job_description: str
+) -> str:
+    return _OT_RUBRIC + build_score_prompt(resume_summary, job_title, job_company, job_description)

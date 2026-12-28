@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import job_agent.discover.workday as workday_module
+import job_agent.score as score_module
 from job_agent.config import LocationFilterSettings, Settings, load_sources
 from job_agent.dashboard import routes_gaps
 from job_agent.dashboard.app import create_app
@@ -21,6 +22,13 @@ from job_agent.discover.filters import filter_jobs
 from job_agent.discover.near_miss import find_miss
 from job_agent.discover.workday import WorkdayFetcher
 from job_agent.gaps import build_gap_report
+from job_agent.llm.base import LLMResponse
+from job_agent.llm.prompts import (
+    OT_SCORE_SYSTEM_PROMPT,
+    SCORE_RESPONSE_SCHEMA,
+    SCORE_SYSTEM_PROMPT,
+    build_ot_score_prompt,
+)
 from job_agent.models import ATSType, FitTier, Job, JobState, JobTrack, ScoreDetail
 from job_agent.outside import add_outside_application
 from job_agent.runner.summary import build_scheduled_run_summary
@@ -174,6 +182,57 @@ def _db_job(session, track, title, **fields):
     session.commit()
     session.refresh(job)
     return job
+
+
+def _score(session, monkeypatch, track, score):
+    """Score one job with a fake model; returns the job and what it was sent."""
+    calls = []
+
+    class LLM:
+        def complete(self, prompt, *, system=None, response_schema=None, timeout_s=120):
+            calls.append((prompt, system, response_schema))
+            parsed = {
+                "score": score, "reason": "Accepts computer science or equivalent",
+                "requires_clearance": False, "required_min_years_experience": 1,
+                "required_certifications": [], "missing_required_skills": ["Wiring diagrams"],
+                "gap_note": "No wiring or electronics experience.", "is_internship": False,
+                "requires_current_enrollment": False,
+            }
+            return LLMResponse(text="", parsed=parsed, raw={}, model="test", cost_info=None)
+
+    monkeypatch.setattr(score_module, "get_llm_client", lambda s: LLM())
+    job = _db_job(session, track, "Controls Technician", description_raw="Computer science OR equivalent")
+    score_module.score_job(session, Settings(), job, "resume", {})
+    return job, calls
+
+
+def test_ot_job_uses_the_controls_rubric_in_one_call(session, monkeypatch):
+    job, calls = _score(session, monkeypatch, JobTrack.OT, 45)
+
+    [(prompt, system, schema)] = calls
+    assert prompt.startswith("This is a CONTROLS/OPERATIONAL TECHNOLOGY role.")
+    assert "JOB: Controls Technician at Acme" in prompt and "Computer science OR equivalent" in prompt
+    assert system is OT_SCORE_SYSTEM_PROMPT and schema is SCORE_RESPONSE_SCHEMA
+    assert (job.state, job.fit_tier) == (JobState.SCORED, FitTier.STRETCH)
+    assert job.fit_gap_note == "No wiring or electronics experience."
+
+
+def test_ot_job_that_scores_low_is_still_rejected(session, monkeypatch):
+    # The rubric is the only change: there is no rule that lifts a low score.
+    job, _calls = _score(session, monkeypatch, JobTrack.OT, 15)
+    assert job.state == JobState.REJECTED
+
+
+def test_it_jobs_keep_the_it_rubric(session, monkeypatch):
+    _job, [(prompt, system, _schema)] = _score(session, monkeypatch, JobTrack.IT, 45)
+    assert system is SCORE_SYSTEM_PROMPT and "CONTROLS/OPERATIONAL" not in prompt
+
+
+def test_ot_rubric_bands_match_the_cutoffs():
+    prompt = build_ot_score_prompt("resume", "SCADA Analyst", "Acme", "description")
+    assert f"Score {SETTINGS.stretch_threshold}-{SETTINGS.score_threshold - 1}, a reach" in prompt
+    assert f"Score {SETTINGS.score_threshold} or more only when" in prompt
+    assert "never treat IT work, labs or class projects as if they were electrical" in OT_SCORE_SYSTEM_PROMPT
 
 
 def _rejected(session, track, skill):
