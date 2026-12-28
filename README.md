@@ -163,8 +163,9 @@ Georgia, Georgia Tech and Kennesaw State. Teaching, sales and upper-grade titles
 `config.py`). These jobs still take **one** scoring call, with a controls rubric: a posting that accepts a
 computing background ("computer science or equivalent"), or says it takes people with no trade experience, can score
 as a reach (STRETCH), while one that requires electrical, HVAC, PLC or controls experience scores low. Hands-on network titles get a second rubric,
-which asks whether the posting is open to someone new to field work. Tailoring only adds a note not to
-imply electrical, PLC, building-automation, fiber or data center experience. The queue's **Controls & networks (trial)** view shows how
+which asks whether the posting is open to someone new to field work. Tailoring adds a note not to
+imply electrical, PLC, building-automation, fiber or data center experience, and on every track the validator flags
+those claims unless your master resume uses the word. Saying you're new to that work passes. The queue's **Controls & networks (trial)** view shows how
 many were found, scored worth a look and screened out. Delete the `ot_keywords` lines to end the trial.
 
 What's different for AI jobs:
@@ -361,7 +362,7 @@ matches, and the RSS feed counts every item, news included. Rows older than 60 d
 pytest
 ```
 
-1263 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
+1293 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
 Lever, Workday, and USAJobs APIs, the iCIMS and SuccessFactors sitemaps and posting pages, the OneUSG job search, the Paylocity board and posting pages, the McKenney's JazzHR pages, the GCSU RSS feed, the `claude` CLI) were
 verified by hand during development and are then exercised in tests against saved fixtures or
 mocks. The Ashby and SmartRecruiters fixtures are built from each vendor's published API docs and

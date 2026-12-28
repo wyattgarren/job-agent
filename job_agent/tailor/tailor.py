@@ -120,7 +120,9 @@ OT_EMPHASIS = (
     "or jobsite work when the job is in the field. Do NOT imply hands-on experience with electrical work, wiring, "
     "HVAC, PLCs, SCADA, building automation, fiber, cable installation or "
     "data centers unless the master resume itself shows it. The cover "
-    "letter should be honest about being new to that work.\n\n"
+    "letter should be honest about being new to that work: say it plainly, "
+    "for example \"I am new to fiber work\", and never list that work among "
+    "past duties.\n\n"
 )
 
 TRACK_EMPHASIS = {
@@ -306,6 +308,10 @@ _FLAG_HINTS = {
     "certification_claim": "claims a certification/license the master resume doesn't mark as earned",
     "malformed_json": "an answer wrapped in JSON instead of plain text",
     "sales_claim": "a sales-experience word (quota, pipeline, deals, revenue...) the master resume never uses",
+    "trade_claim": (
+        "reads as trade or data center experience the master resume doesn't show; remove it, or say "
+        "plainly that the candidate is new to it"
+    ),
     "summary_opening": "the summary must start with exactly this text, word for word",
     "graduation_tense": "the candidate has already graduated; say the degree is finished, in the past tense",
     "skill_group_count": "skill_groups must have 4 or 5 groups",

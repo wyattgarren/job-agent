@@ -128,6 +128,11 @@ FIELD_TITLES = [
     "Low-Voltage Technician",
     "Structured Cabling Technician",
     "Telecommunications Technician I",
+    # A 3 or 4 that isn't a job level.
+    "Data Center Technician, Shift 3",
+    "Data Center Technician - 3 openings",
+    "Critical Operations Technician (4x10)",
+    "Critical Operations Technician 4 days on, 3 off",
 ]
 
 
@@ -146,6 +151,9 @@ def test_hands_on_network_titles_join_the_trial(title):
         "Supervisor, Critical Operations",
         "Fire Alarm Project Technician 2",
         "Electrical Installer 3",
+        "Data Center Technician 3, Shift 1",
+        "Fiber Technician (Level 4)",
+        "Cable Technician - 3",
         "Network Engineer III",
         "Senior Network Operations Center Analyst",
         "Card Network Compliance Analyst",  # Global Payments
@@ -230,6 +238,16 @@ def test_sources_yaml_trial_boards():
 def test_excluded_ot_title_is_not_a_near_miss():
     source = {"ot_keywords": OT_KW}
     assert find_miss(_raw("Building Automation Spec 3"), source, SETTINGS) is None
+
+
+def test_shift_number_does_not_hide_a_near_miss():
+    def miss(title):
+        job = _raw(title)
+        job.location = "Savannah, GA"  # in Georgia, but not on the list
+        return find_miss(job, {"ot_keywords": OT_KW}, SETTINGS)
+
+    assert miss("Data Center Technician, Shift 3") is not None
+    assert miss("Data Center Technician 3") is None
 
 
 def test_workday_board_fetches_only_matching_titles(monkeypatch):

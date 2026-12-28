@@ -594,6 +594,68 @@ def test_screening_answer_without_sales_claims_passes():
     assert validate_free_text("I resolved tickets for faculty and students.", _SALES_MASTER).passed
 
 
+# --- Trade-experience claims (controls and networks trial) -------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I have hands-on experience splicing fiber and wiring control panels.",
+        "I spent two summers installing low-voltage cabling.",
+        "I pulled network cables across campus.",
+        "I am eager to bring my fiber splicing skills to the team.",
+        "I am not only a graduate but have wired panels.",
+        "I am new to fiber and spent two summers wiring offices.",
+        "I am new to HVAC, but I have worked in data centers.",
+        "I resolved tickets, and wired offices.",
+        "Hands-on experience with electrical work.",
+        "I wired panels without supervision.",
+    ],
+)
+def test_invented_trade_experience_is_flagged(text):
+    report = validate_free_text(text, _SALES_MASTER)
+    assert "trade_claim" in {f.category for f in report.flags}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I am new to fiber work.",
+        "While I have not worked with electrical systems, I resolved tickets for faculty.",
+        "I haven\u2019t worked in a data center, but I learn quickly.",
+        "I have no hands-on experience with HVAC or low-voltage wiring.",
+        "Fiber splicing is new to me.",
+        "I am eager to learn fiber splicing and cabling.",
+        "I would like to bring my networking skills to your data center.",
+        "Your team installs fiber, and I would love to help.",
+        "The role asks for experience with fiber.",
+        "I resolved tickets on wired and wireless networks.",
+    ],
+)
+def test_honest_trade_wording_passes(text):
+    assert not [f for f in validate_free_text(text, _SALES_MASTER).flags if f.category == "trade_claim"]
+
+
+def test_trade_claim_is_checked_in_every_tailored_field():
+    content = _sales_content("Resolved tickets and ran fiber.", cover_letter="I spliced fiber.")
+    content["summary"] = "MIS graduate with data center experience."
+    flags = validate_tailored_content(content, _SALES_MASTER).flags
+    assert {(f.field, f.token) for f in flags if f.category == "trade_claim"} == {
+        ("summary", "data center"),
+        ("experience_bullets:Acme Corp", "fiber"),
+        ("cover_letter", "fiber"),
+        ("cover_letter", "spliced"),
+    }
+
+
+def test_trade_term_in_master_is_allowed():
+    master = {**_SALES_MASTER, "experience": [
+        {"company": "Acme Corp", "title": "Help Desk Technician", "bullets": ["Ran fiber between offices."]}
+    ]}
+    report = validate_free_text("I ran fiber and wired panels.", master)
+    assert [f.token for f in report.flags if f.category == "trade_claim"] == ["wired"]
+
+
 # --- Skill groups (4-5 labeled categories, no filler) -----------------------
 
 
