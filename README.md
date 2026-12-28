@@ -362,7 +362,7 @@ matches, and the RSS feed counts every item, news included. Rows older than 60 d
 pytest
 ```
 
-1293 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
+1299 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
 Lever, Workday, and USAJobs APIs, the iCIMS and SuccessFactors sitemaps and posting pages, the OneUSG job search, the Paylocity board and posting pages, the McKenney's JazzHR pages, the GCSU RSS feed, the `claude` CLI) were
 verified by hand during development and are then exercised in tests against saved fixtures or
 mocks. The Ashby and SmartRecruiters fixtures are built from each vendor's published API docs and

@@ -606,6 +606,8 @@ def test_screening_answer_without_sales_claims_passes():
         "I am eager to bring my fiber splicing skills to the team.",
         "I am not only a graduate but have wired panels.",
         "I am new to fiber and spent two summers wiring offices.",
+        "I am eager to learn fiber splicing and installed structured cabling.",
+        "I installed structured cabling.",
         "I am new to HVAC, but I have worked in data centers.",
         "I resolved tickets, and wired offices.",
         "Hands-on experience with electrical work.",
@@ -626,6 +628,9 @@ def test_invented_trade_experience_is_flagged(text):
         "I have no hands-on experience with HVAC or low-voltage wiring.",
         "Fiber splicing is new to me.",
         "I am eager to learn fiber splicing and cabling.",
+        "I'm eager to learn fiber splicing and structured cabling on your team.",
+        "Eager to learn fiber splicing and structured cabling.",
+        "I am new to fiber and structured cabling.",
         "I would like to bring my networking skills to your data center.",
         "Your team installs fiber, and I would love to help.",
         "The role asks for experience with fiber.",
@@ -646,6 +651,17 @@ def test_trade_claim_is_checked_in_every_tailored_field():
         ("cover_letter", "fiber"),
         ("cover_letter", "spliced"),
     }
+
+
+def test_structured_cabling_in_a_summary():
+    content = _sales_content("Resolved tickets for faculty and students.")
+    for summary, flagged in [
+        ("Eager to learn fiber splicing and structured cabling.", False),
+        ("Installed fiber and structured cabling.", True),
+    ]:
+        content["summary"] = summary
+        flags = validate_tailored_content(content, _SALES_MASTER).flags
+        assert ("trade_claim" in {f.category for f in flags}) is flagged, summary
 
 
 def test_trade_term_in_master_is_allowed():

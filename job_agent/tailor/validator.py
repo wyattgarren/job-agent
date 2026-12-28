@@ -521,16 +521,25 @@ _TRADE_CLAIM_TERMS = [
     )
 ]
 
+# A past-tense verb ("wired panels"), not an adjective that goes with the
+# trade ("structured cabling"). Splitting on the adjective would cut "learn"
+# off from "learn fiber splicing and structured cabling".
+_PAST_VERB = (
+    r"(?!(?:structured|shielded|unshielded|armored|advanced|related|networked|distributed|embedded"
+    r"|integrated|varied|need|speed)\b)\w+ed"
+)
 _TRADE_CLAUSE_SPLIT_RE = re.compile(
     r"[.!?;:]+(?:\s+|$)|\n+"
     r"|,?\s*\b(?:but|although|though|while|whereas|however|because)\b"
     r"|,\s*(?:and\s+)?(?=(?:I|I['\u2019]\w+|my)\b)"
-    r"|,?\s+and\s+(?=(?:I|I['\u2019]\w+|my|your|have|had|spent|ran|built|led|\w+ed)\b)",
+    rf"|,?\s+and\s+(?=(?:I|I['\u2019]\w+|my|your|have|had|spent|ran|built|led|{_PAST_VERB})\b)",
     re.IGNORECASE,
 )
 _FIRST_PERSON_RE = re.compile(r"\b(?:I|me|my|mine|myself)\b", re.IGNORECASE)
 # A clause with no subject of its own ("and wired panels") keeps the last one.
-_NO_SUBJECT_RE = re.compile(r"^\W*(?:(?:also|then|even)\s+)?(?:have|had|spent|ran|built|led|\w+ed)\b", re.IGNORECASE)
+_NO_SUBJECT_RE = re.compile(
+    rf"^\W*(?:(?:also|then|even)\s+)?(?:have|had|spent|ran|built|led|{_PAST_VERB})\b", re.IGNORECASE
+)
 # "I am new to fiber", "I have not worked in a data center". Before the term.
 _NEW_TO_TRADE_RE = re.compile(
     r"\bnew to\b|\bnot\b(?!\s+(?:only|just))|n['\u2019]t\b(?!\s+(?:only|just))|\bnever\b|\byet to\b"
