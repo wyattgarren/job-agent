@@ -47,7 +47,7 @@ class JobTrack(str, Enum):
     automation and AI-assisted engineering roles) followed the same way.
 
     OT (industrial and building controls, SCADA, OT security) is a trial
-    started Dec 2026: title keywords on a few boards, scored with the IT
+    started Dec 2026: title keywords on a few boards and its own scoring
     rubric, to count how many jobs fit before building a full track."""
 
     IT = "IT"
