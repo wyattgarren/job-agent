@@ -5,7 +5,7 @@
 # Inc / LLC / Corp / Company, so "The Home Depot, Inc." matches "Home
 # Depot" with no entry here. Add a group only when the names really
 # differ, e.g. a parent company and the brand its board is listed under.
-# The first name in each group is what the Network page shows.
+# The first name in each group is the one the others count as.
 groups:
   - ["Global Payments", "TSYS", "Total System Services"]
   - ["State of Georgia", "Team Georgia Careers"]

@@ -3,7 +3,6 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from job_agent.dashboard import routes_network
 from job_agent.dashboard.app import create_app
 from job_agent.dashboard.deps import session_dependency
 from job_agent.db import get_session, init_db
@@ -18,7 +17,7 @@ CSV = (
 
 
 @pytest.fixture
-def client(tmp_path, monkeypatch):
+def client(tmp_path):
     db_path = tmp_path / "test.db"
     init_db(db_path)
 
@@ -26,11 +25,6 @@ def client(tmp_path, monkeypatch):
         with get_session(db_path) as session:
             yield session
 
-    monkeypatch.setattr(
-        routes_network,
-        "load_sources",
-        lambda: {"sources": [{"name": "Global Payments", "ats": "workday"}]},
-    )
     app = create_app()
     app.dependency_overrides[session_dependency] = override_session
     with TestClient(app) as test_client:
@@ -58,11 +52,10 @@ def _seed(db_path, tmp_path, owner="Dad"):
         session.commit()
 
 
-def test_network_page_explains_export_when_empty(client):
+def test_network_page_is_gone_from_the_menu(client):
     test_client, _ = client
-    response = test_client.get("/network")
-    assert response.status_code == 200
-    assert "Get a copy of your data" in response.text
+    assert test_client.get("/network").status_code == 404
+    assert 'href="/network' not in test_client.get("/queue").text
 
 
 def test_queue_badges_network_jobs_without_reordering(client, tmp_path):
@@ -91,15 +84,6 @@ def test_job_page_lists_who_you_know(client, tmp_path):
     assert "You know someone here (1)" in text
     assert "Jane Doe" in text and "IT Manager" in text and "via Dad" in text
     assert "jane@example.com" not in text
-
-
-def test_network_page_lists_open_jobs_and_source_ideas(client, tmp_path):
-    test_client, db_path = client
-    _seed(db_path, tmp_path)
-    text = test_client.get("/network").text
-    assert "Companies with open jobs (1)" in text
-    assert "Not a job source yet (1)" in text
-    assert "Acme Widgets LLC" in text
 
 
 def test_profile_links_only_for_https(client, tmp_path):
@@ -137,34 +121,6 @@ def _add_job(db_path, company, title, state):
         session.add(job)
         session.commit()
         return job.id
-
-
-def test_network_page_people_and_kind_filter(client, tmp_path):
-    test_client, db_path = client
-    _seed(db_path, tmp_path)
-    text = test_client.get("/network").text
-    assert "People to talk to (2)" in text
-    people = text[text.index('id="people"') : text.index("Companies with open jobs")]
-    # Jane's company has an open job, so she comes before Ana.
-    assert people.index("Jane Doe") < people.index("Ana Lee")
-
-    text = test_client.get("/network?show=sales").text
-    people = text[text.index('id="people"') : text.index("Companies with open jobs")]
-    assert "Ana Lee" in people and "Jane Doe" not in people
-    # An unknown filter shows everyone.
-    assert "Jane Doe" in test_client.get("/network?show=nope").text
-
-
-def test_network_page_lists_applied_companies_with_find_link(client, tmp_path):
-    test_client, db_path = client
-    _seed(db_path, tmp_path)
-    _add_job(db_path, "Global Payments", "Desk Analyst", JobState.APPLIED)
-    _add_job(db_path, "Stranger Co", "Field Tech", JobState.APPLIED)
-    text = test_client.get("/network").text
-    assert "Companies you applied to (2)" in text
-    assert "You applied here" in text
-    assert text.count("https://www.linkedin.com/search/results/people/") == 1
-    assert "keywords=Stranger+Co" in text
 
 
 def test_job_page_find_link_only_without_connections(client, tmp_path):
