@@ -271,20 +271,9 @@ names), and the job page lists each person, their position, and whose network th
 queue's *Only jobs where you know someone* link filters to just those; the fit score and the order
 never change.
 
-The **Network** page (`/network`) starts with who could help:
-
-- **People to talk to** lists connections at companies you applied to, then at companies with open
-  jobs, then anyone whose title is IT, recruiting or sales (plain keyword rules in `network.py`).
-- **Companies you applied to** shows who you know at each one. Where you know nobody, **Find
-  someone** opens a LinkedIn people search for that company plus your school (`network.school` in
-  `config/settings.yaml`) in a new tab. It's only a link: job-agent never requests LinkedIn.
-- **Your outreach** tracks the people you reach out to. Press **Track** next to anyone on this page
-  or a job page, then set To contact, Messaged, Replied, Referred me or No reply, with a note and a
-  follow-up date. Messaged sets a reminder `network.follow_up_days` (7) out, and due ones move to the
-  top. You send every message yourself. Notes are kept when you re-import your connections, and stay
-  until you press **Remove**, even after `network remove`.
-- Below that are the companies with open jobs, and the ones that aren't a job source yet, as ideas
-  for new boards.
+When you know nobody there, the job page has a **Find someone on LinkedIn** link: a LinkedIn people
+search for that company plus your school (`network.school` in `config/settings.yaml`), opened in a
+new tab. It's only a link: job-agent never requests LinkedIn.
 
 LinkedIn's API doesn't give personal apps your connection list, and scraping or automating
 LinkedIn is against its terms (and the hard rules above). So this uses the copy of your data
@@ -295,6 +284,11 @@ LinkedIn gives every member:
 2. `python -m job_agent network import Connections.csv` (the owner defaults to "Me").
 3. Someone else, like a parent, can export their own and send it to you if they choose:
    `python -m job_agent network import dads-Connections.csv --owner "Dad"`. Jobs then say "via Dad".
+
+**Exports requested after December 20, 2026 can't be used.** LinkedIn
+[dropped company, position and email](https://www.geekwire.com/2026/linkedin-to-drop-job-titles-employer-info-and-emails-from-connection-data-exports-after-sunday/)
+from them, which leaves nothing to match a job on. The import refuses a file with no companies and
+leaves your earlier one alone, so keep any older export you have.
 
 Re-importing replaces that owner's earlier import; `network list` and `network remove --owner Dad`
 manage them. Only names, companies, positions, profile URLs and connect dates are kept, in the local
@@ -362,7 +356,7 @@ matches, and the RSS feed counts every item, news included. Rows older than 60 d
 pytest
 ```
 
-1299 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
+1270 tests, with no live network or LLM calls in the suite. External interactions (the Greenhouse,
 Lever, Workday, and USAJobs APIs, the iCIMS and SuccessFactors sitemaps and posting pages, the OneUSG job search, the Paylocity board and posting pages, the McKenney's JazzHR pages, the GCSU RSS feed, the `claude` CLI) were
 verified by hand during development and are then exercised in tests against saved fixtures or
 mocks. The Ashby and SmartRecruiters fixtures are built from each vendor's published API docs and
@@ -393,11 +387,10 @@ job_agent/
 ├── score.py    0-100 fit rating against the master resume
 ├── gaps.py     ranks certs/skills missing from out-of-reach rejections (no LLM calls)
 ├── network.py  imports LinkedIn Connections.csv exports, matches people to job companies
-├── outreach.py who you've messaged, replies, referrals and follow-up dates
 ├── outside.py  applications made without job-agent, added by hand
 ├── outcomes.py what happened after applying: outcomes, follow-up nudges, the funnel
 ├── tailor/     tailored content, the no-fabrication validator, PDF rendering
-├── dashboard/  FastAPI + Jinja2 approval queue, applications log, skill gaps, network, runs, source health
+├── dashboard/  FastAPI + Jinja2 approval queue, applications log, skill gaps, runs, source health
 ├── runner/     the autonomous discover->score->tailor loop
 └── notify/     optional ntfy.sh push notifications
 ```

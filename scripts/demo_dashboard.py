@@ -25,7 +25,6 @@ from job_agent.dashboard import (
     deps,
     routes_actions,
     routes_gaps,
-    routes_network,
     routes_queue,
     routes_runs,
 )
@@ -77,8 +76,7 @@ def create_demo_app(settings: Settings) -> FastAPI:
     deps.get_settings = lambda: settings
     for module in (routes_actions, routes_gaps, routes_queue):
         module.load_master_resume = demo_resume
-    for module in (routes_network, routes_runs):
-        module.load_sources = demo_sources
+    routes_runs.load_sources = demo_sources
     routes_actions.tailor_job = lambda *args, **kwargs: None
     run_now = DemoRunNow(settings)
     routes_runs.start_run_now = run_now.start

@@ -387,7 +387,8 @@ def build_parser() -> argparse.ArgumentParser:
     network_import_parser = network_subparsers.add_parser(
         "import",
         help="Load a Connections.csv from LinkedIn's 'Get a copy of your data' export. "
-        "Replaces that owner's earlier import. Emails are not stored.",
+        "Replaces that owner's earlier import. Emails are not stored. Exports requested after "
+        "2026-12-20 have no companies, so they are refused.",
     )
     network_import_parser.add_argument("csv_path", type=Path, help="Path to Connections.csv.")
     network_import_parser.add_argument(

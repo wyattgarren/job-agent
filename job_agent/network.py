@@ -4,10 +4,11 @@ LinkedIn's API doesn't give personal apps your connection list, and
 scraping or automating LinkedIn breaks its terms (hard rule 4). What
 LinkedIn does offer every member is its own data export: Settings ->
 Data privacy -> Get a copy of your data -> Connections, which emails a
-Connections.csv. This module imports that file into the local database,
-tagged with whose network it is ("Me", or "Dad" for a file your dad
-exported and chose to share), and matches each connection's company
-against job companies.
+Connections.csv. Exports requested after 2026-12-20 no longer have
+company or position, so only older files can be used. This module
+imports that file into the local database, tagged with whose network it
+is ("Me", or "Dad" for a file your dad exported and chose to share), and
+matches each connection's company against job companies.
 
 No network calls and no LLM calls. Matching is a normalized exact match
 plus config/company_aliases.yaml, on purpose: a looser fuzzy match would
@@ -20,7 +21,6 @@ from __future__ import annotations
 import csv
 import io
 import re
-from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -28,8 +28,7 @@ import yaml
 from sqlmodel import Session, delete, func, select
 
 from job_agent.config import PROJECT_ROOT
-from job_agent.models import Connection, Job, JobState, OutcomeKind
-from job_agent.outcomes import events_by_job
+from job_agent.models import Connection, Job
 
 DEFAULT_ALIASES_PATH = PROJECT_ROOT / "config" / "company_aliases.yaml"
 
@@ -40,16 +39,6 @@ _SUFFIXES = {
     "corporation", "co", "company", "plc", "lp", "pc", "pllc", "gmbh", "sa",
     "ag", "na", "us", "usa",
 }
-
-# Jobs in these states are "open" for the Network page's job counts.
-OPEN_STATES = (
-    JobState.DISCOVERED,
-    JobState.SCORED,
-    JobState.TAILORED,
-    JobState.PENDING_APPROVAL,
-    JobState.APPROVED,
-    JobState.NEEDS_HUMAN,
-)
 
 
 def normalize_company(name: str | None) -> str:
@@ -133,6 +122,14 @@ def import_connections(
     if aliases is None:
         aliases = load_aliases()
     rows = parse_connections_csv(Path(csv_path).read_text(encoding="utf-8-sig"))
+    # Checked before the delete below, so a file that can't match any job
+    # never replaces an older export that can.
+    if not any(row.get("company") for row in rows):
+        raise ConnectionsFileError(
+            "This file has no companies in it, so it can't match any job. LinkedIn "
+            "left company, position and email out of exports requested after "
+            "2026-12-20. Nothing was changed: any earlier import is still there."
+        )
     session.exec(delete(Connection).where(Connection.owner == owner))
     for row in rows:
         company = row.get("company", "")
@@ -217,183 +214,6 @@ def connections_for_job(
         aliases = load_aliases()
     key = company_key(job.company, aliases)
     return connections_by_key(session, aliases).get(key, []) if key else []
-
-
-@dataclass
-class NetworkCompany:
-    """One row of the Network page."""
-
-    name: str
-    key: str
-    connections: list[Connection] = field(default_factory=list)
-    open_jobs: int = 0
-    is_source: bool = False
-
-    @property
-    def owners(self) -> list[str]:
-        return sorted({c.owner for c in self.connections}, key=lambda o: (o != "Me", o))
-
-
-def network_companies(
-    session: Session,
-    source_names: list[str],
-    aliases: dict[str, str] | None = None,
-) -> list[NetworkCompany]:
-    """Every company someone in an imported network works at, with how
-    many open jobs job-agent has there and whether it's already a job
-    source. Companies with more connections come first."""
-    if aliases is None:
-        aliases = load_aliases()
-    source_keys = {company_key(n, aliases) for n in source_names}
-    # Show a company the way job-agent already names it (its source or job
-    # company), so a TSYS connection shows up as "Global Payments".
-    known_names = {company_key(n, aliases): n for n in source_names}
-
-    open_by_key: dict[str, int] = {}
-    for company in session.exec(select(Job.company).where(Job.state.in_(OPEN_STATES))).all():
-        key = company_key(company, aliases)
-        open_by_key[key] = open_by_key.get(key, 0) + 1
-        known_names.setdefault(key, company)
-    # Jobs already come from a company with open jobs even when it isn't
-    # its own entry in sources.yaml (a USAJobs agency, say).
-    source_keys |= set(open_by_key)
-
-    rows = []
-    for key, conns in connections_by_key(session, aliases).items():
-        rows.append(
-            NetworkCompany(
-                name=known_names.get(key) or _display_name(conns),
-                key=key,
-                connections=conns,
-                open_jobs=open_by_key.get(key, 0),
-                is_source=key in source_keys,
-            )
-        )
-    rows.sort(key=lambda r: (-r.open_jobs, -len(r.connections), r.name.lower()))
-    return rows
-
-
-def _display_name(conns: list[Connection]) -> str:
-    """The spelling most connections at a company use."""
-    counts: dict[str, int] = {}
-    for c in conns:
-        counts[c.company] = counts.get(c.company, 0) + 1
-    return max(counts, key=lambda name: (counts[name], -len(name)))
-
-
-# --- People to talk to -------------------------------------------------------
-
-# What a connection's job title says about how they could help, checked in
-# this order: a "Technical Recruiter" is a recruiter, and "Software Sales"
-# is sales. Plain rules on purpose, no LLM call. Two traps they avoid: "IT"
-# is matched in capitals only (or "it" would hit), and words like "talent",
-# "network" and "recruitment" need a job word next to them, or an "On-Air
-# Talent" intern and a fraternity's "Recruitment Officer" would be tagged.
-KIND_LABELS = {"recruiter": "Recruiter", "sales": "Sales", "it": "IT"}
-_KIND_PATTERNS = {
-    "recruiter": re.compile(
-        r"\b(recruiter|recruiting|talent (acquisition|partner|sourcer)|staffing|human resources|"
-        r"recruitment (specialist|consultant|coordinator|manager|partner))\b",
-        re.IGNORECASE,
-    ),
-    # Not "sales associate": in most networks that's a store job.
-    "sales": re.compile(
-        r"\b(sales(?! associate)|account (executive|manager)|business development|sdr|bdr)\b",
-        re.IGNORECASE,
-    ),
-    "it": re.compile(
-        r"\b(?-i:IT)\b|\b(information (technology|systems|security)|(help|service) ?desk|desktop support|"
-        r"technical support|cyber ?security|"
-        r"(systems?|network|cloud|security|data|software|devops) (administrator|admin|engineer|analyst|"
-        r"technician|architect|developer|specialist|manager|support)|"
-        r"(software|web|full[- ]stack|front[- ]end|back[- ]end) developer|cio|ciso|cto)\b",
-        re.IGNORECASE,
-    ),
-}
-
-
-def contact_kind(position: str | None) -> str | None:
-    """"recruiter", "sales", "it", or None when the title doesn't say."""
-    for kind, pattern in _KIND_PATTERNS.items():
-        if pattern.search(position or ""):
-            return kind
-    return None
-
-
-@dataclass
-class AppliedCompany:
-    """A company with an application still in play, and who you know there."""
-
-    name: str
-    key: str
-    jobs: list[Job] = field(default_factory=list)
-    connections: list[Connection] = field(default_factory=list)
-
-
-def applied_companies(
-    session: Session, aliases: dict[str, str] | None = None
-) -> list[AppliedCompany]:
-    """Companies you've applied to, the ones where you know someone first.
-    An application the employer already turned down is left out."""
-    if aliases is None:
-        aliases = load_aliases()
-    jobs = session.exec(
-        select(Job).where(Job.state == JobState.APPLIED).order_by(Job.id.desc())
-    ).all()
-    events = events_by_job(session, [job.id for job in jobs])
-    grouped = connections_by_key(session, aliases)
-    rows: dict[str, AppliedCompany] = {}
-    for job in jobs:
-        outcomes = [e.kind for e in events[job.id] if e.kind != OutcomeKind.FOLLOWED_UP]
-        if outcomes and outcomes[-1] == OutcomeKind.EMPLOYER_REJECTED:
-            continue
-        key = company_key(job.company, aliases)
-        row = rows.setdefault(
-            key, AppliedCompany(name=job.company, key=key, connections=grouped.get(key, []))
-        )
-        row.jobs.append(job)
-    return sorted(rows.values(), key=lambda r: (not r.connections, r.name.lower()))
-
-
-@dataclass
-class Person:
-    """One row of "People to talk to"."""
-
-    connection: Connection
-    kind: str | None
-    applied_jobs: int = 0
-    open_jobs: int = 0
-
-    @property
-    def kind_label(self) -> str | None:
-        return KIND_LABELS.get(self.kind)
-
-
-def people_to_talk_to(
-    companies: list[NetworkCompany], applied: list[AppliedCompany]
-) -> list[Person]:
-    """Connections worth a message: anyone at a company you applied to or
-    that has an open job, plus anyone whose title is IT, recruiting or
-    sales. In that order, so the person who can help most is on top."""
-    applied_jobs = {row.key: len(row.jobs) for row in applied}
-    people = []
-    for company in companies:
-        for conn in company.connections:
-            person = Person(
-                connection=conn,
-                kind=contact_kind(conn.position),
-                applied_jobs=applied_jobs.get(company.key, 0),
-                open_jobs=company.open_jobs,
-            )
-            if person.kind or person.applied_jobs or person.open_jobs:
-                people.append(person)
-    kind_order = {"it": 0, "recruiter": 1, "sales": 2, None: 3}
-    people.sort(
-        key=lambda p: (
-            not p.applied_jobs, not p.open_jobs, kind_order[p.kind], p.connection.full_name
-        )
-    )
-    return people
 
 
 def linkedin_people_search_url(company: str, school: str) -> str:

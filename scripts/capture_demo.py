@@ -183,12 +183,8 @@ def record(page: Page) -> Recorder:
     rec.click(row.get_by_role("button", name="Save"))
     rec.hold(2400, "An interview! The funnel updates right away.")
 
-    rec.click(nav.get_by_role("link", name="Network"))
-    rec.still("05_network.png")
-    rec.hold(3200, "Network: who to talk to, and who to follow up with")
-
     rec.click(nav.get_by_role("link", name="Skill gaps"))
-    rec.still("06_skill_gaps.png")
+    rec.still("05_skill_gaps.png")
     rec.hold(3200, "Skill gaps: what to learn next, from the jobs just out of reach")
     return rec
 
