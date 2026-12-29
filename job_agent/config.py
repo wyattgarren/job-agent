@@ -274,7 +274,8 @@ DEFAULT_AI_TITLE_EXCLUDE = [
 
 # Controls-and-networks-trial-only title excludes (on top of title_exclude), matched
 # as whole words: teaching the trade, selling it, upper pay grades, and
-# occupational therapy, which is also "OT".
+# occupational therapy, which is also "OT". A bare number only counts as a
+# grade ("Technician 3"), not as a shift ("Shift 3").
 DEFAULT_OT_TITLE_EXCLUDE = [
     "Occupational",
     "Therapy",

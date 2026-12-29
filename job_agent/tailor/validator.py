@@ -497,6 +497,107 @@ def check_sales_claims(text: str, field_name: str, master_sales_text: str) -> li
     return flags
 
 
+# Trade-experience claims (added with the controls and networks trial). Like
+# the sales terms, these run on every track, and a term is allowed when the
+# master resume itself uses it. Unlike them, an honest letter has to name the
+# trade to say the candidate is new to it, so in a summary, letter or answer
+# the wording around the term decides (see _claims_trade_experience).
+_TRADE_CLAIM_TERMS = [
+    re.compile(pattern, re.IGNORECASE)
+    for pattern in (
+        r"\bsplic(?:e|es|ed|er|ers|ing)\b",
+        r"\bfiber(?:[\s-]optics?)?\b",
+        r"\bcabling\b|\b(?:pull|ran|run|running|install|terminat|laid|lay)\w*\s+(?:[\w-]+\s+){0,3}cables?\b",
+        # Not "wired and wireless networks", which is ordinary IT wording.
+        r"\b(?:re)?wiring\b|\b(?:re)?wired\b(?!\s*(?:and|or|/|&|,)\s*wireless|\s+(?:\w+\s+)?(?:networks?|connections?|internet))",
+        r"\blow[\s-]voltage\b",
+        r"\belectrical\b|\belectrician\b",
+        r"\bhvac\b",
+        r"\bplcs?\b|\bladder logic\b",
+        r"\bscada\b",
+        r"\bbuilding[\s-](?:automation|controls?)\b",
+        r"\bcontrols? panels?\b(?! (?:applet|settings))",
+        r"\bdata[\s-]?cent(?:er|re)s?\b",
+    )
+]
+
+# A past-tense verb ("wired panels"), not an adjective that goes with the
+# trade ("structured cabling"). Splitting on the adjective would cut "learn"
+# off from "learn fiber splicing and structured cabling".
+_PAST_VERB = (
+    r"(?!(?:structured|shielded|unshielded|armored|advanced|related|networked|distributed|embedded"
+    r"|integrated|varied|need|speed)\b)\w+ed"
+)
+_TRADE_CLAUSE_SPLIT_RE = re.compile(
+    r"[.!?;:]+(?:\s+|$)|\n+"
+    r"|,?\s*\b(?:but|although|though|while|whereas|however|because)\b"
+    r"|,\s*(?:and\s+)?(?=(?:I|I['\u2019]\w+|my)\b)"
+    rf"|,?\s+and\s+(?=(?:I|I['\u2019]\w+|my|your|have|had|spent|ran|built|led|{_PAST_VERB})\b)",
+    re.IGNORECASE,
+)
+_FIRST_PERSON_RE = re.compile(r"\b(?:I|me|my|mine|myself)\b", re.IGNORECASE)
+# A clause with no subject of its own ("and wired panels") keeps the last one.
+_NO_SUBJECT_RE = re.compile(
+    rf"^\W*(?:(?:also|then|even)\s+)?(?:have|had|spent|ran|built|led|{_PAST_VERB})\b", re.IGNORECASE
+)
+# "I am new to fiber", "I have not worked in a data center". Before the term.
+_NEW_TO_TRADE_RE = re.compile(
+    r"\bnew to\b|\bnot\b(?!\s+(?:only|just))|n['\u2019]t\b(?!\s+(?:only|just))|\bnever\b|\byet to\b"
+    r"|\b(?:no|without|lack\w*)\s+(?:[\w-]+\s+){0,3}(?:experience|background|training)\b"
+    r"|\b(?:to|and)\s+(?:\w+\s+)?(?:learn|gain)\b",
+    re.IGNORECASE,
+)
+# "Fiber is new to me", "data center work is something I haven't done".
+_NEW_TO_TRADE_AFTER_RE = re.compile(
+    r"\bnew (?:to|for) me\b|\bI (?:have not|haven['\u2019]t|have never)\b", re.IGNORECASE
+)
+# Talking about the job, not the past: "I want to work in a data center".
+_LOOKING_AHEAD_RE = re.compile(
+    r"\b(?:want|hope|hoping|eager|excited|interest(?:s|ed)?|drawn|apply|applying|application|seeking"
+    r"|look(?:ing)? forward|would|will|willing|ready to)\b|['\u2019](?:d|ll)\b",
+    re.IGNORECASE,
+)
+_SKILL_WORDS = r"(?:experienced?|expertise|skills?|skilled|background|proficien\w*|years)"
+
+
+def _claims_trade_experience(clause: str, match: re.Match, about_candidate: bool) -> bool:
+    """Whether one clause says the candidate has done the trade work that
+    `match` names. Unclear first-person wording counts as a claim: a false
+    alarm costs one retry, a missed one puts an invented job skill on a resume."""
+    before, after = clause[: match.start()], clause[match.end():]
+    if _NEW_TO_TRADE_RE.search(before) or _NEW_TO_TRADE_AFTER_RE.search(after):
+        return False
+    has_skill = bool(
+        re.search(rf"\b{_SKILL_WORDS}\s+(?:in|with|of|on|at|doing)\s+(?:[\w-]+,?\s+){{0,6}}$", before, re.IGNORECASE)
+        or re.match(rf"\s+(?:[\w-]+\s+){{0,2}}{_SKILL_WORDS}\b", after, re.IGNORECASE)
+    )
+    if not about_candidate:
+        # "Your team installs fiber" and "the role asks for experience with
+        # fiber" describe the employer; "Hands-on experience with fiber" doesn't.
+        return has_skill and not re.search(r"\b(?:you|your|role|position|posting|team|company|job)\b", clause, re.IGNORECASE)
+    return has_skill or not _LOOKING_AHEAD_RE.search(clause)
+
+
+def check_trade_claims(text: str, field_name: str, master_text: str) -> list[FlagItem]:
+    terms = [t for t in _TRADE_CLAIM_TERMS if not t.search(master_text)]
+    found: dict[str, None] = {}
+    is_bullet = field_name.startswith("experience_bullets")
+    about_candidate = False
+    for clause in _TRADE_CLAUSE_SPLIT_RE.split(text):
+        # A summary is about the candidate even without "I".
+        about_candidate = (
+            field_name == "summary"
+            or bool(_FIRST_PERSON_RE.search(clause))
+            or (about_candidate and bool(_NO_SUBJECT_RE.match(clause)))
+        )
+        for term in terms:
+            for match in term.finditer(clause):
+                # A bullet describes past work, so naming the trade is the claim.
+                if is_bullet or _claims_trade_experience(clause, match, about_candidate):
+                    found.setdefault(match.group(0).lower())
+    return [FlagItem(category="trade_claim", token=token, field=field_name) for token in found]
+
+
 def check_summary_opening(summary: str, master: dict) -> list[FlagItem]:
     """The tailored summary must start with the master resume's fixed
     opening, word for word (see resume.summary_opening). Line breaks and
@@ -577,6 +678,7 @@ def validate_free_text(
         + check_capitalized_terms(text, field_name, master_words, master_skills)
         + check_certification_claims(text, field_name, master)
         + check_sales_claims(text, field_name, _sales_master_text(master))
+        + check_trade_claims(text, field_name, master_text)
         + check_not_json_object(text, field_name)
     )
     return ValidationReport(passed=len(flags) == 0, flags=flags)
@@ -619,6 +721,7 @@ def validate_tailored_content(
         flags += check_capitalized_terms(text, field_name, master_words, master_skills)
         flags += check_certification_claims(text, field_name, master)
         flags += check_sales_claims(text, field_name, master_sales_text)
+        flags += check_trade_claims(text, field_name, master_text)
         if graduated and field_name in ("summary", "cover_letter"):
             flags += check_graduation_tense(text, field_name)
 

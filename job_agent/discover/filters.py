@@ -93,6 +93,27 @@ def has_whole_word(title: str, terms: list[str]) -> bool:
     )
 
 
+# A bare number in ot_title_exclude is a job level only right after the job's
+# own name or a level word: "Technician 3", not "Shift 3" or "3 openings".
+_LEVEL_BEFORE = (
+    r"(?:technicians?|techs?|specialists?|spec|engineers?|analysts?|splicers?|installers?|apprentices?"
+    r"|administrators?|level|lvl|tier|grade)"
+)
+
+
+def is_excluded_ot_title(title: str, terms: list[str]) -> bool:
+    if has_whole_word(title, [t for t in terms if not t.isdigit()]):
+        return True
+    return any(
+        re.search(
+            rf"\b{_LEVEL_BEFORE}[\s,(-]*{term}(?![a-z0-9/]|\s*(?:x|days?|nights?|shifts?|openings?|positions?)\b)",
+            title.lower(),
+        )
+        for term in terms
+        if term.isdigit()
+    )
+
+
 # A title with one word from each list is an entry-level AI job, e.g.
 # "Full-Time AI Native Analyst" or "Associate AI Engineer". "AI Engineer"
 # or "AI Consultant" alone is not enough: those are mostly mid-level (one
@@ -465,7 +486,7 @@ def filter_jobs(
             continue
         if track == JobTrack.AI and has_whole_word(job.title, ai_title_exclude):
             continue
-        if track == JobTrack.OT and has_whole_word(job.title, ot_title_exclude):
+        if track == JobTrack.OT and is_excluded_ot_title(job.title, ot_title_exclude):
             continue
         if track == JobTrack.SALES and (
             not matches_title_exclude(job, sales_title_exclude)

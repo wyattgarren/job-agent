@@ -26,6 +26,7 @@ from job_agent.discover.base import RawJob
 from job_agent.discover.filters import (
     classify_track,
     has_whole_word,
+    is_excluded_ot_title,
     is_fully_remote,
     is_other_state_territory,
     matches_location,
@@ -135,7 +136,7 @@ def find_miss(job: RawJob, source_cfg: dict, settings: Settings) -> Miss | None:
         return None
     if track == JobTrack.AI and has_whole_word(job.title, filters.ai_title_exclude):
         return None
-    if track == JobTrack.OT and has_whole_word(job.title, filters.ot_title_exclude):
+    if track == JobTrack.OT and is_excluded_ot_title(job.title, filters.ot_title_exclude):
         return None
     if location_ok and excluded_by:
         # "Lead Generation" is sales work, not a team lead.
